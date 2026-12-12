@@ -152,7 +152,7 @@ tst_appsettings         ← AppSettings, linkt Database (26.08.2026, Auslagerung
 tst_brokeragesform      ← BrokeragesForm (ModelBrokerageEdit, PresenterBrokerageEdit, ViewBrokerageEdit) + OverviewTabWidget, DocumentPreviewPanel, OwnMessageBox, DocumentClassifier, PdfTextExtractor + alle Repositories außer DailyValues (26.08.2026, Auslagerung aus tst_mainwindow)
 tst_shareaddform        ← ShareAddForm (ModelShareAdd, PresenterShareAdd, ViewShareAdd) + WebSitesConfig, DocumentFieldNames, OverviewTabWidget, DocumentPreviewPanel, OwnMessageBox, DocumentClassifier, PdfTextExtractor + alle Repositories außer DailyValues (26.08.2026, Auslagerung aus tst_mainwindow)
 tst_splitratiochecker   ← nur Qt6::Test + SplitRatioChecker, ShareSplitAdjuster, BuyObject, SaleObject, ShareSplitObject — zustandslos, datenbankfrei (22.08.2026)
-tst_valueformatter / tst_numberparser / tst_chartpointsearch ← nur Qt6::Test — header-only Hilfsklassen ohne app-Quellen (05.09., 06.09. bzw. 19.09.2026)
+tst_valueformatter / tst_numberparser / tst_chartpointsearch / tst_shareapiurl ← nur Qt6::Test — header-only Hilfsklassen ohne app-Quellen (05.09., 06.09., 19.09. bzw. 12.12.2026)
 tst_traysettingsform    ← TraySettingsForm + AppSettings, IconProvider
 tst_appstartup / tst_iconprovider / tst_singleinstanceguard  ← AppStartup, IconProvider bzw. SingleInstanceGuard
 tst_sharesplitsform     ← ShareSplitsForm MVP (ModelShareSplitEdit, PresenterShareSplitEdit, ViewShareSplitEdit) — Phase 3a, 08.08.2026
@@ -208,6 +208,8 @@ wurde — am 26.08.2026 waren es also 49. Danach kamen `tst_valueformatter`
 hinzu: 55. Im Block oben fehlten sieben Ziele, sie sind nachgetragen. Die
 Startbefehl-Liste in TESTING.md ist in beide Richtungen abgeglichen; dort
 fehlten drei Einträge.
+
+@note Ergänzt 12.12.2026: `tst_shareapiurl` (Refactor v1.33.1) — 56 Ziele.
 
 ---
 
@@ -2772,18 +2774,41 @@ die Selektion bewusst auf der zuletzt von `selectShareRow()` markierten
 (fehlgeschlagenen) Aktie stehen, damit sofort ersichtlich ist, welche Aktie
 das Problem verursacht hat.
 
-#### Methode buildDailyValuesUrl()
+#### URL-Bau für Kurs und Tageswerte (ShareApiUrl)
 
-Spiegelt `Helper.BuildDailyValuesUrl()` aus dem C#-Referenzprojekt.
-Berechnet die minimale Zeitfenster-URL auf Basis der letzten vorhandenen
-`daily_values`-Einträge.
+Seit dem Refactor v1.33.1 (12.12.2026) steht der URL-Bau in
+`app/utils/ShareApiUrl.h` (header-only, freie Funktionen im Namespace
+`ShareApiUrl`). Bis v1.33.0 war es die Methode
+`MainWindow::buildDailyValuesUrl()` und für die Kurs-URL eine Zeile direkt in
+`startRefreshForShare()`. Anlass ist der erste Schritt der zentralen
+API-URL-Vorlagen (Nessies Freigabe 12.12.2026, siehe "Offene Punkte"): Die
+weiteren Schritte erweitern genau diese eine Stelle. Das Verhalten ist
+unverändert.
+
+Funktionen (Stand v1.33.1):
+
+| Funktion | Aufgabe |
+| ------ | ------ |
+| `buildMarketPriceUrl()` | Kurs-URL: gespeicherte URL, nur `&amp;` wird zu `&` |
+| `buildDailyValuesUrl()` | Tageswerte-URL mit Zeitfenster bzw. Startdatum, siehe unten |
+| `normaliseTemplate()` | `{0}`/`{1}` zu `%1`/`%2`, `&amp;` zu `&` |
+| `eodhdEarliestStartDate()` | Startdatum ohne vorhandene Tageswerte bei EODHD (01.01.1900) |
+
+Einziger Unterschied zur alten Methode: `buildDailyValuesUrl()` bekommt
+"heute" als Parameter, `startRefreshForShare()` übergibt
+`QDate::currentDate()`. Die Tests (`tst_shareapiurl`, vorher in
+`tst_mainwindow`) prüfen die Zeitfenster damit an festen Daten.
+
+`buildDailyValuesUrl()` spiegelt `Helper.BuildDailyValuesUrl()` aus dem
+C#-Referenzprojekt und berechnet die minimale Zeitfenster-URL auf Basis der
+letzten vorhandenen `daily_values`-Einträge.
 
 Die URL-Templates werden zunächst normalisiert: C#-Platzhalter `{0}` und `{1}`
 werden in Qt-Platzhalter `%1` und `%2` konvertiert, und XML-kodierte `&amp;`
 werden zu `&` aufgelöst (beide Formen können in der DB vorkommen, da die
 Templates aus dem C#-Referenzprojekt übernommen wurden).
 
-Kein Eintrag vorhanden → 5 Jahre History anfordern.
+Kein Eintrag vorhanden → 5 Jahre History anfordern (Yahoo: `20y`).
 Einträge vorhanden → minimales Fenster nach Monatsdifferenz zu heute:
 
 | Monatsdifferenz | OnVista-Code | Yahoo-Code |
@@ -2805,7 +2830,7 @@ nicht:
 - Tageswerte vorhanden: Start am letzten gespeicherten Tag. Die Überlappung
   von einem Tag schadet nicht (`INSERT OR REPLACE`), spart aber gegenüber
   einem Zeitfenster Abrufe vom Kontingent.
-- Keine Tageswerte: Start bei `MainWindow::eodhdEarliestStartDate()`
+- Keine Tageswerte: Start bei `ShareApiUrl::eodhdEarliestStartDate()`
   (01.01.1900), also so weit zurück, wie der Tarif liefert (bezahlt 30+
   Jahre, kostenlos das letzte Jahr). Nessies Entscheidung 11.12.2026: bei neu
   angelegten Einträgen immer das Maximum.
@@ -2815,8 +2840,9 @@ nicht:
 - Der API-Schlüssel ist nicht Teil der Rückgabe, siehe "Datenquellen und
   API-Schlüssel".
 
-Dieselbe `&amp;`-Normalisierung wird auch auf `ShareObject::marketPriceUrl()`
-angewendet, bevor die URL an den MarketValues-Parser übergeben wird.
+Dieselbe `&amp;`-Normalisierung wendet `ShareApiUrl::buildMarketPriceUrl()`
+auf `ShareObject::marketPriceUrl()` an, bevor die URL an den
+MarketValues-Parser übergeben wird.
 
 #### Callback onMarketValuesUpdated()
 
@@ -5881,7 +5907,7 @@ nach einem Reset unbelegt ist.
 
 ## Offene Punkte
 
-### Übersicht und Priorität (Stand 11.12.2026)
+### Übersicht und Priorität (Stand 12.12.2026)
 
 Diese Tabelle ist die einzige Liste der offenen Punkte des Projekts.
 Notizen ausserhalb des Repositorys (Claude-Projekt, Claude Docs) verweisen
@@ -5896,13 +5922,16 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
+| Zentrale API-URL-Vorlagen und Kürzel je Aktie | Feature | Hoch | Schritt 1 (Refactor v1.33.1) erledigt; als Nächstes Schritt 2: Kürzel und Zusatz je Aktie |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
 | Kennzahl Gewinn seit Kauf auf Netto-Kapital | Feature | Niedrig | Vorher Kosten des Verkaufs vom 27.02.2020 am Beleg prüfen; dann entscheiden, ob die Kennzahl kommt |
 | Gemeinsame Bibliothek für die app-Quellen der Testziele (Teil B) | Build | Niedrig | Zurückgestellt 15.11.2026; vorher die Abhängigkeit von CalculationReport auf ModelPortfolioChart klären |
 | Parsing von Split-Mitteilungen der Banken prüfen | Feature | Ruht | Zwei, drei echte Split-Mitteilungen liegen vor |
 | Consors-Themen | Robustheit | Ruht | Echte Consors-Belege; derzeit kein Handel über Consors |
-| EODHD auch für den aktuellen Kurs | Feature | Mittel | Nach Erprobung der EODHD-Tageswerte; spätestens, wenn OnVista auch den Kurs sperrt |
+| EODHD auch für den aktuellen Kurs | Feature | Mittel | Nach Schritt 3 der API-URL-Vorlagen (Entscheidung 12.12.2026); spätestens, wenn OnVista auch den Kurs sperrt |
+| Kürzel je API statt je Verwendung | Feature | Ruht | Erst wenn öfter zwischen Anbietern gewechselt wird |
+| OnVista ganz entfernen | Refactor | Ruht | Sobald keine Aktie mehr OnVista als Quelle nutzt |
 | marketstack als weitere Tageswerte-Quelle | Feature | Ruht | Nur falls EODHD nicht trägt; vorher Fonds-Abdeckung prüfen |
 | Aktien ohne verfügbare Tageswert-Quelle dauerhaft ausnehmen | Feature | Ruht | Der Fall tritt in einem realen Depot auf |
 | Übersetzung ist vollständig offen | Feature | Ruht | Entscheidung, ob Englisch ein Ziel ist |
@@ -5913,6 +5942,68 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
+
+### Zentrale API-URL-Vorlagen und Kürzel je Aktie (offen, 12.12.2026)
+
+Ziel (Nessies Freigabe 12.12.2026): Eine Aktie speichert statt fertiger URLs
+nur noch Quelle und Kürzel; die URL entsteht beim Abruf aus einer zentralen
+Vorlage je Quelle und Verwendung (Kurs, Tageswerte). Eine geänderte Vorlage
+wirkt dadurch sofort für alle Aktien mit Kürzel. Das ersetzt die Festlegung
+vom 11.12.2026 ("volle URL-Vorlage je Aktie"); deren Ziel, Änderungen beim
+Anbieter ohne neuen Build nachzuziehen, erfüllen die Vorlagen in der
+settings.ini. Das ausführliche Konzept liegt in den Projekt-Notizen
+(`claude/Konzept-API-URL-Vorlagen.md`).
+
+Entscheidungen:
+
+- Quellen mit Vorlagen: Yahoo und EODHD. OnVista und Regex nur mit eigener
+  URL; der OnVista-Schlüssel wird nicht angefasst.
+- Platzhalter: fester Satz `{KUERZEL}`, `{ZUSATZ}`, `{ISIN}`, `{WKN}`,
+  `{VON}`, `{BIS}`, `{ZEITRAUM}`; Pflicht je Quelle nur die nötigen.
+- Kürzel und Zusatz je Verwendung (je zwei neue Spalten in `shares`).
+  Kürzel gesetzt = Vorlage, Kürzel leer = eigene URL; keine Flag-Spalte.
+- Vorlagen in der settings.ini; gespeichert wird nur eine Abweichung vom
+  Standard im Code.
+- Keine automatische Umstellung bestehender Aktien. Im Dialog "Aktie
+  bearbeiten" bietet ein Knopf das Kürzel an, wenn die gespeicherte URL zur
+  Vorlage passt; gespeichert wird erst mit "Speichern".
+- Aktien-Dialoge zeigen statt des Schlüssels nur "hinterlegt" / "fehlt".
+- Menü: je Quelle ein Eintrag, der den Dialog "API-Einstellungen" auf dem
+  passenden Reiter öffnet.
+- Yahoo-Tageswerte-Vorlage aus der Yahoo-Dokumentation abgeleitet, nicht an
+  echten Antworten geprüft; vor dem ersten Einsatz mit einer Aktie erproben.
+
+Schritte:
+
+1. `Refactor:` URL-Bau nach `ShareApiUrl.h`, Verhalten gleich — erledigt
+   v1.33.1 (12.12.2026), siehe "URL-Bau für Kurs und Tageswerte
+   (ShareApiUrl)".
+2. `Feature:` Kürzel und Zusatz je Aktie, DB-Spalten, Aktien-Dialoge mit
+   Umstell-Knopf; Vorlagen zunächst als Standardwerte aus dem Code.
+3. `Feature:` Vorlagen in der settings.ini, Dialog "API-Einstellungen" mit
+   Reitern Yahoo und EODHD.
+
+### Kürzel je API statt je Verwendung (ruht, 12.12.2026)
+
+Mögliche Erweiterung zu den API-URL-Vorlagen (Nessies Wunsch 12.12.2026):
+statt je einem Kürzel für Kurs und Tageswerte eine eigene Tabelle mit einem
+Kürzel je Aktie und Quelle. Beim Wechsel der Quelle erscheint dann sofort
+das gespeicherte Kürzel dieser Quelle; schnelles Ausprobieren eines anderen
+Anbieters kostet keine Neueingabe. Zurückgestellt, weil neue Tabelle,
+Repository und Tests mehr Aufwand sind und beim Ziel "eine Quelle für
+alles" kaum Nutzen bringen.
+
+### OnVista ganz entfernen (ruht, 12.12.2026)
+
+OnVista sperrt seit Dezember 2026 die Tageswerte; der Kurs lief am
+06.12.2026 noch. Die API-URL-Vorlagen beziehen OnVista deshalb nicht ein
+(Entscheidung 12.12.2026). Sobald keine Aktie mehr OnVista als Quelle
+nutzt, fliegt OnVista als eigener `Refactor:` heraus: Quelle in
+`ShareApiSource.h`, Parser-Typen und JSON-Objekte, `API/KeyOnVista` in
+`AppSettings` (derzeit gelesen und geschrieben, aber in keinem Menü
+erreichbar). Der Zahlenwert `ApiOnVista` = 1 in der Datenbank bleibt
+reserviert. Mitzulösen: Regex-Aktien holen ihren Kurs heute über den
+OnVista-Zweig (`ShareApiSource::sourceFor()`, bisheriges Verhalten).
 
 ### EODHD auch für den aktuellen Kurs (offen, 11.12.2026)
 
@@ -11213,7 +11304,7 @@ XML-Parser (auch `QXmlStreamReader`) löst Entities nur **einmal** auf:
 noch literaler Text ist, kein weiterer Entity-Match — das Ergebnis ist eine
 kaputte, aber nicht leere URL.
 
-`MainWindow::buildDailyValuesUrl()`/`startRefreshForShare()` normalisieren zur
+`MainWindow::buildDailyValuesUrl()`/`startRefreshForShare()` (seit v1.33.1 `ShareApiUrl.h`) normalisieren zur
 Laufzeit bereits einen einzelnen Escape-Level (`.replace("&amp;", "&")`,
 "carried over from C# XML storage") — das reicht für einfach escapte URLs im
 selben Bestand (z. B. BMW.DE, unauffällig) und tatsächlich auch für den

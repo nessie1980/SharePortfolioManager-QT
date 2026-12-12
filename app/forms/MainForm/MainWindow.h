@@ -147,60 +147,6 @@ public:
     };
 
     /**
-     * @brief Build the DailyValues API URL for a share based on existing data.
-     *
-     * Mirrors Helper.BuildDailyValuesUrl() from the C# reference implementation.
-     * If no daily values exist yet, requests 5 years of history.
-     * If data exists, selects the minimal window covering the gap to today:
-     * 1 month / 3 months / 6 months / 1 year / 3 years / 5 years.
-     *
-     * The urlTemplate must contain Qt::QString arg placeholders:
-     * - OnVista: %1 = ISO date (yyyy-MM-dd), %2 = period string (M1/M3/Y1/…)
-     * - Yahoo:   %1 = period string (1mo/3mo/1y/…)
-     * - EODHD:   %1 = start date (yyyy-MM-dd) only, e.g.
-     *            `https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}`
-     *            (ergänzt v1.33.0). No period windows: with existing data the
-     *            request starts AT the latest stored day (overlap is harmless,
-     *            daily_values upserts by date) to spend as little of the
-     *            provider's quota as possible; without data it starts at
-     *            eodhdEarliestStartDate(), i.e. the maximum the plan delivers
-     *            (Nessies Entscheidung 11.12.2026). A missing `fmt=json` is
-     *            added, because EODHD answers CSV by default. The API key is
-     *            NOT part of the result — Parser adds it to the request only.
-     *
-     * Declared `public static` (07.07.2026) rather than as a `private slot`
-     * (the pattern used for selectShareRow()/selectFirstShareRow()): unlike
-     * those, this method touches no instance state at all — it's a pure
-     * function of its three parameters — so `static` is both more correct
-     * and lets tests call it directly (`MainWindow::buildDailyValuesUrl(...)`)
-     * without any QMetaObject::invokeMethod involvement. That matters here
-     * specifically because `ShareParsingType` is a plain `enum class` with no
-     * `Q_DECLARE_METATYPE`/`Q_ENUM` registration, which `Q_ARG()` would need
-     * for invokeMethod-by-name; a plain static call sidesteps that
-     * entirely. Mirrors the existing `XmlPortfolioParser::normalizeWebSiteUrl()`
-     * pattern (public static pure-utility method, tested directly).
-     *
-     * @param urlTemplate          Raw URL template from ShareObject::dailyValuesUrl().
-     * @param latestExistingDate   Most recent date in daily_values, invalid if none.
-     * @param parsingType          OnVista, Yahoo or EODHD parsing strategy.
-     * @return                     Fully resolved URL string, empty on error.
-     */
-    static QString buildDailyValuesUrl(const QString& urlTemplate,
-                                       const QDate&   latestExistingDate,
-                                       ShareParsingType parsingType);
-
-    /**
-     * @brief Start date for the very first EODHD daily-values request of a
-     * share (no daily values stored yet) — ergänzt v1.33.0.
-     *
-     * Nessie wants the maximum the plan delivers (paid: 30+ years, free:
-     * the last year). Rather than guessing a plan-specific window, the
-     * request simply starts early enough to cover any listing; EODHD
-     * returns what exists from there on.
-     */
-    static QDate eodhdEarliestStartDate() { return QDate(1900, 1, 1); }
-
-    /**
      * @brief Status-line text for a failed price or daily-values request —
      * ergänzt v1.33.0.
      *
@@ -212,8 +158,14 @@ public:
      * Without an HTTP status (no connection, DNS, …) Qt's masked error text
      * is shown as before.
      *
-     * `public static`, pure function of its arguments — same reasoning as
-     * buildDailyValuesUrl(), directly testable.
+     * Declared `public static` rather than as a `private slot` (the
+     * pattern used for selectShareRow()/selectFirstShareRow()): it touches no
+     * instance state and is a pure function of its arguments, so `static` is
+     * both more correct and lets tests call it directly
+     * (`MainWindow::describeFetchError(...)`) without any
+     * QMetaObject::invokeMethod involvement. Until v1.33.0 this rationale was
+     * documented at `buildDailyValuesUrl()`, which moved to ShareApiUrl.h
+     * (Refactor v1.33.1).
      *
      * @param prefix     "Kurswert" or "Tageswerte".
      * @param shareName  Name of the share being refreshed.
@@ -238,7 +190,7 @@ public:
      * Declared `public static` (27.07.2026, corrected from an earlier private
      * non-static version that was wrongly documented as "directly callable
      * from tests" — a private method has no such access) for the same reason
-     * as buildDailyValuesUrl(): it touches no instance state (only
+     * as describeFetchError(): it touches no instance state (only
      * DocumentClassifier + a locally constructed ShareRepository), so static
      * is both more correct and lets tests call it directly
      * (`MainWindow::resolveShareGuidForDocument(...)`) against a real test
@@ -257,7 +209,7 @@ public:
      *
      * Feature 03.08.2026 ("Minimieren wahlweise in Taskleiste oder Tray"):
      * pure decision function used by changeEvent() — declared `public static`
-     * (same rationale as buildDailyValuesUrl()/resolveShareGuidForDocument()
+     * (same rationale as describeFetchError()/resolveShareGuidForDocument()
      * above) so it is directly testable without constructing a real
      * QSystemTrayIcon or MainWindow, and without depending on whether a tray
      * is actually available in the test/CI environment.
@@ -288,7 +240,7 @@ public:
      * @brief Baut den Text der Start-Meldung über fehlende Tageswerte.
      *
      * Feature 06.08.2026. Als `public static` herausgezogen (gleiche
-     * Begründung wie bei buildDailyValuesUrl()/shouldMinimizeToTray() weiter
+     * Begründung wie bei describeFetchError()/shouldMinimizeToTray() weiter
      * oben) — der eigentliche Inhalt der Meldung ist damit gegen feste
      * Eingaben prüfbar, ohne ein MainWindow zu bauen und ohne den modalen
      * Dialog zu öffnen.

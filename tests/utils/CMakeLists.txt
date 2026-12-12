@@ -331,6 +331,26 @@ target_link_libraries(tst_numberparser
 
 add_test(NAME tst_numberparser COMMAND tst_numberparser)
 
+# ── ShareApiUrl tests ────────────────────────────────────────────────────────
+# URL-Bau fuer Kurs und Tageswerte (Refactor v1.33.1, 12.12.2026, siehe
+# ARCHITECTURE.md, "URL-Bau fuer Kurs und Tageswerte (ShareApiUrl)"). Die
+# Tests zu buildDailyValuesUrl() standen vorher in tst_mainwindow.
+# Header-only und zustandslos, deshalb keine .cpp aus app/ im Ziel; nur die
+# Aufzaehlung ShareParsingType kommt aus models/ShareObject.h.
+qt_add_executable(tst_shareapiurl tst_shareapiurl.cpp)
+
+target_include_directories(tst_shareapiurl
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+)
+
+set_target_properties(tst_shareapiurl PROPERTIES AUTOMOC ON)
+
+target_link_libraries(tst_shareapiurl
+    PRIVATE Qt6::Test
+)
+
+add_test(NAME tst_shareapiurl COMMAND tst_shareapiurl)
+
 # ── SplitPriceJumpDetector tests ─────────────────────────────────────────────────
 # Heuristik fuer den "Pruefen"-Knopf im Split-Dialog (13.08.2026, siehe
 # ARCHITECTURE.md, "Split-Verhaeltnis: Notation der Bankmitteilungen"):

@@ -51,9 +51,9 @@ struct Source
  *
  * Regex keeps its pre-1.33.0 behaviour on purpose: for the current price it
  * was always fetched as OnVista real-time JSON (the old two-way switch fell
- * through to OnVista), and buildDailyValuesUrl() rejects Regex for daily
- * values before any key is needed. Changing that is not part of the EODHD
- * block.
+ * through to OnVista), and ShareApiUrl::buildDailyValuesUrl() rejects Regex
+ * for daily values before any key is needed. Changing that is not part of
+ * the EODHD block.
  *
  * EODHD only delivers daily values for now; the current price follows in a
  * later block (Nessies Entscheidung 11.12.2026).

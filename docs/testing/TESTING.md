@@ -51,6 +51,7 @@ ctest --output-on-failure
 ./bin/tst_sharesplithint
 ./bin/tst_valueformatter
 ./bin/tst_numberparser
+./bin/tst_shareapiurl
 ./bin/tst_chartpointsearch
 ./bin/tst_splitpricejumpdetector
 ./bin/tst_splitaudit
@@ -130,6 +131,10 @@ dann `tst_valueformatter` (05.09.2026), `tst_numberparser` (06.09.2026),
 `tst_chartpointsearch` (19.09.2026), `tst_calculationreport` (23.10.2026)
 sowie `tst_calculationbreakdown` und `tst_calculationoverviewform`
 (27.10.2026): 55.
+
+@note Ergänzt 12.12.2026: `tst_shareapiurl` (Refactor v1.33.1, Tests zu
+`buildDailyValuesUrl()` aus `tst_mainwindow` herausgelöst) — 56 Ziele, 56
+Einträge in der Liste oben.
 
 ---
 
@@ -278,7 +283,7 @@ dem Fall, der die 0,02€-Differenz zwischen Dividenden-Tab-Summe und Depotwert-
 `DailyValuesRepository::UpsertStats`-Tests (tst_dailyvaluesrepository.cpp, ab 05.07.2026):
 Verifizieren das Change-Tracking von `upsertList()`, das seit dem 05.07.2026 bei jedem
 Refresh unnötig wiederholte "Tageswerte aktualisiert"-Meldungen mit identischen Werten
-auflösen soll (Hintergrund: `buildDailyValuesUrl()` fragt bei jedem Refresh stets ein
+auflösen soll (Hintergrund: `buildDailyValuesUrl()`, seit v1.33.1 in `ShareApiUrl.h`, fragt bei jedem Refresh stets ein
 ganzes Zeitfenster ab, nicht nur neue Tage — die Meldung soll daher zwischen tatsächlich
 neuen/geänderten und unveränderten Zeilen unterscheiden):
 
@@ -442,7 +447,8 @@ den erhalten gebliebenen Wert verifiziert.
 @note `SingleInstanceGuard::buildServerName()` (neu, Feature 03.08.2026, "Die
 Anwendung darf nur einmal gestartet werden") ist reine, seiteneffektfreie
 String-Logik ohne Datei-/Socket-I/O — deswegen `public static` und direkt
-testbar, gleiches Muster wie `MainWindow::buildDailyValuesUrl()`.
+testbar, gleiches Muster wie damals `MainWindow::buildDailyValuesUrl()` (seit
+v1.33.1 als freie Funktion in `app/utils/ShareApiUrl.h`).
 `tryAcquire()`/`activationRequested()` selbst (echtes `QLockFile` +
 `QLocalServer`/`QLocalSocket` über mehrere Prozesse) bleiben bewusst
 ungetestet — kein sauberer Weg, zwei echte, unabhängige Prozessinstanzen
@@ -3537,6 +3543,45 @@ Details-Dialogs.
 
 ---
 
+### ShareApiUrl (tests/utils/tst_shareapiurl.cpp)
+
+Executable: `tst_shareapiurl`
+Funktionen unter Test: `ShareApiUrl::buildMarketPriceUrl()`,
+`ShareApiUrl::buildDailyValuesUrl()`, `ShareApiUrl::normaliseTemplate()`,
+`ShareApiUrl::eodhdEarliestStartDate()`
+
+Refactor v1.33.1 (12.12.2026), erster Schritt der zentralen
+API-URL-Vorlagen (siehe ARCHITECTURE.md, "URL-Bau für Kurs und Tageswerte
+(ShareApiUrl)"). Die Tests zu `MainWindow::buildDailyValuesUrl()` aus
+`tst_mainwindow` sind hierher umgezogen. Weil "heute" jetzt ein Parameter
+ist, prüfen sie feste Daten (Stichtag 12.12.2026) statt Abständen zu
+`QDate::currentDate()`; dazugekommen sind die Grenzfälle "genau ein Monat",
+"Tag davor" und "genau 60 Monate", die vorher nicht zuverlässig prüfbar
+waren.
+
+@note Kein `QCoreApplication`, keine `.cpp` aus `app/` im Testziel --
+`ShareApiUrl.h` ist header-only; aus `models/ShareObject.h` wird nur die
+Aufzaehlung `ShareParsingType` gebraucht.
+
+| Test | Beschreibung | Prüft |
+|------|--------------|-------|
+| `test_buildMarketPriceUrl_xmlEscapedAmpersand_isResolved` | Kurs-URL mit `&amp;` | Zu `&` aufgelöst |
+| `test_buildMarketPriceUrl_otherwiseUnchanged` | Kurs-URL mit `{0}`, leere URL | Unverändert (kein Platzhalter-Ersatz bei Kurs-URLs), leer bleibt leer |
+| `test_normaliseTemplate_convertsCSharpPlaceholdersAndAmpersand` | `{0}`/`{1}` und `&amp;` | `%1`/`%2` und `&` |
+| `test_buildDailyValuesUrl_normalizesPlaceholdersAndAmpersand` | OnVista-Vorlage mit `{0}`/`{1}`/`&amp;`, keine Tageswerte | Exakte URL `from=2021-12-12&period=Y5` |
+| `test_buildDailyValuesUrl_noExistingData_onVista_returns5YearWindow` | OnVista, keine Tageswerte | `from=2021-12-12&period=Y5` |
+| `test_buildDailyValuesUrl_noExistingData_yahoo_returns20yPeriod` | Yahoo, keine Tageswerte | `range=20y` |
+| `test_buildDailyValuesUrl_periodWindows` (10 Datenzeilen) | Letzter Tageswert 5 Tage, Tag vor einem Monat, genau 1 Monat, 2, 4, 9, 20, 40, genau 60 und 70 Monate zurück | Je Zeile Yahoo-`range` und OnVista-`from`/`period` exakt (1mo/M1 … 5y/Y5, ab 60 Monaten Rückfall-Zweig) |
+| `test_buildDailyValuesUrl_regexParsingType_returnsEmptyString` | `ShareParsingType::Regex` | Leerer String, mit und ohne vorhandene Tageswerte |
+| `test_eodhdEarliestStartDate_is1900` | Startdatum ohne Tageswerte | 01.01.1900 |
+| `test_buildDailyValuesUrl_eodhd_noExistingData_requestsMaximumHistory` | EODHD, keine Tageswerte | `from=1900-01-01` |
+| `test_buildDailyValuesUrl_eodhd_existingData_startsAtLatestDate` | EODHD, letzter Tag 04.12.2026 | `from=2026-12-04`, kein Zeitfenster |
+| `test_buildDailyValuesUrl_eodhd_ignoresToday` | Zwei verschiedene Stichtage | Gleiche URL (EODHD kennt keine Zeitfenster) |
+| `test_buildDailyValuesUrl_eodhd_missingFmt_isAdded` | Vorlage ohne `fmt` | `&fmt=json` angehängt |
+| `test_buildDailyValuesUrl_eodhd_xmlEscapedAmpersand_isNormalised` | `&amp;` in der Vorlage | Zu `&` aufgelöst |
+| `test_buildDailyValuesUrl_eodhd_templateWithoutPlaceholder_keptAsIs` | Vorlage ohne `{0}` | Unverändert benutzt |
+| `test_buildDailyValuesUrl_eodhd_emptyTemplate_returnsEmpty` | Leere Vorlage | Leerer String |
+
 ### ValueFormatter (tests/utils/tst_valueformatter.cpp)
 
 Executable: `tst_valueformatter`
@@ -4264,9 +4309,10 @@ Zuteilungslogik gegengerechnet.
 
 ### Refresh-Flow (Kursdaten-Abruf) — teilweise umgesetzt (07.07.2026)
 
-Der Kursdaten-Abruf (`onRefreshShare`, `onRefreshAll`, `buildDailyValuesUrl`,
+Der Kursdaten-Abruf (`onRefreshShare`, `onRefreshAll`,
 `onMarketValuesUpdated`, `onDailyValuesUpdated`) ist direkt in `MainWindow`
-implementiert und erfordert echte Netzwerkzugriffe. Der bisherige Blocker —
+implementiert (der URL-Bau seit v1.33.1 in `app/utils/ShareApiUrl.h`, siehe
+"ShareApiUrl" bei den Utility-Tests) und erfordert echte Netzwerkzugriffe. Der bisherige Blocker —
 kein Weg, `ParserLib::Parser` in Tests von echtem Netzwerk zu entkoppeln — ist
 seit 07.07.2026 vollständig behoben:
 
@@ -4308,7 +4354,7 @@ stattdessen `icon.pixmap(24,24).toImage()`.
 Bislang war über `FakeNetworkAccessManager` nur der `MarketPrice`-Zweig
 (`onMarketValuesUpdated()`) end-to-end abgedeckt. Analog dazu jetzt auch der
 `DailyValues`-Zweig: Yahoo-History-JSON über Fake-Netzwerk, volle
-Produktionslogik (`buildDailyValuesUrl()` → `ParserLib::Parser` →
+Produktionslogik (`ShareApiUrl::buildDailyValuesUrl()` → `ParserLib::Parser` →
 `DailyValuesRepository::upsertList()`), keine eigene Attrappe der
 Geschäftslogik.
 
@@ -4320,21 +4366,21 @@ Geschäftslogik.
 | `test_onRefreshShare_dailyValuesOnly_splitAuditFinding_addsStatusMessage_viaFakeNetwork` | Einzel-Aktie mit einem `ShareSplitObject` (Ex-Tag 15.01.2024, 20:1, `pricesAdjusted=false`), dieselbe Yahoo-History-Fixture wie oben (141.5 am 15.01. / 143.0 am 16.01.) | `refreshSplitAuditWarningsForShare()` (Phase 4b, siehe ARCHITECTURE.md "Automatische Nachprüfung nach Tageswert-Abruf") erkennt den Widerspruch — kein Kurssprung, aber als unbereinigt gespeichert — direkt nach dem Abruf; Statusmeldung "... — 1 auffällige(r) Split(s) erkannt" erscheint im Status-Log (Wortlaut seit Punkt 4 befundartneutral, weil dieselbe Zeile auch Verhältnis-Befunde meldet) |
 
 Da für frisch angelegte Aktien noch keine `daily_values` existieren, löst
-`buildDailyValuesUrl()` für `ApiYahoo` deterministisch immer den
+`ShareApiUrl::buildDailyValuesUrl()` für `ApiYahoo` deterministisch immer den
 "noch keine Daten"-Zweig auf (`tpl.arg("20y")` → `...?range=20y`) — die
 finale Request-URL ist damit ohne Sonderfall pro Aktie vorhersagbar. Das GUID
 wird dazu bewusst NICHT als `%`-Platzhalter ins URL-Template eingebaut
 (`QString::arg()` würde bei mehrfachem `%1` alle Vorkommen ersetzen, was mit
-dem einzigen von `buildDailyValuesUrl()` selbst gefüllten `%1` = Periodencode
+dem einzigen vom URL-Bau selbst gefüllten `%1` = Periodencode
 kollidieren würde), sondern per einfacher String-Konkatenation vor dem
 verbleibenden `%1`.
 
 ### Tageswerte über EODHD — erledigt (11.12.2026, v1.33.0)
 
 Gleiches Muster wie der Yahoo-Zweig oben: Fake-Netzwerk, volle
-Produktionslogik (`ShareApiSource` → `buildDailyValuesUrl()` →
+Produktionslogik (`ShareApiSource` → `ShareApiUrl::buildDailyValuesUrl()` →
 `ParserLib::Parser` → `DailyValuesRepository`). Neue Aktien haben keine
-Tageswerte, die Anfrage beginnt also bei `eodhdEarliestStartDate()`; der
+Tageswerte, die Anfrage beginnt also bei `ShareApiUrl::eodhdEarliestStartDate()`; der
 Parser haengt den Key als `api_token` an. `init()` setzt den EODHD-Key vor
 jedem Test zurueck.
 
@@ -4451,46 +4497,14 @@ Namensfilter verwendet — `m_portfolioLabel` ist das erste `QLabel`, das
 `setupCentralWidget()` erzeugt, dasselbe Muster wie bereits in
 `test_updatePortfolioLabel_defaultValues` etabliert.
 
-### buildDailyValuesUrl() — erledigt (07.07.2026)
+### buildDailyValuesUrl() — erledigt (07.07.2026), umgezogen (12.12.2026)
 
-Reine, seiteneffektfreie Funktion ihrer drei Parameter — kein Parser, kein
-Netzwerk, keine `MainWindow`-Instanzzustände. Deswegen `public static`
-gemacht (statt wie `selectShareRow()`/`selectFirstShareRow()` ein `private
-slot` zu werden): der `ShareParsingType`-Enum-Parameter hat kein
-`Q_DECLARE_METATYPE`/`Q_ENUM`, was `Q_ARG()` für `QMetaObject::invokeMethod`
-bräuchte — eine direkte `static`-Methode umgeht das komplett und ist zugleich
-technisch korrekter, da die Methode ohnehin nie `this` verwendet hat. Folgt
-damit demselben Muster wie das bereits bestehende
-`XmlPortfolioParser::normalizeWebSiteUrl()` (öffentliche, pur-statische
-Utility-Methode, direkt getestet).
-
-| Test | Beschreibung | Prüft |
-|------|--------------|-------|
-| `test_buildDailyValuesUrl_normalizesPlaceholdersAndAmpersand` | `{0}`/`{1}`-Platzhalter und `&amp;` im Template | Keine `{0}`/`{1}`/`&amp;` mehr in der resultierenden URL |
-| `test_buildDailyValuesUrl_noExistingData_onVista_returns5YearWindow` | Ungültiges `latestExistingDate`, OnVista | Periodencode `Y5`, Startdatum = heute − 5 Jahre |
-| `test_buildDailyValuesUrl_noExistingData_yahoo_returns20yPeriod` | Ungültiges `latestExistingDate`, Yahoo | `range=20y` |
-| `test_buildDailyValuesUrl_recentData_selectsM1` | Letzter Datenpunkt vor 5 Tagen | Periodencode `M1` |
-| `test_buildDailyValuesUrl_dataThreeWeeksOld_selectsM3` | Letzter Datenpunkt vor 2 Monaten | `range=3mo` |
-| `test_buildDailyValuesUrl_dataFourMonthsOld_selectsM6` | Letzter Datenpunkt vor 4 Monaten | `range=6mo` |
-| `test_buildDailyValuesUrl_dataNineMonthsOld_selectsY1` | Letzter Datenpunkt vor 9 Monaten | `range=1y` |
-| `test_buildDailyValuesUrl_dataTwentyMonthsOld_selectsY3` | Letzter Datenpunkt vor 20 Monaten | `range=3y` |
-| `test_buildDailyValuesUrl_dataFortyMonthsOld_selectsY5` | Letzter Datenpunkt vor 40 Monaten | `range=5y` |
-| `test_buildDailyValuesUrl_dataOverFiveYearsOld_fallsBackToY5` | Letzter Datenpunkt vor 70 Monaten (kein Bracket in der Schleife matcht) | Fallback-Zweig liefert identisches Ergebnis wie der Y5-Treffer in der Schleife |
-| `test_buildDailyValuesUrl_regexParsingType_returnsEmptyString` | `ShareParsingType::Regex` (keine gültige Strategie für den History-Endpunkt) | Leerer String, sowohl mit gültigem als auch ungültigem `latestExistingDate` |
-| `test_buildDailyValuesUrl_eodhd_noExistingData_requestsMaximumHistory` (**11.12.2026**) | EODHD, keine Tageswerte | `from=1900-01-01` (`eodhdEarliestStartDate()`), maximale Historie |
-| `test_buildDailyValuesUrl_eodhd_existingData_startsAtLatestDate` (**11.12.2026**) | EODHD, letzter Tag 04.12.2026 | `from=2026-12-04`, kein Zeitfenster |
-| `test_buildDailyValuesUrl_eodhd_missingFmt_isAdded` (**11.12.2026**) | Vorlage ohne `fmt` | `&fmt=json` angehängt |
-| `test_buildDailyValuesUrl_eodhd_xmlEscapedAmpersand_isNormalised` (**11.12.2026**) | `&amp;` in der Vorlage | Zu `&` aufgelöst |
-| `test_buildDailyValuesUrl_eodhd_templateWithoutPlaceholder_keptAsIs` (**11.12.2026**) | Vorlage ohne `{0}` | Unverändert benutzt |
-| `test_buildDailyValuesUrl_eodhd_emptyTemplate_returnsEmpty` (**11.12.2026**) | Leere Vorlage | Leerer String |
-
-@note Testdaten sind relativ zu `QDate::currentDate()` formuliert (`addMonths()`/
-`addDays()`), nicht auf feste Kalenderdaten fixiert, da `buildDailyValuesUrl()`
-selbst `QDate::currentDate()` intern liest und kein injizierbares "heute"
-kennt. `addMonths()` erhält den Tag-im-Monat wo möglich, was die
-Monatsdifferenz-Berechnung exakt hält — außer in seltenen Monatsende-
-Randfällen (z. B. Tag 31 ohne Entsprechung im Zielmonat). Minimales,
-akzeptiertes Restrisiko für Testflakiness an bestimmten Kalendertagen.
+Die Tests standen bis v1.33.0 in `tst_mainwindow`. Mit dem Refactor v1.33.1
+ist der URL-Bau aus `MainWindow` nach `app/utils/ShareApiUrl.h` umgezogen und
+die Tests in das eigene Ziel `tst_shareapiurl`, siehe "ShareApiUrl
+(tests/utils/tst_shareapiurl.cpp)" bei den Utility-Tests. Dort sind sie auf
+einen festen Stichtag umgestellt; das hier früher beschriebene Restrisiko an
+Monatsenden entfällt.
 
 `refreshPortfolioFooters()` (aufgerufen aus `onRefreshShareFinished()` bei
 Erfolg, siehe ARCHITECTURE.md) lädt alle Aktien neu und ruft
@@ -4507,7 +4521,7 @@ umgesetzt und getestet (siehe "Grid-Selektions-Testplan vollständig" unten).
 
 ### describeFetchError() — erledigt (11.12.2026, v1.33.0)
 
-Reine Funktion wie `buildDailyValuesUrl()`, daher ebenfalls `public static`
+Reine Funktion ihrer Argumente, daher `public static`
 und direkt getestet. Prueft den Wortlaut je HTTP-Status (siehe
 ARCHITECTURE.md, "Fehlgeschlagene Abrufe und Abbruch von Alle
 aktualisieren") und dass alle anderen Fehlercodes ihren bisherigen Wortlaut
@@ -4527,7 +4541,7 @@ behalten.
 
 Reine, seiteneffektfreie Entscheidungsfunktion ihrer zwei `bool`-Parameter —
 kein `QSystemTrayIcon`, keine `MainWindow`-Instanzzustände. Deswegen
-`public static` gemacht, gleiches Muster wie `buildDailyValuesUrl()`/
+`public static` gemacht, gleiches Muster wie `describeFetchError()`/
 `resolveShareGuidForDocument()`: direkt testbar ohne echtes Tray-Icon und
 unabhängig davon, ob in der Test-/CI-Umgebung tatsächlich ein Infobereich
 verfügbar ist (z. B. offscreen QPA in der CI meldet üblicherweise keinen

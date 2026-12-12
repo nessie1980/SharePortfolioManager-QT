@@ -28,6 +28,7 @@
 #include "../../utils/DocumentClassifier.h"
 #include "../../utils/ShareSplitHint.h"
 #include "../../utils/ShareApiSource.h"
+#include "../../utils/ShareApiUrl.h"
 #include "../../IconProvider.h"
 #include "../../widgets/GridStyle.h"
 
@@ -58,7 +59,6 @@
 #include <QDateTime>
 #include <QSoundEffect>
 #include <QUrl>
-#include <QUrlQuery>
 #include <QMimeData>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -2614,120 +2614,6 @@ QString MainWindow::describeFetchError(const QString& prefix,
     }
 }
 
-// ── buildDailyValuesUrl ───────────────────────────────────────────────────────
-
-QString MainWindow::buildDailyValuesUrl(const QString& urlTemplate,
-                                        const QDate&   latestExistingDate,
-                                        ShareParsingType parsingType)
-{
-    // Mirrors Helper.BuildDailyValuesUrl() from the C# reference implementation.
-    //
-    // The URL templates stored in the DB may use C#-style placeholders {0}, {1}
-    // instead of Qt's %1, %2 — normalise them first.
-    // Also replace XML-escaped &amp; with & (carried over from C# XML storage).
-    auto normalise = [](const QString& tmpl) -> QString {
-        return QString(tmpl)
-            .replace(QStringLiteral("{0}"), QStringLiteral("%1"))
-            .replace(QStringLiteral("{1}"), QStringLiteral("%2"))
-            .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-    };
-
-    const QString tpl   = normalise(urlTemplate);
-    const QDate   today = QDate::currentDate();
-
-    // EODHD (ergänzt v1.33.0): nur ein Platzhalter = Startdatum, keine
-    // Zeitraum-Fenster. Mit vorhandenen Tageswerten ab dem letzten
-    // gespeicherten Tag (Überlappung schadet nicht, daily_values speichert
-    // per INSERT OR REPLACE) — das schont das Abruf-Kontingent. Ohne
-    // Tageswerte ab eodhdEarliestStartDate(), also so weit zurück, wie der
-    // Tarif liefert (Nessies Entscheidung 11.12.2026).
-    if (parsingType == ShareParsingType::ApiEodhd) {
-        const QDate start = latestExistingDate.isValid()
-            ? latestExistingDate
-            : eodhdEarliestStartDate();
-        QUrl url(tpl.contains(QStringLiteral("%1"))
-                     ? tpl.arg(start.toString(QStringLiteral("yyyy-MM-dd")))
-                     : tpl);
-        if (!url.isValid() || url.isEmpty())
-            return {};
-        // EODHD antwortet ohne fmt=json mit CSV — ein vergessener Parameter
-        // soll nicht zu einem rätselhaften JSON-Fehler führen.
-        QUrlQuery query(url);
-        if (!query.hasQueryItem(QStringLiteral("fmt"))) {
-            query.addQueryItem(QStringLiteral("fmt"), QStringLiteral("json"));
-            url.setQuery(query);
-        }
-        return url.toString();
-    }
-
-    auto monthDiff = [&](const QDate& from) -> int {
-        int months = (today.year() - from.year()) * 12
-                   + (today.month() - from.month());
-        if (today.day() < from.day())
-            --months;
-        return qMax(0, months);
-    };
-
-    if (!latestExistingDate.isValid()) {
-        // No data yet — fetch 5 years of history
-        const QDate start = today.addYears(-5);
-        switch (parsingType) {
-        case ShareParsingType::ApiOnVista:
-            return tpl
-                .arg(start.toString(QStringLiteral("yyyy-MM-dd")),
-                     QStringLiteral("Y5"));
-        case ShareParsingType::ApiYahoo:
-            return tpl.arg(QStringLiteral("20y"));
-        default:
-            return {};
-        }
-    }
-
-    const int diff = monthDiff(latestExistingDate);
-
-    // Select the minimal window that covers the gap
-    struct PeriodEntry { int maxMonths; const char* onVistaCode; const char* yahooCode; };
-    static const PeriodEntry kPeriods[] = {
-        {  1, "M1",  "1mo" },
-        {  3, "M3",  "3mo" },
-        {  6, "M6",  "6mo" },
-        { 12, "Y1",  "1y"  },
-        { 36, "Y3",  "3y"  },
-        { 60, "Y5",  "5y"  },
-    };
-
-    for (const auto& p : kPeriods) {
-        if (diff < p.maxMonths) {
-            switch (parsingType) {
-            case ShareParsingType::ApiOnVista: {
-                const QDate from = today.addMonths(-p.maxMonths);
-                return tpl
-                    .arg(from.toString(QStringLiteral("yyyy-MM-dd")),
-                         QLatin1String(p.onVistaCode));
-            }
-            case ShareParsingType::ApiYahoo:
-                return tpl.arg(QLatin1String(p.yahooCode));
-            default:
-                return {};
-            }
-        }
-    }
-
-    // Fallback: 5 years
-    switch (parsingType) {
-    case ShareParsingType::ApiOnVista: {
-        const QDate from = today.addMonths(-60);
-        return tpl
-            .arg(from.toString(QStringLiteral("yyyy-MM-dd")),
-                 QStringLiteral("Y5"));
-    }
-    case ShareParsingType::ApiYahoo:
-        return tpl.arg(QStringLiteral("5y"));
-    default:
-        return {};
-    }
-}
-
 // ── selectFirstShareRow ────────────────────────────────────────────────────────
 
 void MainWindow::selectFirstShareRow()
@@ -2814,8 +2700,8 @@ void MainWindow::startRefreshForShare(const ShareObject& share)
                     .arg(source.displayName, share.name()),
                 /*isMarket=*/true);
         } else {
-            const QString marketUrl = QString(share.marketPriceUrl())
-                .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+            const QString marketUrl =
+                ShareApiUrl::buildMarketPriceUrl(share.marketPriceUrl());
 
             m_parserMarketValues.setParsingValues(
                 ParserLib::ParsingValues(
@@ -2838,9 +2724,11 @@ void MainWindow::startRefreshForShare(const ShareObject& share)
 
         DailyValuesRepository dvRepo;
         const QDate latestDate = dvRepo.latestDate(share.guid());
-        const QString url = buildDailyValuesUrl(share.dailyValuesUrl(),
-                                                latestDate,
-                                                share.dailyValuesParsingType());
+        const QString url = ShareApiUrl::buildDailyValuesUrl(
+            share.dailyValuesUrl(),
+            latestDate,
+            share.dailyValuesParsingType(),
+            QDate::currentDate());
         if (url.isEmpty()) {
             failBeforeRequest(
                 tr("Fehler: Ungültige Tageswerte-URL für \"%1\"").arg(share.name()),

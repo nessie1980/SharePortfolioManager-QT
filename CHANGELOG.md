@@ -8,6 +8,19 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.33.1] - 2026-12-12
+
+### Changed
+
+- Umbau ohne Verhaltensänderung: Der Bau der Abruf-URLs für Kurs und
+  Tageswerte steht jetzt in `app/utils/ShareApiUrl.h` statt im Hauptfenster
+  (`MainWindow::buildDailyValuesUrl()` und die Kurs-URL-Zeile in
+  `startRefreshForShare()`). Erster Schritt der zentralen API-URL-Vorlagen.
+- Der URL-Bau bekommt das heutige Datum übergeben, statt es selbst zu lesen.
+  Die Tests dazu stehen im neuen Testziel `tst_shareapiurl` und prüfen die
+  Zeitfenster an festen Daten, einschließlich der Grenzfälle "genau ein
+  Monat" und "genau 60 Monate"; das Restrisiko an Monatsenden entfällt.
+
 ## [1.33.0] - 2026-12-11
 
 ### Added

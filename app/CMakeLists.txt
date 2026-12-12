@@ -86,6 +86,8 @@ set(APP_SOURCES
     utils/NumericFieldValidator.h
     # Header-only, bewusst ohne .cpp — Begruendung im Dateikopf (v1.33.0).
     utils/ShareApiSource.h
+    # Header-only, bewusst ohne .cpp — Begruendung im Dateikopf (v1.33.1).
+    utils/ShareApiUrl.h
     utils/SplitPriceJumpDetector.h
     utils/SplitPriceJumpDetector.cpp
     utils/SplitAudit.h

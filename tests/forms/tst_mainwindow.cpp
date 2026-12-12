@@ -31,6 +31,7 @@
 #include "Version.h" // von CMake generiert, siehe app/Version.h.in — tests/forms/CMakeLists.txt
                      // ergänzt dafür ${CMAKE_BINARY_DIR}/app in target_include_directories(tst_mainwindow)
 #include "../../app/forms/MainForm/MainWindow.h"
+#include "../../app/utils/ShareApiUrl.h"  // eodhdEarliestStartDate()
 #include "../../app/forms/MainForm/TwoLineDelegate.h"  // TwoLineRole::Top/Bottom
 #include "../../app/widgets/GridStyle.h"
 #include "../../app/forms/ShareAddForm/ViewShareAdd.h"
@@ -1146,220 +1147,15 @@ private slots:
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // MainWindow — buildDailyValuesUrl() (07.07.2026)
+    // URL-Bau für Kurs und Tageswerte
     // ─────────────────────────────────────────────────────────────────────
     //
-    // Pure, side-effect-free function of its three parameters — no Parser,
-    // no network, no MainWindow instance state touched. Declared `public
-    // static` specifically so it's directly callable here, mirroring the
-    // existing XmlPortfolioParser::normalizeWebSiteUrl() pattern rather than
-    // the "private slot" pattern used for selectShareRow()/selectFirstShareRow()
-    // (which would need Q_DECLARE_METATYPE for the ShareParsingType enum
-    // parameter to work with QMetaObject::invokeMethod's Q_ARG()).
-    //
-    // Date offsets below are relative to QDate::currentDate() (which the
-    // function itself also reads internally) rather than fixed calendar
-    // dates, since the period brackets are defined in month-differences to
-    // "today". addMonths() preserves the day-of-month where possible, which
-    // keeps the month-difference calculation exact except around month-end
-    // edge cases (e.g. day 31 with no equivalent in the target month) — an
-    // accepted, tiny flake risk given buildDailyValuesUrl() has no injectable
-    // "today" to pin down instead.
-
-    void test_buildDailyValuesUrl_normalizesPlaceholdersAndAmpersand()
-    {
-        const QString tpl = QStringLiteral(
-            "https://api.example.com/history?from={0}&amp;period={1}");
-
-        const QString url = MainWindow::buildDailyValuesUrl(
-            tpl, QDate(), ShareParsingType::ApiOnVista);
-
-        QVERIFY2(!url.contains(QStringLiteral("{0}")) &&
-                 !url.contains(QStringLiteral("{1}")),
-                 qPrintable(QStringLiteral("Platzhalter nicht ersetzt: %1").arg(url)));
-        QVERIFY2(!url.contains(QStringLiteral("&amp;")),
-                 qPrintable(QStringLiteral("&amp; nicht aufgelöst: %1").arg(url)));
-        QVERIFY(url.contains(QStringLiteral("&period=")));
-    }
-
-    void test_buildDailyValuesUrl_noExistingData_onVista_returns5YearWindow()
-    {
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/history?from=%1&period=%2"),
-            QDate(), // invalid → no data yet
-            ShareParsingType::ApiOnVista);
-
-        const QDate expectedStart = QDate::currentDate().addYears(-5);
-        QVERIFY(url.contains(QStringLiteral("period=Y5")));
-        QVERIFY(url.contains(expectedStart.toString(QStringLiteral("yyyy-MM-dd"))));
-    }
-
-    void test_buildDailyValuesUrl_noExistingData_yahoo_returns20yPeriod()
-    {
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/chart?range=%1"),
-            QDate(),
-            ShareParsingType::ApiYahoo);
-
-        QCOMPARE(url, QStringLiteral("https://api.example.com/chart?range=20y"));
-    }
-
-    void test_buildDailyValuesUrl_recentData_selectsM1()
-    {
-        const QDate latest = QDate::currentDate().addDays(-5); // well within 1 month
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/history?from=%1&period=%2"),
-            latest, ShareParsingType::ApiOnVista);
-
-        QVERIFY(url.contains(QStringLiteral("period=M1")));
-    }
-
-    void test_buildDailyValuesUrl_dataThreeWeeksOld_selectsM3()
-    {
-        const QDate latest = QDate::currentDate().addMonths(-2); // between 1 and 3 months
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/chart?range=%1"),
-            latest, ShareParsingType::ApiYahoo);
-
-        QCOMPARE(url, QStringLiteral("https://api.example.com/chart?range=3mo"));
-    }
-
-    void test_buildDailyValuesUrl_dataFourMonthsOld_selectsM6()
-    {
-        const QDate latest = QDate::currentDate().addMonths(-4); // between 3 and 6 months
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/chart?range=%1"),
-            latest, ShareParsingType::ApiYahoo);
-
-        QCOMPARE(url, QStringLiteral("https://api.example.com/chart?range=6mo"));
-    }
-
-    void test_buildDailyValuesUrl_dataNineMonthsOld_selectsY1()
-    {
-        const QDate latest = QDate::currentDate().addMonths(-9); // between 6 and 12 months
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/chart?range=%1"),
-            latest, ShareParsingType::ApiYahoo);
-
-        QCOMPARE(url, QStringLiteral("https://api.example.com/chart?range=1y"));
-    }
-
-    void test_buildDailyValuesUrl_dataTwentyMonthsOld_selectsY3()
-    {
-        const QDate latest = QDate::currentDate().addMonths(-20); // between 12 and 36 months
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/chart?range=%1"),
-            latest, ShareParsingType::ApiYahoo);
-
-        QCOMPARE(url, QStringLiteral("https://api.example.com/chart?range=3y"));
-    }
-
-    void test_buildDailyValuesUrl_dataFortyMonthsOld_selectsY5()
-    {
-        const QDate latest = QDate::currentDate().addMonths(-40); // between 36 and 60 months
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/chart?range=%1"),
-            latest, ShareParsingType::ApiYahoo);
-
-        QCOMPARE(url, QStringLiteral("https://api.example.com/chart?range=5y"));
-    }
-
-    void test_buildDailyValuesUrl_dataOverFiveYearsOld_fallsBackToY5()
-    {
-        // diff >= 60 months matches no bracket in the loop — falls through
-        // to the explicit "Fallback: 5 years" branch at the bottom of
-        // buildDailyValuesUrl(), same output as the Y5 in-loop match.
-        const QDate latest = QDate::currentDate().addMonths(-70);
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://api.example.com/history?from=%1&period=%2"),
-            latest, ShareParsingType::ApiOnVista);
-
-        const QDate expectedStart = QDate::currentDate().addMonths(-60);
-        QVERIFY(url.contains(QStringLiteral("period=Y5")));
-        QVERIFY(url.contains(expectedStart.toString(QStringLiteral("yyyy-MM-dd"))));
-    }
-
-    void test_buildDailyValuesUrl_regexParsingType_returnsEmptyString()
-    {
-        // ShareParsingType::Regex isn't a valid parsing strategy for the
-        // DailyValues history endpoint — both the "no data yet" and the
-        // "minimal window" code paths hit their `default: return {};` case.
-        QVERIFY(MainWindow::buildDailyValuesUrl(
-                    QStringLiteral("https://api.example.com/chart?range=%1"),
-                    QDate(), ShareParsingType::Regex)
-                    .isEmpty());
-        QVERIFY(MainWindow::buildDailyValuesUrl(
-                    QStringLiteral("https://api.example.com/chart?range=%1"),
-                    QDate::currentDate().addDays(-5), ShareParsingType::Regex)
-                    .isEmpty());
-    }
-
-    // ── buildDailyValuesUrl() für EODHD (ergänzt v1.33.0) ────────────────
-    //
-    // Nur ein Platzhalter = Startdatum. Ohne Tageswerte ab
-    // eodhdEarliestStartDate() (maximale Historie, Nessies Entscheidung
-    // 11.12.2026), sonst ab dem letzten gespeicherten Tag. Kein API-Key in
-    // der URL — den hängt erst der Parser an die Anfrage.
-
-    void test_buildDailyValuesUrl_eodhd_noExistingData_requestsMaximumHistory()
-    {
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}"),
-            QDate(), ShareParsingType::ApiEodhd);
-
-        QCOMPARE(url, QStringLiteral(
-            "https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=%1")
-                .arg(MainWindow::eodhdEarliestStartDate().toString(QStringLiteral("yyyy-MM-dd"))));
-        QCOMPARE(MainWindow::eodhdEarliestStartDate(), QDate(1900, 1, 1));
-    }
-
-    void test_buildDailyValuesUrl_eodhd_existingData_startsAtLatestDate()
-    {
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}"),
-            QDate(2026, 12, 4), ShareParsingType::ApiEodhd);
-
-        QCOMPARE(url, QStringLiteral(
-            "https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=2026-12-04"));
-    }
-
-    void test_buildDailyValuesUrl_eodhd_missingFmt_isAdded()
-    {
-        // Ohne fmt=json antwortet EODHD mit CSV.
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://eodhd.com/api/eod/LU1508476725.EUFUND?from={0}"),
-            QDate(2026, 12, 4), ShareParsingType::ApiEodhd);
-
-        QCOMPARE(url, QStringLiteral(
-            "https://eodhd.com/api/eod/LU1508476725.EUFUND?from=2026-12-04&fmt=json"));
-    }
-
-    void test_buildDailyValuesUrl_eodhd_xmlEscapedAmpersand_isNormalised()
-    {
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://eodhd.com/api/eod/MSF.XETRA?fmt=json&amp;from={0}"),
-            QDate(2026, 12, 4), ShareParsingType::ApiEodhd);
-
-        QCOMPARE(url, QStringLiteral(
-            "https://eodhd.com/api/eod/MSF.XETRA?fmt=json&from=2026-12-04"));
-    }
-
-    void test_buildDailyValuesUrl_eodhd_templateWithoutPlaceholder_keptAsIs()
-    {
-        // Ohne {0} holt EODHD bei jedem Abruf die ganze Historie — unschön,
-        // aber kein Fehler; die URL wird unverändert benutzt.
-        const QString url = MainWindow::buildDailyValuesUrl(
-            QStringLiteral("https://eodhd.com/api/eod/MSF.XETRA?fmt=json"),
-            QDate(2026, 12, 4), ShareParsingType::ApiEodhd);
-
-        QCOMPARE(url, QStringLiteral("https://eodhd.com/api/eod/MSF.XETRA?fmt=json"));
-    }
-
-    void test_buildDailyValuesUrl_eodhd_emptyTemplate_returnsEmpty()
-    {
-        QVERIFY(MainWindow::buildDailyValuesUrl(
-                    QString(), QDate(), ShareParsingType::ApiEodhd).isEmpty());
-    }
+    // Die Tests zu buildDailyValuesUrl() stehen seit dem Refactor v1.33.1
+    // (12.12.2026) in tests/utils/tst_shareapiurl.cpp — die Funktion ist aus
+    // MainWindow nach app/utils/ShareApiUrl.h umgezogen und bekommt "heute"
+    // jetzt als Parameter, die Zeitfenster sind dort auf feste Daten
+    // geprüft. Hier bleiben nur die Abläufe über das Fake-Netzwerk weiter
+    // unten, die den Helfer über startRefreshForShare() mit benutzen.
 
     // ── describeFetchError() (ergänzt v1.33.0) ───────────────────────────
 
@@ -1462,7 +1258,7 @@ private slots:
     // QSystemTrayIcon/MainWindow instance and independent of whether a tray
     // is actually available in this CI/test environment — see
     // MainWindow.h/.cpp for the full rationale (same pattern as
-    // buildDailyValuesUrl()/resolveShareGuidForDocument() above).
+    // describeFetchError()/resolveShareGuidForDocument() above).
 
     void test_shouldMinimizeToTray_settingEnabledAndTrayAvailable_returnsTrue()
     {
@@ -2157,12 +1953,12 @@ private slots:
     // Bislang war über FakeNetworkAccessManager nur der MarketPrice-Zweig
     // (onMarketValuesUpdated()) end-to-end abgedeckt. Diese Tests spiegeln
     // dasselbe Muster für den DailyValues-Zweig: Yahoo-History-JSON über
-    // Fake-Netzwerk, echte Produktionslogik (buildDailyValuesUrl() ->
+    // Fake-Netzwerk, echte Produktionslogik (ShareApiUrl::buildDailyValuesUrl() ->
     // ParserLib::Parser -> DailyValuesRepository::upsertList()), keine
     // eigene Test-Attrappe der Geschäftslogik.
     //
     // Da für frisch angelegte Aktien noch keine daily_values existieren,
-    // löst buildDailyValuesUrl() für ApiYahoo deterministisch immer den
+    // löst ShareApiUrl::buildDailyValuesUrl() für ApiYahoo deterministisch immer den
     // "noch keine Daten"-Zweig auf: tpl.arg("20y") -> "...?range=20y".
     // Das GUID wird daher NICHT als %-Platzhalter ins Template eingebaut
     // (QString::arg() würde bei mehrfachem "%1" alle Vorkommen ersetzen),
@@ -2197,8 +1993,8 @@ private slots:
     /**
      * Seed an N-share portfolio, each DailyValues-only, with a distinct,
      * fake-network-routable dailyValuesUrl (ApiYahoo, ein "%1"-Platzhalter
-     * für den Periodencode — siehe buildDailyValuesUrl()). Keine Aktie hat
-     * bereits daily_values, wodurch buildDailyValuesUrl() garantiert den
+     * für den Periodencode — siehe ShareApiUrl::buildDailyValuesUrl()). Keine
+     * Aktie hat bereits daily_values, wodurch der URL-Bau garantiert den
      * "noch keine Daten"-Zweig nimmt (range=20y) — die finale Request-URL
      * ist damit ohne Sonderfall pro Aktie vorhersagbar.
      *
@@ -2407,9 +2203,9 @@ private slots:
     // ─────────────────────────────────────────────────────────────────────
     //
     // Gleiches Muster wie die Yahoo-Tests oben: Fake-Netzwerk, echte
-    // Produktionslogik (ShareApiSource -> buildDailyValuesUrl() -> Parser ->
+    // Produktionslogik (ShareApiSource -> ShareApiUrl::buildDailyValuesUrl() -> Parser ->
     // DailyValuesRepository). Neue Aktien haben keine Tageswerte, die
-    // Anfrage beginnt also bei eodhdEarliestStartDate(); der Parser hängt
+    // Anfrage beginnt also bei ShareApiUrl::eodhdEarliestStartDate(); der Parser hängt
     // den Key als "api_token" an.
 
     static QByteArray eodhdDailyJson()
@@ -2431,7 +2227,7 @@ private slots:
     {
         return QUrl(QStringLiteral("https://example.com/eodhd/%1?fmt=json&from=%2&api_token=%3")
                         .arg(guid,
-                             MainWindow::eodhdEarliestStartDate().toString(QStringLiteral("yyyy-MM-dd")),
+                             ShareApiUrl::eodhdEarliestStartDate().toString(QStringLiteral("yyyy-MM-dd")),
                              apiKey));
     }
 
