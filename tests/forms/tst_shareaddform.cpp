@@ -16,6 +16,7 @@
 // der Form-Tests").
 
 #include <QtTest>
+#include <QComboBox>
 #include <QApplication>
 #include <QTemporaryDir>
 #include <QFileInfo>
@@ -668,6 +669,58 @@ private slots:
 
         QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::Regex);
         QVERIFY(dlg.dailyValuesApiKey().isEmpty());
+    }
+
+    // ── Quellen-Auswahl über hinterlegten Wert (v1.33.0) ──────────────────────
+    //
+    // Bis v1.32.0 wurde der ShareParsingType aus der Listenposition (0/1/2)
+    // zurückgerechnet. Jetzt trägt jeder Eintrag seinen Wert — die Tests
+    // wählen deshalb über findData() statt über eine feste Position.
+
+    static QComboBox* parsingComboWithEodhd(ViewShareAdd& dlg, bool wantEodhd)
+    {
+        for (auto* combo : dlg.findChildren<QComboBox*>()) {
+            if (combo->findText(QStringLiteral("ApiOnVista")) < 0)
+                continue; // keine Quellen-Liste
+            const bool hasEodhd = combo->findText(QStringLiteral("ApiEodhd")) >= 0;
+            if (hasEodhd == wantEodhd)
+                return combo;
+        }
+        return nullptr;
+    }
+
+    void test_viewShareAdd_dailyParsing_eodhdSelectable_keyFromSettings()
+    {
+        openMemoryDb();
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
+        ViewShareAdd dlg(&m_docsConfig);
+
+        QComboBox* daily = parsingComboWithEodhd(dlg, true);
+        QVERIFY2(daily, "Tageswerte-Liste mit ApiEodhd nicht gefunden");
+        daily->setCurrentIndex(daily->findData(static_cast<int>(ShareParsingType::ApiEodhd)));
+
+        QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
+        QCOMPARE(dlg.dailyValuesApiKey(), QStringLiteral("eodhd-test-key"));
+        AppSettings::instance().setApiKeyEodhd(QString());
+    }
+
+    void test_viewShareAdd_marketParsing_offersNoEodhd_mapsByValue()
+    {
+        openMemoryDb();
+        AppSettings::instance().setApiKeyYahoo(QStringLiteral("yahoo-test-key"));
+        ViewShareAdd dlg(&m_docsConfig);
+
+        QComboBox* market = parsingComboWithEodhd(dlg, false);
+        QVERIFY2(market, "Kurs-Liste ohne ApiEodhd nicht gefunden");
+        market->setCurrentIndex(market->findData(static_cast<int>(ShareParsingType::ApiYahoo)));
+
+        QCOMPARE(dlg.marketPriceParsingType(), ShareParsingType::ApiYahoo);
+        QCOMPARE(dlg.marketPriceApiKey(), QStringLiteral("yahoo-test-key"));
+
+        market->setCurrentIndex(market->findData(static_cast<int>(ShareParsingType::Regex)));
+        QCOMPARE(dlg.marketPriceParsingType(), ShareParsingType::Regex);
+        QVERIFY(dlg.marketPriceApiKey().isEmpty());
+        AppSettings::instance().setApiKeyYahoo(QString());
     }
 
     void test_viewShareAdd_hasMissingRequiredFields_initiallyTrue()

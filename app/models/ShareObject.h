@@ -27,11 +27,17 @@ enum class ShareUpdateType {
 
 /**
  * @brief Parsing strategy for market data retrieval.
+ *
+ * Stored as integer in the shares table (market_price_parsing_type,
+ * daily_values_parsing_type). New sources are therefore only ever APPENDED
+ * at the end — inserting one in between would change the meaning of the
+ * values already stored in existing portfolios.
  */
 enum class ShareParsingType {
-    Regex,      ///< Regex-based web scraping
-    ApiOnVista, ///< OnVista REST API (JSON)
-    ApiYahoo    ///< Yahoo Finance REST API (JSON)
+    Regex,      ///< 0 — Regex-based web scraping
+    ApiOnVista, ///< 1 — OnVista REST API (JSON)
+    ApiYahoo,   ///< 2 — Yahoo Finance REST API (JSON)
+    ApiEodhd    ///< 3 — EODHD REST API (JSON), daily values only (since 1.33.0)
 };
 
 /**

@@ -10,6 +10,26 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+### Hinzugefügt
+- Parsing-Typ `EodhdHistoryData` für den EODHD-Endpunkt `/api/eod`
+  (JSON-Array, älteste Tage zuerst, Datum als Text). Übernommen wird `close`,
+  nicht `adjusted_close`; ein leeres Array ist kein Fehler.
+- `ParsingValues`: optionaler Parameter `apiKeyQueryName`. Ist er gesetzt,
+  geht der API-Schlüssel als URL-Parameter dieses Namens in die Anfrage
+  (EODHD: `api_token`) statt als `X-API-KEY`-Header. Ohne ihn bleibt alles
+  wie bisher.
+- `ParserInfoState::httpStatusCode` und `ParserInfoState::providerMessage`:
+  HTTP-Status und Fehlertext des Anbieters bei einem fehlgeschlagenen Abruf.
+
+### Geändert
+- Netzwerkfehler werden im `finished()`-Signal ausgewertet statt in
+  `errorOccurred()`, damit Status und Fehler-Body vollständig vorliegen.
+- Der API-Schlüssel wird in `exceptionMessage` und `providerMessage` durch
+  `***` ersetzt (Qts Fehlertexte enthalten die komplette URL).
+- Die Tageswerte-Parser für neue Quellen melden den Fortschritt nur noch,
+  wenn sich der Prozentwert ändert.
+
 ## [1.0.0] - 2026-07-28
 ### Hinzugefügt
 - Asynchrones Parsing über `QNetworkAccessManager`, nicht-blockierend.

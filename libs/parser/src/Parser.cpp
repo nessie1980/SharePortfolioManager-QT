@@ -3,9 +3,13 @@
 #include "Parser.h"
 #include "JsonObjects/OnVistaObjects.h"
 #include "JsonObjects/YahooObjects.h"
+#include "JsonObjects/EodhdObjects.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QUrlQuery>
 #include <QDateTime>
 #include <QLocale>
 #include <QDebug>
@@ -65,11 +69,24 @@ bool Parser::startParsing()
     // ── Web mode: download first ──────────────────────────────────────────
     setState(ParserErrorCode::ContentLoadStarted, 5);
 
-    QNetworkRequest request(m_parsingValues.webSiteUrl());
+    // API key placement (since 1.1.0): as query parameter when the provider
+    // expects it there (EODHD: "api_token"), otherwise as X-API-KEY header
+    // like before. The key goes ONLY into the outgoing request — the stored
+    // webSiteUrl() and m_infoState.webSite stay key-free.
+    QUrl requestUrl = m_parsingValues.webSiteUrl();
+    const QString apiKey          = m_parsingValues.apiKey();
+    const QString apiKeyQueryName = m_parsingValues.apiKeyQueryName();
+    if (!apiKey.isEmpty() && !apiKeyQueryName.isEmpty()) {
+        QUrlQuery query(requestUrl);
+        query.addQueryItem(apiKeyQueryName, apiKey);
+        requestUrl.setQuery(query);
+    }
+
+    QNetworkRequest request(requestUrl);
     request.setHeader(QNetworkRequest::UserAgentHeader, m_userAgentIdentifier);
 
-    if (!m_parsingValues.apiKey().isEmpty())
-        request.setRawHeader("X-API-KEY", m_parsingValues.apiKey().toUtf8());
+    if (!apiKey.isEmpty() && apiKeyQueryName.isEmpty())
+        request.setRawHeader("X-API-KEY", apiKey.toUtf8());
 
     m_reply = m_networkManager->get(request);
 
@@ -117,7 +134,12 @@ void Parser::onDownloadFinished()
     }
 
     if (m_reply->error() != QNetworkReply::NoError) {
-        // handled by onNetworkError
+        // Since 1.1.0 the error is evaluated HERE and not in onNetworkError():
+        // finished() is guaranteed to come last, so the HTTP status and the
+        // complete error body sent by the provider (e.g. EODHD's
+        // "Unauthenticated") are available. errorOccurred() can fire before
+        // the body has arrived.
+        reportNetworkError();
         return;
     }
 
@@ -154,19 +176,80 @@ void Parser::onDownloadFinished()
     case ParsingType::YahooHistoryData:
         doYahooHistoryParsing(rawData);
         break;
+    case ParsingType::EodhdHistoryData:
+        doEodhdHistoryParsing(rawData);
+        break;
     }
 }
 
 void Parser::onNetworkError(QNetworkReply::NetworkError /*error*/)
 {
+    // Since 1.1.0 only logged here — the error state itself is emitted from
+    // onDownloadFinished() -> reportNetworkError(), see there. Qt's error
+    // text contains the full request URL, so the API key is masked.
     if (!m_reply) return;
-    const QString msg = m_reply->errorString();
-    qWarning() << "[Parser] Network error:" << msg;
+    qWarning() << "[Parser] Network error:" << maskApiKey(m_reply->errorString());
+}
+
+void Parser::reportNetworkError()
+{
+    const QVariant status = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    m_infoState.httpStatusCode  = status.isValid() ? status.toInt() : 0;
+    m_infoState.providerMessage = maskApiKey(extractProviderMessage(m_reply->readAll()));
 
     // Bugfix 05.07.2026: reset m_busy before emitting the error state —
     // see finish() for the full explanation of the reentrancy hazard.
     m_busy = false;
-    setState(ParserErrorCode::NetworkError, 0, msg);
+    setState(ParserErrorCode::NetworkError, 0, maskApiKey(m_reply->errorString()));
+}
+
+QString Parser::maskApiKey(const QString& text) const
+{
+    const QString apiKey = m_parsingValues.apiKey();
+    if (apiKey.isEmpty())
+        return text;
+    // Qt may show the key raw or percent-encoded inside the URL — mask both.
+    QString masked = text;
+    masked.replace(apiKey, QStringLiteral("***"));
+    const QString encoded = QString::fromLatin1(QUrl::toPercentEncoding(apiKey));
+    if (encoded != apiKey)
+        masked.replace(encoded, QStringLiteral("***"));
+    return masked;
+}
+
+QString Parser::extractProviderMessage(const QByteArray& body)
+{
+    const QByteArray trimmed = body.trimmed();
+    if (trimmed.isEmpty())
+        return {};
+
+    QString message;
+    const QJsonDocument doc = QJsonDocument::fromJson(trimmed);
+    if (doc.isObject()) {
+        // Common shapes: {"message": ...} (EODHD/general),
+        // {"errorMessage": ...} (OnVista), {"error": {"message": ...}}
+        // (marketstack and others), {"error": "..."}.
+        const QJsonObject root = doc.object();
+        const QJsonValue error = root.value(QStringLiteral("error"));
+        if (root.value(QStringLiteral("message")).isString())
+            message = root.value(QStringLiteral("message")).toString();
+        else if (root.value(QStringLiteral("errorMessage")).isString())
+            message = root.value(QStringLiteral("errorMessage")).toString();
+        else if (error.isObject() && error.toObject().value(QStringLiteral("message")).isString())
+            message = error.toObject().value(QStringLiteral("message")).toString();
+        else if (error.isString())
+            message = error.toString();
+    } else if (doc.isNull() && !trimmed.startsWith('<')) {
+        // Plain text body, e.g. EODHD's "Unauthenticated". An HTML error page
+        // ("<html>...") is not shown — it would only clutter the status line.
+        message = QString::fromUtf8(trimmed);
+    }
+
+    message = message.simplified();
+    constexpr int kMaxLength = 200;
+    if (message.size() > kMaxLength)
+        message = message.left(kMaxLength) + QStringLiteral("...");
+    return message;
 }
 
 // ── Regex parsing ─────────────────────────────────────────────────────────────
@@ -368,7 +451,65 @@ void Parser::doYahooHistoryParsing(const QByteArray& data)
     finish();
 }
 
+// ── EODHD History (since 1.1.0) ──────────────────────────────────────────────
+void Parser::doEodhdHistoryParsing(const QByteArray& data)
+{
+    const auto historyData = JsonObjects::Eodhd::HistoryData::fromJson(data);
+
+    if (!historyData.isValid()) {
+        // Not a JSON array — e.g. an error object delivered with HTTP 200.
+        // Bugfix 05.07.2026: reset m_busy before emitting — see finish().
+        m_infoState.providerMessage = maskApiKey(extractProviderMessage(data));
+        m_busy = false;
+        setState(ParserErrorCode::JsonError, 0);
+        return;
+    }
+
+    // An empty array is a valid answer ("no trading days in the requested
+    // range", e.g. a refresh on a weekend) and finishes with an empty
+    // dailyValuesList — the caller then reports "no new entries".
+    m_infoState.dailyValuesList.clear();
+    const int    dayCount        = static_cast<int>(historyData.entries.size());
+    const double progressStep    = dayCount > 0 ? (100.0 - 10.0) / dayCount : 0.0;
+    double       progressPercent = 10.0;
+    int          lastReported    = -1;
+    m_infoState.dailyValuesList.reserve(dayCount);
+
+    for (const auto& entry : historyData.entries) {
+        appendDailyValues(entry.date, entry.open, entry.high,
+                          entry.low, entry.close, entry.volume);
+
+        // Report progress only when the percentage changes: the first
+        // EODHD request with maximum history can cover several thousand
+        // trading days — one signal per day would be needlessly many
+        // (at most ~90 emissions instead of ~7,500 for 30 years).
+        progressPercent += progressStep;
+        const int percent = static_cast<int>(progressPercent);
+        if (percent < 100 && percent != lastReported) {
+            lastReported = percent;
+            setState(ParserErrorCode::SearchRunning, percent);
+        }
+    }
+
+    finish();
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
+void Parser::appendDailyValues(const QDate& date, double open, double high,
+                               double low, double close, double volume)
+{
+    // Same rounding as the OnVista/Yahoo history parsers (2 decimals for
+    // prices) so that all sources store comparable values.
+    DailyValues dailyValues;
+    dailyValues.date         = date;
+    dailyValues.openingPrice = qRound(open  * 100.0) / 100.0;
+    dailyValues.closingPrice = qRound(close * 100.0) / 100.0;
+    dailyValues.top          = qRound(high  * 100.0) / 100.0;
+    dailyValues.bottom       = qRound(low   * 100.0) / 100.0;
+    dailyValues.volume       = volume;
+    m_infoState.dailyValuesList.append(dailyValues);
+}
+
 void Parser::setState(ParserErrorCode code, int percentage, const QString& exception)
 {
     m_infoState.lastErrorCode = code;

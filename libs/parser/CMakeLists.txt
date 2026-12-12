@@ -2,7 +2,7 @@
 # Abschnitt "Versionierung". Gültig nur innerhalb dieses Unterverzeichnisses
 # (CMake-Projektvariablen sind pro Verzeichnis-Scope gültig), beeinflusst
 # also nicht die PROJECT_VERSION der Root-/app-Ebene.
-project(Parser VERSION 1.0.0 LANGUAGES CXX)
+project(Parser VERSION 1.1.0 LANGUAGES CXX)
 
 add_library(Parser STATIC
     src/DataTypes.h
@@ -12,6 +12,7 @@ add_library(Parser STATIC
     src/Parser.cpp
     src/JsonObjects/OnVistaObjects.h
     src/JsonObjects/YahooObjects.h
+    src/JsonObjects/EodhdObjects.h
 )
 
 # ── Version header (generiert aus ParserVersion.h.in) ──────────────────────

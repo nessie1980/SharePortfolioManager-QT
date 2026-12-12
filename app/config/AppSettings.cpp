@@ -89,6 +89,7 @@ void AppSettings::load(const QString& path)
     // ── API Keys ─────────────────────────────────────────────────────────
     m_apiKeyYahoo   = settings.value(QStringLiteral("API/KeyYahoo"),   m_apiKeyYahoo).toString();
     m_apiKeyOnVista = settings.value(QStringLiteral("API/KeyOnVista"), m_apiKeyOnVista).toString();
+    m_apiKeyEodhd   = settings.value(QStringLiteral("API/KeyEodhd"),   m_apiKeyEodhd).toString();
 
     // ── Backup ───────────────────────────────────────────────────────────
     m_backupEnabled    = settings.value(QStringLiteral("Backup/Enabled"),    m_backupEnabled).toBool();
@@ -159,6 +160,7 @@ void AppSettings::save()
     // ── API Keys ─────────────────────────────────────────────────────────
     settings.setValue(QStringLiteral("API/KeyYahoo"),   m_apiKeyYahoo);
     settings.setValue(QStringLiteral("API/KeyOnVista"), m_apiKeyOnVista);
+    settings.setValue(QStringLiteral("API/KeyEodhd"),   m_apiKeyEodhd);
 
     // ── Backup ───────────────────────────────────────────────────────────
     settings.setValue(QStringLiteral("Backup/Enabled"),    m_backupEnabled);
@@ -286,6 +288,12 @@ void AppSettings::setApiKeyYahoo(const QString& key)
 void AppSettings::setApiKeyOnVista(const QString& key)
 {
     m_apiKeyOnVista = key;
+    save();
+}
+
+void AppSettings::setApiKeyEodhd(const QString& key)
+{
+    m_apiKeyEodhd = key;
     save();
 }
 

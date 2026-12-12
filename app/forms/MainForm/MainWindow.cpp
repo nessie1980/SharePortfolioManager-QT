@@ -27,6 +27,7 @@
 #include "../../utils/CalculationReport.h"
 #include "../../utils/DocumentClassifier.h"
 #include "../../utils/ShareSplitHint.h"
+#include "../../utils/ShareApiSource.h"
 #include "../../IconProvider.h"
 #include "../../widgets/GridStyle.h"
 
@@ -57,6 +58,7 @@
 #include <QDateTime>
 #include <QSoundEffect>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QMimeData>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -344,6 +346,19 @@ void MainWindow::setupActions()
             AppSettings::instance().setApiKeyYahoo(dialog.apiKey());
     });
 
+    // EODHD (ergänzt v1.33.0) — Key für die Tageswerte-Quelle ApiEodhd,
+    // gleicher Dialog wie Yahoo. Gespeichert unter "API/KeyEodhd".
+    m_actionApiKeyEodhd = new QAction(IconProvider::icon(IconProvider::MenuKey),
+                                      tr("&EODHD..."), this);
+    connect(m_actionApiKeyEodhd, &QAction::triggered, this, [this]() {
+        ApiSettingsForm dialog(
+            QStringLiteral("ApiEodhd"),
+            AppSettings::instance().apiKeyEodhd(),
+            this);
+        if (dialog.exec() == QDialog::Accepted)
+            AppSettings::instance().setApiKeyEodhd(dialog.apiKey());
+    });
+
     // ── Help ──────────────────────────────────────────────────────────────
     m_actionAbout = new QAction(IconProvider::icon(IconProvider::MenuAbout),
                                 tr("&Über..."), this);
@@ -384,6 +399,7 @@ void MainWindow::setupMenuBar()
 
     QMenu* apiMenu = menuBar()->addMenu(tr("&API-Einstellung"));
     apiMenu->addAction(m_actionApiKeyYahoo);
+    apiMenu->addAction(m_actionApiKeyEodhd);
 
     QMenu* helpMenu = menuBar()->addMenu(tr("&Hilfe"));
     helpMenu->addAction(m_actionCalculationReport);
@@ -1041,6 +1057,7 @@ void MainWindow::disableAllControls()
     m_actionDocuments->setEnabled(false);
     m_actionTraySettings->setEnabled(false);
     m_actionApiKeyYahoo->setEnabled(false);
+    m_actionApiKeyEodhd->setEnabled(false);
 
     // Disable portfolio tabs
     m_portfolioTabs->setEnabled(false);
@@ -2541,6 +2558,62 @@ void MainWindow::createBackup(const QString& portfolioPath)
     }
 }
 
+// ── describeFetchError ────────────────────────────────────────────────────────
+
+QString MainWindow::describeFetchError(const QString& prefix,
+                                       const QString& shareName,
+                                       const ParserLib::ParserInfoState& state)
+{
+    using EC = ParserLib::ParserErrorCode;
+
+    // Text des Anbieters (z. B. EODHD "Unauthenticated") — bereits gekürzt
+    // und ohne API-Key, siehe ParserLib::Parser::extractProviderMessage().
+    const QString providerSuffix = state.providerMessage.isEmpty()
+        ? QString()
+        : tr(" — Anbieter: %1").arg(state.providerMessage);
+
+    switch (state.lastErrorCode) {
+    case EC::InvalidWebSiteGiven:
+        return tr("%1: Ungültige URL für \"%2\"").arg(prefix, shareName);
+    case EC::NoWebContentLoaded:
+        return tr("%1: Kein Inhalt geladen für \"%2\"").arg(prefix, shareName);
+    case EC::ParsingFailed:
+        return tr("%1: Parsing fehlgeschlagen für \"%2\"").arg(prefix, shareName);
+    case EC::JsonError:
+        return tr("%1: JSON-Fehler für \"%2\"").arg(prefix, shareName) + providerSuffix;
+    case EC::NetworkError: {
+        const int status = state.httpStatusCode;
+        if (status == 401)
+            return tr("%1: API-Schlüssel ungültig oder abgelaufen für \"%2\"")
+                       .arg(prefix, shareName) + providerSuffix;
+        if (status == 402 || status == 403)
+            return tr("%1: Abruf für \"%2\" nicht erlaubt — Wert im gebuchten "
+                      "Tarif nicht enthalten oder Zugriff verweigert (HTTP %3)")
+                       .arg(prefix, shareName).arg(status) + providerSuffix;
+        if (status == 404)
+            return tr("%1: \"%2\" beim Anbieter nicht gefunden — Kürzel in der "
+                      "URL prüfen").arg(prefix, shareName) + providerSuffix;
+        if (status == 429)
+            return tr("%1: Abruf-Kontingent erschöpft oder zu viele Abrufe "
+                      "(\"%2\")").arg(prefix, shareName) + providerSuffix;
+        if (status >= 500)
+            return tr("%1: Störung beim Anbieter für \"%2\" (HTTP %3)")
+                       .arg(prefix, shareName).arg(status) + providerSuffix;
+        if (status > 0)
+            return tr("%1: Abruf für \"%2\" fehlgeschlagen (HTTP %3)")
+                       .arg(prefix, shareName).arg(status) + providerSuffix;
+        // Keine HTTP-Antwort (keine Verbindung, DNS, Zeitüberschreitung):
+        // wie bisher Qts Fehlertext, vom Parser schon ohne API-Key.
+        return tr("%1: Netzwerkfehler für \"%2\" — %3")
+                   .arg(prefix, shareName, state.exceptionMessage);
+    }
+    default:
+        return tr("%1: Fehler beim Abruf von \"%2\" (%3)")
+                   .arg(prefix, shareName,
+                        QString::number(static_cast<int>(state.lastErrorCode)));
+    }
+}
+
 // ── buildDailyValuesUrl ───────────────────────────────────────────────────────
 
 QString MainWindow::buildDailyValuesUrl(const QString& urlTemplate,
@@ -2561,6 +2634,31 @@ QString MainWindow::buildDailyValuesUrl(const QString& urlTemplate,
 
     const QString tpl   = normalise(urlTemplate);
     const QDate   today = QDate::currentDate();
+
+    // EODHD (ergänzt v1.33.0): nur ein Platzhalter = Startdatum, keine
+    // Zeitraum-Fenster. Mit vorhandenen Tageswerten ab dem letzten
+    // gespeicherten Tag (Überlappung schadet nicht, daily_values speichert
+    // per INSERT OR REPLACE) — das schont das Abruf-Kontingent. Ohne
+    // Tageswerte ab eodhdEarliestStartDate(), also so weit zurück, wie der
+    // Tarif liefert (Nessies Entscheidung 11.12.2026).
+    if (parsingType == ShareParsingType::ApiEodhd) {
+        const QDate start = latestExistingDate.isValid()
+            ? latestExistingDate
+            : eodhdEarliestStartDate();
+        QUrl url(tpl.contains(QStringLiteral("%1"))
+                     ? tpl.arg(start.toString(QStringLiteral("yyyy-MM-dd")))
+                     : tpl);
+        if (!url.isValid() || url.isEmpty())
+            return {};
+        // EODHD antwortet ohne fmt=json mit CSV — ein vergessener Parameter
+        // soll nicht zu einem rätselhaften JSON-Fehler führen.
+        QUrlQuery query(url);
+        if (!query.hasQueryItem(QStringLiteral("fmt"))) {
+            query.addQueryItem(QStringLiteral("fmt"), QStringLiteral("json"));
+            url.setQuery(query);
+        }
+        return url.toString();
+    }
 
     auto monthDiff = [&](const QDate& from) -> int {
         int months = (today.year() - from.year()) * 12
@@ -2690,65 +2788,93 @@ void MainWindow::startRefreshForShare(const ShareObject& share)
     addStatusMessage(tr("Aktualisierung gestartet: %1").arg(share.name()),
                      MessageType::Info);
 
+    // Konfigurationsfehler (Quelle kann das nicht liefern, Key fehlt, URL
+    // ungültig) zählen seit v1.33.0 wie ein fehlgeschlagener Abruf: Meldung,
+    // m_errorOccurred setzen, "Alle aktualisieren" bricht ab (Nessies
+    // Entscheidung 11.12.2026: "Wann immer eine Anfrage fehlschlägt, soll
+    // abgebrochen werden"). Vorher lief die Queue bei einer ungültigen
+    // Tageswerte-URL einfach weiter.
+    auto failBeforeRequest = [this](const QString& message, bool isMarket) {
+        addStatusMessage(message, MessageType::Error);
+        m_errorOccurred = true;
+        if (isMarket) m_marketDone = true;
+        else          m_dailyDone  = true;
+    };
+    bool requestStarted = false;
+
     // ── MarketPrice parser ────────────────────────────────────────────────
     if (doMarket) {
-        const QString apiKey = (share.marketPriceParsingType() == ShareParsingType::ApiYahoo)
-            ? AppSettings::instance().apiKeyYahoo()
-            : AppSettings::instance().apiKeyOnVista();
+        const ShareApiSource::Source source =
+            ShareApiSource::sourceFor(share.marketPriceParsingType());
 
-        ParserLib::ParsingType pt = (share.marketPriceParsingType() == ShareParsingType::ApiYahoo)
-            ? ParserLib::ParsingType::YahooRealTime
-            : ParserLib::ParsingType::OnVistaRealTime;
+        if (!source.supportsMarketPrice) {
+            failBeforeRequest(
+                tr("Kurswert: Die Quelle %1 liefert (noch) keine aktuellen Kurse — "
+                   "\"%2\" bitte auf eine andere Kurs-Quelle umstellen")
+                    .arg(source.displayName, share.name()),
+                /*isMarket=*/true);
+        } else {
+            const QString marketUrl = QString(share.marketPriceUrl())
+                .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
 
-        const QString marketUrl = QString(share.marketPriceUrl())
-            .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-
-        m_parserMarketValues.setParsingValues(
-            ParserLib::ParsingValues(
-                QUrl(marketUrl),
-                apiKey,
-                share.marketPriceEncoding(),
-                pt));
-        m_marketValueProgress->setValue(0);
-        m_marketValueStateLabel->setText(tr("Kurswert: gestartet..."));
-        m_parserMarketValues.startParsing();
+            m_parserMarketValues.setParsingValues(
+                ParserLib::ParsingValues(
+                    QUrl(marketUrl),
+                    source.apiKey,
+                    share.marketPriceEncoding(),
+                    source.marketPriceParsingType,
+                    source.apiKeyQueryName));
+            m_marketValueProgress->setValue(0);
+            m_marketValueStateLabel->setText(tr("Kurswert: gestartet..."));
+            requestStarted = true;
+            m_parserMarketValues.startParsing();
+        }
     }
 
     // ── DailyValues parser ────────────────────────────────────────────────
     if (doDaily) {
+        const ShareApiSource::Source source =
+            ShareApiSource::sourceFor(share.dailyValuesParsingType());
+
         DailyValuesRepository dvRepo;
         const QDate latestDate = dvRepo.latestDate(share.guid());
         const QString url = buildDailyValuesUrl(share.dailyValuesUrl(),
                                                 latestDate,
                                                 share.dailyValuesParsingType());
         if (url.isEmpty()) {
-            addStatusMessage(
+            failBeforeRequest(
                 tr("Fehler: Ungültige Tageswerte-URL für \"%1\"").arg(share.name()),
-                MessageType::Error);
-            m_dailyDone = true;
-            if (m_marketDone)
-                onRefreshShareFinished();
-            return;
+                /*isMarket=*/false);
+        } else if (source.requiresApiKey && source.apiKey.isEmpty()) {
+            failBeforeRequest(
+                tr("Tageswerte: Kein API-Schlüssel für %1 hinterlegt — bitte unter "
+                   "\"API-Einstellung\" eintragen (\"%2\")")
+                    .arg(source.displayName, share.name()),
+                /*isMarket=*/false);
+        } else {
+            m_parserDailyValues.setParsingValues(
+                ParserLib::ParsingValues(
+                    QUrl(url),
+                    source.apiKey,
+                    share.dailyValuesEncoding(),
+                    source.dailyValuesParsingType,
+                    source.apiKeyQueryName));
+            m_dailyValuesProgress->setValue(0);
+            m_dailyValuesStateLabel->setText(tr("Tageswerte: gestartet..."));
+            requestStarted = true;
+            m_parserDailyValues.startParsing();
         }
-
-        const QString apiKey = (share.dailyValuesParsingType() == ShareParsingType::ApiYahoo)
-            ? AppSettings::instance().apiKeyYahoo()
-            : AppSettings::instance().apiKeyOnVista();
-
-        ParserLib::ParsingType pt = (share.dailyValuesParsingType() == ShareParsingType::ApiYahoo)
-            ? ParserLib::ParsingType::YahooHistoryData
-            : ParserLib::ParsingType::OnVistaHistoryData;
-
-        m_parserDailyValues.setParsingValues(
-            ParserLib::ParsingValues(
-                QUrl(url),
-                apiKey,
-                share.dailyValuesEncoding(),
-                pt));
-        m_dailyValuesProgress->setValue(0);
-        m_dailyValuesStateLabel->setText(tr("Tageswerte: gestartet..."));
-        m_parserDailyValues.startParsing();
     }
+
+    // Kein einziger Abruf gestartet (beide angeforderten Teile sind schon an
+    // der Konfiguration gescheitert): selbst abschließen — es kommt kein
+    // Parser-Signal mehr, das onRefreshShareFinished() auslösen würde. Wurde
+    // dagegen ein Parser gestartet, schließt dessen Signal den Durchlauf ab;
+    // ein zusätzlicher Aufruf hier würde ihn doppelt beenden (der Parser kann
+    // bei einem Startfehler sogar synchron innerhalb von startParsing()
+    // melden, siehe Bugfix 05.07.2026 in ParserLib::Parser::finish()).
+    if (!requestStarted && m_marketDone && m_dailyDone)
+        onRefreshShareFinished();
 }
 
 // ── onRefreshShare ────────────────────────────────────────────────────────────
@@ -2957,28 +3083,8 @@ void MainWindow::onMarketValuesUpdated(const ParserLib::ParserInfoState& state)
     // ── Error handling ────────────────────────────────────────────────────
     if (state.lastErrorCode < EC::NoError) {
         if (m_marketDone) return; // guard against double-firing
-        QString errMsg;
-        switch (state.lastErrorCode) {
-        case EC::InvalidWebSiteGiven:
-            errMsg = tr("Kurswert: Ungültige URL für \"%1\"")
-                         .arg(m_refreshShare.name()); break;
-        case EC::NoWebContentLoaded:
-            errMsg = tr("Kurswert: Kein Inhalt geladen für \"%1\"")
-                         .arg(m_refreshShare.name()); break;
-        case EC::ParsingFailed:
-            errMsg = tr("Kurswert: Parsing fehlgeschlagen für \"%1\"")
-                         .arg(m_refreshShare.name()); break;
-        case EC::NetworkError:
-            errMsg = tr("Kurswert: Netzwerkfehler für \"%1\" — %2")
-                         .arg(m_refreshShare.name(), state.exceptionMessage); break;
-        case EC::JsonError:
-            errMsg = tr("Kurswert: JSON-Fehler für \"%1\"")
-                         .arg(m_refreshShare.name()); break;
-        default:
-            errMsg = tr("Kurswert: Fehler beim Abruf von \"%1\" (%2)")
-                         .arg(m_refreshShare.name(),
-                              QString::number(static_cast<int>(state.lastErrorCode))); break;
-        }
+        const QString errMsg = describeFetchError(tr("Kurswert"),
+                                                  m_refreshShare.name(), state);
         addStatusMessage(errMsg, MessageType::Error);
 
         m_marketDone    = true;
@@ -3221,28 +3327,8 @@ void MainWindow::onDailyValuesUpdated(const ParserLib::ParserInfoState& state)
     // ── Error handling ────────────────────────────────────────────────────
     if (state.lastErrorCode < EC::NoError) {
         if (m_dailyDone) return; // guard against double-firing
-        QString errMsg;
-        switch (state.lastErrorCode) {
-        case EC::InvalidWebSiteGiven:
-            errMsg = tr("Tageswerte: Ungültige URL für \"%1\"")
-                         .arg(m_refreshShare.name()); break;
-        case EC::NoWebContentLoaded:
-            errMsg = tr("Tageswerte: Kein Inhalt geladen für \"%1\"")
-                         .arg(m_refreshShare.name()); break;
-        case EC::ParsingFailed:
-            errMsg = tr("Tageswerte: Parsing fehlgeschlagen für \"%1\"")
-                         .arg(m_refreshShare.name()); break;
-        case EC::NetworkError:
-            errMsg = tr("Tageswerte: Netzwerkfehler für \"%1\" — %2")
-                         .arg(m_refreshShare.name(), state.exceptionMessage); break;
-        case EC::JsonError:
-            errMsg = tr("Tageswerte: JSON-Fehler für \"%1\"")
-                         .arg(m_refreshShare.name()); break;
-        default:
-            errMsg = tr("Tageswerte: Fehler beim Abruf von \"%1\" (%2)")
-                         .arg(m_refreshShare.name(),
-                              QString::number(static_cast<int>(state.lastErrorCode))); break;
-        }
+        const QString errMsg = describeFetchError(tr("Tageswerte"),
+                                                  m_refreshShare.name(), state);
         addStatusMessage(errMsg, MessageType::Error);
 
         m_dailyDone     = true;

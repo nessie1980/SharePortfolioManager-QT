@@ -177,6 +177,20 @@ Executable: `tst_parser`
 | `test_webMode_networkError_viaFakeNetwork` | Simulierter Netzwerkfehler (`FakeNetworkAccessManager::setError()`) | `ParserErrorCode::NetworkError`, `isBusy() == false` danach |
 | `test_start_fails_when_busy_viaFakeNetwork` | **Echter Busy-Guard-Test (neu 07.07.2026):** zweiter `startParsing()`-Aufruf während ein Fake-Download noch aussteht | Zweiter Aufruf liefert `false` mit `ParserErrorCode::BusyFailed` |
 | `test_reentrant_start_from_finished_signal_succeeds_viaFakeNetwork` | Wie `test_reentrant_start_from_finished_signal_succeeds`, aber über den echten Web-Modus-Codepfad (`createRequest()` → `onDownloadFinished()` → `doRegexParsing()` → `finish()`) statt der Text-Modus-Abkürzung | Wie oben, zusätzlich `fakeNam.requestCount() == 2` |
+| `test_eodhd_history_json_parsing` (**11.12.2026**) | EODHD-Array (gekürzte echte Antwort EUNL.XETRA), direkt ohne Parser | Datum aus Text `yyyy-MM-dd`, Schlusskurs, Hoch, Volumen |
+| `test_eodhd_history_json_fund_oneValuePerDay` (**11.12.2026**) | Fonds-Tag (DE0009848119.EUFUND): ein Preis, Volumen 0 | Werte unverändert übernommen |
+| `test_eodhd_history_json_usesClose_notAdjustedClose` (**11.12.2026**) | `close` 410.5, `adjusted_close` 205.25 | Übernommen wird `close` (Splits rechnet spm-qt selbst) |
+| `test_eodhd_history_json_emptyArray_isValid` (**11.12.2026**) | `[]` | Gültig, keine Einträge (kein Fehler) |
+| `test_eodhd_history_json_errorBodies_areInvalid` (**11.12.2026**) | "Unauthenticated", Fehler-Objekt, leerer Body | `isValid()` = false |
+| `test_eodhd_history_json_entryWithoutDate_isSkipped` (**11.12.2026**) | Ein Tag ohne lesbares Datum | Nur der Tag mit Datum bleibt |
+| `test_webMode_eodhdHistory_apiKeyAsQueryParameter_viaFakeNetwork` (**11.12.2026**) | EODHD über Fake-Netzwerk mit Key und `apiKeyQueryName = "api_token"` | Anfrage-URL endet auf `&api_token=secret-key`, kein `X-API-KEY`-Header, Key weder in `webSite` noch in der gemerkten URL; 2 Tageswerte korrekt |
+| `test_webMode_apiKeyWithoutQueryName_staysHeader_viaFakeNetwork` (**11.12.2026**) | Yahoo mit Key, ohne Parameternamen | Bisheriges Verhalten: Key als Header, URL unverändert |
+| `test_webMode_eodhdEmptyArray_finishesWithoutEntries_viaFakeNetwork` (**11.12.2026**) | Antwort `[]` | `Finished` mit leerer `dailyValuesList`, nicht busy |
+| `test_webMode_eodhdErrorObjectWithHttp200_reportsJsonError_viaFakeNetwork` (**11.12.2026**) | Fehler-Objekt mit HTTP 200 | `JsonError`, `providerMessage` = "Ticker not found" |
+| `test_webMode_http401_statusProviderTextAndMaskedKey_viaFakeNetwork` (**11.12.2026**) | HTTP 401, Body "Unauthenticated", Qt-Text mit kompletter URL samt Key | `NetworkError`, `httpStatusCode` 401, `providerMessage` "Unauthenticated", `exceptionMessage` enthält `api_token=***` und nicht den Key |
+| `test_webMode_http429_errorObjectMessage_viaFakeNetwork` (**11.12.2026**) | HTTP 429 mit `{"error":{"message":...}}` | Status 429, Text aus `error.message` |
+| `test_webMode_httpErrorWithHtmlBody_noProviderMessage_viaFakeNetwork` (**11.12.2026**) | HTTP 503 mit HTML-Seite | Status 503, `providerMessage` leer |
+| `test_webMode_networkErrorWithoutHttpStatus_statusIsZero_viaFakeNetwork` (**11.12.2026**) | Netzwerkfehler ohne HTTP-Antwort | Status 0, kein Anbieter-Text, Qt-Text unverändert |
 
 @note Umbenennung `test_start_fails_when_busy` → `test_start_fails_when_noRegexListGiven`
 (07.07.2026): Der ursprüngliche Test prüfte trotz seines Namens nie echtes
@@ -215,6 +229,13 @@ durch zukünftige `tst_mainwindow`-Refresh-Flow-Tests (siehe Abschnitt
 "Refresh-Flow" weiter unten) — dafür ist noch die Aufnahme der Datei in
 `tests/forms/CMakeLists.txt` nötig, was Teil der eigentlichen
 Refresh-Flow-Test-Implementierung ist, nicht dieser Vorstufe.
+
+Ergänzt 11.12.2026 (v1.33.0, Parser 1.1.0): `setHttpError(url, status,
+body, error, errorString)` simuliert eine abgelehnte Anfrage samt
+HTTP-Status (`HttpStatusCodeAttribute`) und lesbarem Fehler-Body, wie ihn
+ein Anbieter schickt (EODHD: "Unauthenticated"). `lastRequest()` liefert die
+zuletzt gesendete Anfrage mit Headern, damit Tests prüfen können, ob der
+API-Schlüssel als URL-Parameter oder als `X-API-KEY`-Header ging.
 
 ---
 
@@ -441,9 +462,11 @@ ARCHITECTURE.md für Details.
 
 Laden und Parsen von `WebSites.xml` und `Documents.xml` — `tst_websitesconfig` und `tst_documentsconfig`.
 
-Seit dem 26.08.2026 liegt hier ausserdem `tst_appsettings` (seit 20.09.2026
-16 Tests): Setzen und Zuruecklesen von Logger-Farben, -Leveln und
--Komponenten, der Sound-Optionen, des Yahoo-API-Schluessels, des
+Seit dem 26.08.2026 liegt hier ausserdem `tst_appsettings` (seit 11.12.2026
+17 Tests): Setzen und Zuruecklesen von Logger-Farben, -Leveln und
+-Komponenten, der Sound-Optionen, des Yahoo- und (seit v1.33.0) des
+EODHD-API-Schluessels (`test_apiSettings_saveEodhdKey_writesIniAndSurvivesReload`
+prueft den INI-Schluessel `API/KeyEodhd` und das Neuladen), des
 Portfolio-Pfades und des Schalters `Debug/ShowDiagnostics`. Fuer letzteren
 prueft `test_debugSettings_showDiagnosticsDefaultsToFalse` den Standardwert,
 `test_debugSettings_setShowDiagnosticsIsWrittenToIni` den INI-Schluesselnamen
@@ -931,7 +954,7 @@ Klassen unter Test: `ModelShareAdd`, `PresenterShareAdd`, `ViewShareAdd`
 
 Aus `tst_mainwindow.cpp` ausgelagert, damit jede Form ihre eigene Executable
 hat — gleiche Begruendung wie seinerzeit bei `tst_buysform`. Die 32 Tests sind
-unveraendert uebernommen; `MainWindow` braucht keiner von ihnen.
+unveraendert uebernommen (seit 11.12.2026 34, zwei zur Quellen-Auswahl); `MainWindow` braucht keiner von ihnen.
 
 @note `test_shareAddDialog_canBeConstructed` ist bewusst in `tst_mainwindow`
 geblieben: der Test oeffnet den Dialog AUS dem MainWindow heraus und prueft
@@ -981,6 +1004,8 @@ ViewShareAdd:
 | `test_viewShareAdd_recalc_endbetrag` | Endbetrag = Kurswert + Ges. Gebühren − Rabatt | Korrekte Endformel |
 | `test_viewShareAdd_marketApiKey_disabledForRegex` | API-Key-Feld deaktiviert im Regex-Modus | `isEnabled()` = false |
 | `test_viewShareAdd_dailyApiKey_enabledForApiYahoo` | Tages-API-Key aktiv bei Yahoo-Modus | `isEnabled()` = true |
+| `test_viewShareAdd_dailyParsing_eodhdSelectable_keyFromSettings` (**11.12.2026**) | Tageswerte-Liste auf "ApiEodhd" (über `findData()`) | `dailyValuesParsingType()` = `ApiEodhd`, Key aus `AppSettings` |
+| `test_viewShareAdd_marketParsing_offersNoEodhd_mapsByValue` (**11.12.2026**) | Kurs-Liste ohne "ApiEodhd"; Auswahl Yahoo, dann Regex | Typ wird über den hinterlegten Wert gelesen, nicht die Position; Key bei Yahoo gesetzt, bei Regex leer |
 | `test_viewShareAdd_hasMissingRequiredFields_initiallyTrue` | Direkt nach Konstruktion fehlen Pflichtfelder | `hasMissingRequiredFields()` = true |
 | `test_viewShareAdd_hasMissingRequiredFields_falseAfterAllOk` | Nach Setzen aller Pflichtfelder | `hasMissingRequiredFields()` = false |
 | `test_viewShareAdd_onParseFinished_setsInfoOnUntouched` | Parse-Ergebnis befüllt unberührte Felder | Felder enthalten geparste Werte |
@@ -1324,6 +1349,8 @@ ViewShareEdit:
 | `test_viewShareEdit_marketApiKey_disabledForRegex` | Regex-Modus → API-Key-Feld leer | `marketPriceApiKey()` leer |
 | `test_viewShareEdit_marketApiKey_setFromSettingsForYahoo` | Yahoo-Modus → Key aus AppSettings | `marketPriceApiKey()` = gesetzter Key |
 | `test_viewShareEdit_dailyApiKey_setFromSettingsForOnVista` | OnVista-Modus → Key aus AppSettings | `dailyValuesApiKey()` = gesetzter Key |
+| `test_viewShareEdit_dailyApiKey_setFromSettingsForEodhd` (**11.12.2026**) | EODHD-Modus → Key aus AppSettings | `dailyValuesParsingType()` = `ApiEodhd`, `dailyValuesApiKey()` = gesetzter Key |
+| `test_viewShareEdit_eodhdOfferedForDailyValuesOnly` (**11.12.2026**) | Beide Quellen-Listen | Genau eine (Tageswerte) bietet "ApiEodhd" an |
 | `test_viewShareEdit_refreshSummary_doesNotCrash` | `refreshSummary()` ohne Absturz | Kein Absturz |
 
 Split-Zeile in "Allgemein" (ergänzt 08.08.2026, Phase 3a der
@@ -4302,6 +4329,21 @@ dem einzigen von `buildDailyValuesUrl()` selbst gefüllten `%1` = Periodencode
 kollidieren würde), sondern per einfacher String-Konkatenation vor dem
 verbleibenden `%1`.
 
+### Tageswerte über EODHD — erledigt (11.12.2026, v1.33.0)
+
+Gleiches Muster wie der Yahoo-Zweig oben: Fake-Netzwerk, volle
+Produktionslogik (`ShareApiSource` → `buildDailyValuesUrl()` →
+`ParserLib::Parser` → `DailyValuesRepository`). Neue Aktien haben keine
+Tageswerte, die Anfrage beginnt also bei `eodhdEarliestStartDate()`; der
+Parser haengt den Key als `api_token` an. `init()` setzt den EODHD-Key vor
+jedem Test zurueck.
+
+| Test | Beschreibung | Prüft |
+|------|--------------|-------|
+| `test_onRefreshShare_eodhdDailyValues_upsertsAndKeepsKeyOutOfStatus_viaFakeNetwork` | Einzel-Aktie mit Quelle EODHD und Key | Genau eine Anfrage an `...from=1900-01-01&api_token=<key>`, kein Header; 2 Tageswerte gespeichert (130.52 / 127.59); Erfolgsmeldung, Key nicht im Status-Log |
+| `test_onRefreshAll_eodhdWithoutApiKey_abortsBeforeAnyRequest_viaFakeNetwork` | 2 Aktien, kein Key hinterlegt | Keine einzige Anfrage, Meldung "Kein API-Schlüssel für EODHD hinterlegt", die zweite Aktie wird nicht begonnen, der Lauf endet sauber |
+| `test_onRefreshAll_eodhdHttp401_abortsQueueWithClearMessage_viaFakeNetwork` | 4 Aktien, Aktie B bekommt HTTP 401 "Unauthenticated" | Genau 2 Anfragen (C und D nie), A gespeichert, Meldung "API-Schlüssel ungültig oder abgelaufen ... — Anbieter: Unauthenticated", Key nicht im Status-Log |
+
 ### Grid-Selektion während "Alle aktualisieren" — erledigt (07.07.2026)
 
 | Test | Beschreibung | Prüft |
@@ -4435,6 +4477,12 @@ Utility-Methode, direkt getestet).
 | `test_buildDailyValuesUrl_dataFortyMonthsOld_selectsY5` | Letzter Datenpunkt vor 40 Monaten | `range=5y` |
 | `test_buildDailyValuesUrl_dataOverFiveYearsOld_fallsBackToY5` | Letzter Datenpunkt vor 70 Monaten (kein Bracket in der Schleife matcht) | Fallback-Zweig liefert identisches Ergebnis wie der Y5-Treffer in der Schleife |
 | `test_buildDailyValuesUrl_regexParsingType_returnsEmptyString` | `ShareParsingType::Regex` (keine gültige Strategie für den History-Endpunkt) | Leerer String, sowohl mit gültigem als auch ungültigem `latestExistingDate` |
+| `test_buildDailyValuesUrl_eodhd_noExistingData_requestsMaximumHistory` (**11.12.2026**) | EODHD, keine Tageswerte | `from=1900-01-01` (`eodhdEarliestStartDate()`), maximale Historie |
+| `test_buildDailyValuesUrl_eodhd_existingData_startsAtLatestDate` (**11.12.2026**) | EODHD, letzter Tag 04.12.2026 | `from=2026-12-04`, kein Zeitfenster |
+| `test_buildDailyValuesUrl_eodhd_missingFmt_isAdded` (**11.12.2026**) | Vorlage ohne `fmt` | `&fmt=json` angehängt |
+| `test_buildDailyValuesUrl_eodhd_xmlEscapedAmpersand_isNormalised` (**11.12.2026**) | `&amp;` in der Vorlage | Zu `&` aufgelöst |
+| `test_buildDailyValuesUrl_eodhd_templateWithoutPlaceholder_keptAsIs` (**11.12.2026**) | Vorlage ohne `{0}` | Unverändert benutzt |
+| `test_buildDailyValuesUrl_eodhd_emptyTemplate_returnsEmpty` (**11.12.2026**) | Leere Vorlage | Leerer String |
 
 @note Testdaten sind relativ zu `QDate::currentDate()` formuliert (`addMonths()`/
 `addDays()`), nicht auf feste Kalenderdaten fixiert, da `buildDailyValuesUrl()`
@@ -4456,6 +4504,24 @@ betroffene Aktie nicht aktualisiert werden.
 
 Grid-Selektion folgt dem Refresh (Feature vom 05.07.2026) — vollständig
 umgesetzt und getestet (siehe "Grid-Selektions-Testplan vollständig" unten).
+
+### describeFetchError() — erledigt (11.12.2026, v1.33.0)
+
+Reine Funktion wie `buildDailyValuesUrl()`, daher ebenfalls `public static`
+und direkt getestet. Prueft den Wortlaut je HTTP-Status (siehe
+ARCHITECTURE.md, "Fehlgeschlagene Abrufe und Abbruch von Alle
+aktualisieren") und dass alle anderen Fehlercodes ihren bisherigen Wortlaut
+behalten.
+
+| Test | Prüft |
+|------|-------|
+| `test_describeFetchError_http401_keyInvalidWithProviderText` | Exakter Text inkl. "— Anbieter: Unauthenticated" |
+| `test_describeFetchError_http402_notInPlan` | Tarif-Hinweis und "(HTTP 402)" |
+| `test_describeFetchError_http404_symbolUnknown` | Hinweis auf das Kürzel in der URL |
+| `test_describeFetchError_http429_quotaExhausted` | Kontingent-Hinweis |
+| `test_describeFetchError_http503_providerProblem` | Störung beim Anbieter mit Status |
+| `test_describeFetchError_noHttpStatus_keepsQtTextLikeBefore` | Ohne HTTP-Antwort wie vor v1.33.0 |
+| `test_describeFetchError_otherCodes_unchangedWording` | Kein Inhalt, JSON-Fehler (jetzt mit Anbieter-Text), sonstiger Code |
 
 ### shouldMinimizeToTray() — erledigt (03.08.2026)
 

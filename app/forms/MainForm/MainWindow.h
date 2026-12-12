@@ -157,6 +157,16 @@ public:
      * The urlTemplate must contain Qt::QString arg placeholders:
      * - OnVista: %1 = ISO date (yyyy-MM-dd), %2 = period string (M1/M3/Y1/…)
      * - Yahoo:   %1 = period string (1mo/3mo/1y/…)
+     * - EODHD:   %1 = start date (yyyy-MM-dd) only, e.g.
+     *            `https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}`
+     *            (ergänzt v1.33.0). No period windows: with existing data the
+     *            request starts AT the latest stored day (overlap is harmless,
+     *            daily_values upserts by date) to spend as little of the
+     *            provider's quota as possible; without data it starts at
+     *            eodhdEarliestStartDate(), i.e. the maximum the plan delivers
+     *            (Nessies Entscheidung 11.12.2026). A missing `fmt=json` is
+     *            added, because EODHD answers CSV by default. The API key is
+     *            NOT part of the result — Parser adds it to the request only.
      *
      * Declared `public static` (07.07.2026) rather than as a `private slot`
      * (the pattern used for selectShareRow()/selectFirstShareRow()): unlike
@@ -172,12 +182,48 @@ public:
      *
      * @param urlTemplate          Raw URL template from ShareObject::dailyValuesUrl().
      * @param latestExistingDate   Most recent date in daily_values, invalid if none.
-     * @param parsingType          OnVista or Yahoo parsing strategy.
+     * @param parsingType          OnVista, Yahoo or EODHD parsing strategy.
      * @return                     Fully resolved URL string, empty on error.
      */
     static QString buildDailyValuesUrl(const QString& urlTemplate,
                                        const QDate&   latestExistingDate,
                                        ShareParsingType parsingType);
+
+    /**
+     * @brief Start date for the very first EODHD daily-values request of a
+     * share (no daily values stored yet) — ergänzt v1.33.0.
+     *
+     * Nessie wants the maximum the plan delivers (paid: 30+ years, free:
+     * the last year). Rather than guessing a plan-specific window, the
+     * request simply starts early enough to cover any listing; EODHD
+     * returns what exists from there on.
+     */
+    static QDate eodhdEarliestStartDate() { return QDate(1900, 1, 1); }
+
+    /**
+     * @brief Status-line text for a failed price or daily-values request —
+     * ergänzt v1.33.0.
+     *
+     * Replaces the two near-identical error switches of
+     * onMarketValuesUpdated()/onDailyValuesUpdated(). For network errors the
+     * HTTP status decides the wording (401 key invalid, 402/403 not in the
+     * plan, 404 symbol unknown, 429 quota exhausted, 5xx provider problem)
+     * and the provider's own text is appended ("— Anbieter: Unauthenticated").
+     * Without an HTTP status (no connection, DNS, …) Qt's masked error text
+     * is shown as before.
+     *
+     * `public static`, pure function of its arguments — same reasoning as
+     * buildDailyValuesUrl(), directly testable.
+     *
+     * @param prefix     "Kurswert" or "Tageswerte".
+     * @param shareName  Name of the share being refreshed.
+     * @param state      Parser state carrying lastErrorCode, httpStatusCode,
+     *                   providerMessage and exceptionMessage.
+     * @return           Complete message for addStatusMessage().
+     */
+    static QString describeFetchError(const QString& prefix,
+                                      const QString& shareName,
+                                      const ParserLib::ParserInfoState& state);
 
     /**
      * @brief Resolve which existing share (if any) a parsed document belongs to.
@@ -1209,6 +1255,7 @@ private:
 
     // ── Actions — API Settings ────────────────────────────────────────────
     QAction* m_actionApiKeyYahoo          = nullptr;
+    QAction* m_actionApiKeyEodhd          = nullptr; ///< "EODHD…" (ergänzt v1.33.0)
 
     // ── Actions — Help ────────────────────────────────────────────────────
     QAction* m_actionAbout                = nullptr;

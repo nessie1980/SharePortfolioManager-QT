@@ -37,7 +37,7 @@ spm-qt/
 │   │   └── src/         # LogEntry.h/.cpp, Logger.h/.cpp
 │   └── parser/          # Wiederverwendbare Parser-Bibliothek (statisch)
 │       └── src/         # DataTypes.h, ParsingValues.h/.cpp, Parser.h/.cpp
-│           └── JsonObjects/  # OnVistaObjects.h, YahooObjects.h
+│           └── JsonObjects/  # OnVistaObjects.h, YahooObjects.h, EodhdObjects.h
 ├── app/                 # Hauptanwendung (Qt Widgets)
 │   ├── core/            # Database-Singleton (eigene statische Library)
 │   ├── models/          # Domänenobjekte (ShareObject, BuyObject, ...)
@@ -2595,7 +2595,12 @@ seltenen Grenzfaellen um einen Cent von den alten C#-Ausgaben abweichen.
 `MainWindow` besitzt zwei `ParserLib::Parser`-Member-Instanzen:
 
 - `m_parserMarketValues` — ruft den aktuellen Kurs ab (`OnVistaRealTime` oder `YahooRealTime`)
-- `m_parserDailyValues` — ruft OHLCV-Tagesdaten ab (`OnVistaHistoryData` oder `YahooHistoryData`)
+- `m_parserDailyValues` — ruft OHLCV-Tagesdaten ab (`OnVistaHistoryData`, `YahooHistoryData`
+  oder seit v1.33.0 `EodhdHistoryData`)
+
+Welcher Parser-Typ, welcher API-Schlüssel und wohin der Schlüssel gehört,
+steht seit v1.33.0 an genau einer Stelle, siehe "Datenquellen und
+API-Schlüssel" unten.
 
 Beide Parser werden im Konstruktor über `connect()` mit ihren Callbacks verdrahtet.
 
@@ -2611,6 +2616,112 @@ Für jede Aktie gilt: `ShareObject::updateType()` steuert welche Parser gestarte
 Beide Parser starten **parallel** für eine Aktie. Die Koordination erfolgt über
 die Flags `m_marketDone` und `m_dailyDone` — erst wenn beide `true` sind, wird
 `onRefreshShareFinished()` aufgerufen.
+
+#### Datenquellen und API-Schlüssel (ShareApiSource, ergänzt 11.12.2026, v1.33.0)
+
+Anlass: OnVista sperrt seit Dezember 2026 den Endpunkt `eod_history` für
+Abrufe ohne Browser-Sitzung (HTTP 429 "Too many requests", auch beim ersten
+Abruf und unabhängig von der Abrufmenge). Die Seite holt sich vor den
+Datenabrufen eine Prüfaufgabe; nur ein Browser, der sie gelöst hat, bekommt
+die Tageswerte. Diese Sperre wird bewusst nicht nachgebaut oder umgangen.
+Der aktuelle Kurs (`snapshot`, `quote`) war am 06.12.2026 noch ohne Sperre
+abrufbar. Als Ersatz für die Tageswerte hat Nessie nach einem Vergleich mit
+marketstack (Fonds-Abdeckung unklar, max. 1.000 Tage je Abruf) EODHD gewählt
+(11.12.2026): eine Quelle für Aktien, ETFs und Fonds (Fonds über die
+Pseudo-Börse `EUFUND` mit der ISIN als Kürzel), bezahlter Tarif mit 30+
+Jahren Historie.
+
+`app/utils/ShareApiSource.h` (header-only) bildet jeden `ShareParsingType`
+auf alles ab, was der Abruf braucht. Vorher stand diese Zuordnung als
+Zwei-Wege-Weiche ("Yahoo, sonst OnVista") viermal im Code; eine dritte
+Quelle wäre dort stillschweigend als OnVista abgerufen worden. Die
+`switch`-Anweisung kommt ohne `default:` aus, damit der Compiler eine künftige
+Quelle an dieser Stelle anmahnt.
+
+Zuordnung (Stand v1.33.0):
+
+| ShareParsingType | Wert in der DB | Key aus | Key-Platz | Kurs | Tageswerte |
+| ------ | ------ | ------ | ------ | ------ | ------ |
+| `Regex` | 0 | `API/KeyOnVista` | Header | als OnVista (bisheriges Verhalten) | nein (URL wird abgelehnt) |
+| `ApiOnVista` | 1 | `API/KeyOnVista` | Header `X-API-KEY` | `OnVistaRealTime` | `OnVistaHistoryData` |
+| `ApiYahoo` | 2 | `API/KeyYahoo` | Header `X-API-KEY` | `YahooRealTime` | `YahooHistoryData` |
+| `ApiEodhd` | 3 | `API/KeyEodhd` | URL-Parameter `api_token` | noch nicht | `EodhdHistoryData` |
+
+@note Der Aufzählungstyp wird als Zahl in `shares.market_price_parsing_type`
+und `shares.daily_values_parsing_type` gespeichert. Neue Quellen werden
+deshalb nur hinten angehängt; eine Datenbank-Migration ist dafür nicht nötig.
+
+Der API-Schlüssel für EODHD gehört in die URL, nicht in einen Header. Damit
+er trotzdem nirgends sichtbar wird, gilt:
+
+- Die URL-Vorlage der Aktie enthält keinen Key. `ParserLib::Parser` hängt ihn
+  erst beim Absenden an die Anfrage an (`ParsingValues::apiKeyQueryName()`);
+  `ParserInfoState::webSite` bleibt ohne Key.
+- Qts Fehlertexte enthalten die komplette Anfrage-URL. Der Parser ersetzt den
+  Key in `exceptionMessage` und `providerMessage` durch `***`, auch in
+  Prozent-Kodierung. Diese Texte landen in Statuszeile und Log.
+- Fehlt der Key für eine Quelle, die ihn braucht (`requiresApiKey`), startet
+  gar kein Abruf; die Statuszeile nennt die Quelle und das Menü
+  "API-Einstellung".
+
+EODHD liefert vorerst nur Tageswerte (Nessies Entscheidung 11.12.2026: erst
+die Tageswerte, der aktuelle Kurs in einem späteren Block). In den Dialogen
+bietet deshalb nur die Tageswerte-Liste "ApiEodhd" an. Steht eine Aktie
+trotzdem mit EODHD als Kurs-Quelle in der Datenbank, meldet
+`startRefreshForShare()` das und bricht ab, statt sie als OnVista abzurufen.
+
+Beispiel einer Tageswerte-URL-Vorlage (Nessie bleibt bei der vollen
+URL-Vorlage je Aktie, damit eine Änderung beim Anbieter ohne neuen Build
+nachgezogen werden kann):
+
+@code{.unparsed}
+https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}
+https://eodhd.com/api/eod/LU1508476725.EUFUND?fmt=json&from={0}
+@endcode
+
+Antwortformat (geprüft an echten Antworten für Aktie, ETF und Fonds,
+11.12.2026): ein JSON-Array, älteste Tage zuerst, Datum als Text
+`yyyy-MM-dd`. Fonds liefern einen Preis pro Tag (Eröffnung = Hoch = Tief =
+Schluss, Volumen 0). Übernommen wird `close`, nicht `adjusted_close`, weil
+spm-qt Splits selbst umrechnet (siehe "Beleg-Wahrheit" bei den
+Aktiensplits). Ein leeres Array ist kein Fehler, sondern "keine Handelstage
+im Zeitraum". Bei einem falschen Key antwortet EODHD mit HTTP 401 und dem
+Text "Unauthenticated".
+
+#### Fehlgeschlagene Abrufe und Abbruch von "Alle aktualisieren" (ergänzt 11.12.2026, v1.33.0)
+
+Die beiden fast gleichen Fehler-Weichen in `onMarketValuesUpdated()` und
+`onDailyValuesUpdated()` sind durch `MainWindow::describeFetchError()`
+ersetzt (public static, direkt getestet). Bei Netzwerkfehlern entscheidet
+seit Parser 1.1.0 der HTTP-Status (`ParserInfoState::httpStatusCode`) über
+den Wortlaut, ergänzt um den Text des Anbieters
+(`ParserInfoState::providerMessage`):
+
+| HTTP-Status | Meldung (Beispiel Tageswerte) |
+| ------ | ------ |
+| 401 | Tageswerte: API-Schlüssel ungültig oder abgelaufen für "X" — Anbieter: Unauthenticated |
+| 402, 403 | Tageswerte: Abruf für "X" nicht erlaubt — Wert im gebuchten Tarif nicht enthalten oder Zugriff verweigert (HTTP 402) |
+| 404 | Tageswerte: "X" beim Anbieter nicht gefunden — Kürzel in der URL prüfen |
+| 429 | Tageswerte: Abruf-Kontingent erschöpft oder zu viele Abrufe ("X") |
+| 500 und höher | Tageswerte: Störung beim Anbieter für "X" (HTTP 503) |
+| kein Status | wie bisher: Netzwerkfehler für "X" — Qt-Text (ohne Key) |
+
+Der Parser wertet Fehler dafür seit 1.1.0 im `finished()`-Signal aus statt in
+`errorOccurred()`: erst dann sind Status und Fehlertext des Anbieters
+vollständig da. Den Anbieter-Text liest `Parser::extractProviderMessage()`
+aus den üblichen Formen (`message`, `errorMessage`, `error.message`,
+`error`) oder als reinen Text; HTML-Fehlerseiten werden nicht angezeigt, der
+Text ist auf 200 Zeichen gekürzt.
+
+"Alle aktualisieren" bricht seit jeher beim ersten fehlgeschlagenen Abruf ab
+(`m_errorOccurred`). Seit v1.33.0 gilt das auch für Fehler vor dem Abruf:
+ungültige Tageswerte-URL, fehlender API-Schlüssel und eine Kurs-Quelle, die
+keinen Kurs liefert (Nessies Entscheidung 11.12.2026: "Wann immer eine
+Anfrage fehlschlägt, soll abgebrochen werden"). Vorher lief die Queue bei
+einer ungültigen Tageswerte-URL weiter. Wird für eine Aktie kein einziger
+Abruf gestartet, schließt `startRefreshForShare()` den Durchlauf selbst ab
+(es kommt kein Parser-Signal mehr); sonst übernimmt das wie bisher das
+Signal des gestarteten Parsers, sonst würde der Durchlauf doppelt beendet.
 
 #### Methode selectShareRow() — Grid-Selektion folgt dem Refresh
 
@@ -2686,6 +2797,23 @@ Einträge vorhanden → minimales Fenster nach Monatsdifferenz zu heute:
 
 OnVista-Templates erwarten zwei Platzhalter: `%1` = ISO-Datum (`yyyy-MM-dd`),
 `%2` = Periodencode. Yahoo-Templates erwarten einen: `%1` = Periodencode.
+
+EODHD-Templates (ergänzt v1.33.0) erwarten einen Platzhalter: `%1` bzw.
+`{0}` = Startdatum (`yyyy-MM-dd`). Die Zeitraum-Tabelle oben gilt für EODHD
+nicht:
+
+- Tageswerte vorhanden: Start am letzten gespeicherten Tag. Die Überlappung
+  von einem Tag schadet nicht (`INSERT OR REPLACE`), spart aber gegenüber
+  einem Zeitfenster Abrufe vom Kontingent.
+- Keine Tageswerte: Start bei `MainWindow::eodhdEarliestStartDate()`
+  (01.01.1900), also so weit zurück, wie der Tarif liefert (bezahlt 30+
+  Jahre, kostenlos das letzte Jahr). Nessies Entscheidung 11.12.2026: bei neu
+  angelegten Einträgen immer das Maximum.
+- Fehlt `fmt=json` in der Vorlage, wird er ergänzt, weil EODHD sonst CSV
+  liefert. Eine Vorlage ohne Platzhalter wird unverändert benutzt (dann holt
+  jeder Abruf die ganze Historie).
+- Der API-Schlüssel ist nicht Teil der Rückgabe, siehe "Datenquellen und
+  API-Schlüssel".
 
 Dieselbe `&amp;`-Normalisierung wird auch auf `ShareObject::marketPriceUrl()`
 angewendet, bevor die URL an den MarketValues-Parser übergeben wird.
@@ -5753,7 +5881,7 @@ nach einem Reset unbelegt ist.
 
 ## Offene Punkte
 
-### Übersicht und Priorität (Stand 18.11.2026)
+### Übersicht und Priorität (Stand 11.12.2026)
 
 Diese Tabelle ist die einzige Liste der offenen Punkte des Projekts.
 Notizen ausserhalb des Repositorys (Claude-Projekt, Claude Docs) verweisen
@@ -5774,6 +5902,8 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 | Gemeinsame Bibliothek für die app-Quellen der Testziele (Teil B) | Build | Niedrig | Zurückgestellt 15.11.2026; vorher die Abhängigkeit von CalculationReport auf ModelPortfolioChart klären |
 | Parsing von Split-Mitteilungen der Banken prüfen | Feature | Ruht | Zwei, drei echte Split-Mitteilungen liegen vor |
 | Consors-Themen | Robustheit | Ruht | Echte Consors-Belege; derzeit kein Handel über Consors |
+| EODHD auch für den aktuellen Kurs | Feature | Mittel | Nach Erprobung der EODHD-Tageswerte; spätestens, wenn OnVista auch den Kurs sperrt |
+| marketstack als weitere Tageswerte-Quelle | Feature | Ruht | Nur falls EODHD nicht trägt; vorher Fonds-Abdeckung prüfen |
 | Aktien ohne verfügbare Tageswert-Quelle dauerhaft ausnehmen | Feature | Ruht | Der Fall tritt in einem realen Depot auf |
 | Übersetzung ist vollständig offen | Feature | Ruht | Entscheidung, ob Englisch ein Ziel ist |
 | Spin-offs und Kapitalmaßnahmen mit Barkomponente | Feature | Ruht | Bewusst nicht abgedeckt; erst bei einem realen Fall |
@@ -5783,6 +5913,34 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
+
+### EODHD auch für den aktuellen Kurs (offen, 11.12.2026)
+
+Seit v1.33.0 liefert EODHD die Tageswerte (siehe "Datenquellen und
+API-Schlüssel" bei den MainWindow-Details). Der aktuelle Kurs kommt weiter
+von OnVista (`snapshot`), das am 06.12.2026 noch ungesperrt war. Nessie
+will auf Dauer eine einzige Quelle für Aktien, ETFs und Fonds; der Kurs
+folgt deshalb in einem eigenen späteren Block (Entscheidung 11.12.2026).
+
+Umfang: ein Parser-Typ `EodhdRealTime` für den Endpunkt `/api/real-time/`
+(um etwa 15 Minuten verzögert), `supportsMarketPrice` in
+`ShareApiSource.h` auf `true`, "ApiEodhd" in den Kurs-Listen der beiden
+Dialoge, Tests. Vorher an echten Antworten prüfen, was der Endpunkt für
+Fonds liefert (ein Fonds hat nur einen Preis pro Tag).
+
+### marketstack als weitere Tageswerte-Quelle (ruht, 11.12.2026)
+
+Im Vergleich vom 07.12. bis 11.12.2026 zweiter Kandidat neben EODHD
+(Basic-Tarif günstiger, 10.000 Abrufe im Monat, bis 10 Jahre Historie).
+Zurückgestellt, weil die Fonds-Abdeckung nicht belegt ist und ein Abruf
+höchstens 1.000 Tage liefert. Die echten Antworten (Aktie und ETF,
+11.12.2026) sind bekannt: Objekt mit `pagination` und `data`, neueste Tage
+zuerst, Datum mit Uhrzeit (`2026-12-10T00:00:00+0000`), Key als URL-Parameter
+`access_key`. Kürzel unterscheiden sich von EODHD (`MSF.DE`, `EUNL.F`).
+
+Wieder aufgreifen, wenn EODHD nicht trägt. Der Parser kann den Key seit 1.1.0
+bereits als URL-Parameter senden; nötig wären ein eigener JSON-Typ mit
+Umsortierung und eine Behandlung abgeschnittener Antworten.
 
 ### Gemeinsame Bibliothek für die app-Quellen der Testziele (Teil B, zurückgestellt 15.11.2026)
 

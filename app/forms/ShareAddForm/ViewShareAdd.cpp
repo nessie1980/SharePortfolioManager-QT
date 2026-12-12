@@ -8,6 +8,7 @@
 #include "../../utils/ValueFormatter.h"
 #include "../../utils/NumericFieldValidator.h"
 #include "../../config/AppSettings.h"
+#include "../../utils/ShareApiSource.h"
 #include "../../core/DocumentRootMigrator.h"
 #include "../../utils/DocumentFieldValue.h"
 #include "../UiConstants.h"
@@ -163,7 +164,12 @@ QGroupBox* ViewShareAdd::createDataSourcesGroup()
 
     m_marketUrl = new QLineEdit; m_marketUrl->setPlaceholderText(tr("https://…"));
     m_marketParsing = new QComboBox;
-    m_marketParsing->addItems({ tr("Regex"), tr("ApiYahoo"), tr("ApiOnVista") });
+    // Seit v1.33.0 mit hinterlegtem ShareParsingType-Wert wie in
+    // ViewShareEdit — vorher wurde die Auswahl über die Listenposition (0/1/2)
+    // zurückgerechnet, was bei jeder neuen Quelle stillschweigend verrutscht.
+    m_marketParsing->addItem(QStringLiteral("Regex"),      static_cast<int>(ShareParsingType::Regex));
+    m_marketParsing->addItem(QStringLiteral("ApiYahoo"),   static_cast<int>(ShareParsingType::ApiYahoo));
+    m_marketParsing->addItem(QStringLiteral("ApiOnVista"), static_cast<int>(ShareParsingType::ApiOnVista));
     auto* mRow = new QWidget;
     auto* mRowL = new QHBoxLayout(mRow);
     mRowL->setContentsMargins(0,0,0,0); mRowL->setSpacing(4);
@@ -172,6 +178,9 @@ QGroupBox* ViewShareAdd::createDataSourcesGroup()
     m_inputWidgets["marketUrl"]  = m_marketUrl;
 
     m_marketApiKey = new QLineEdit; m_marketApiKey->setPlaceholderText(tr("API-Schlüssel"));
+    // Nur Anzeige wie in ViewShareEdit: der Key kommt aus "API-Einstellung",
+    // eine Eingabe hier wurde nie übernommen (v1.33.0).
+    m_marketApiKey->setReadOnly(true);
     m_marketApiKey->setEnabled(false);
     auto* mkLabel = new QLabel(tr("API-Schlüssel:"));
     mkLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -184,7 +193,12 @@ QGroupBox* ViewShareAdd::createDataSourcesGroup()
 
     m_dailyUrl = new QLineEdit; m_dailyUrl->setPlaceholderText(tr("https://…"));
     m_dailyParsing = new QComboBox;
-    m_dailyParsing->addItems({ tr("Regex"), tr("ApiYahoo"), tr("ApiOnVista") });
+    m_dailyParsing->addItem(QStringLiteral("Regex"),      static_cast<int>(ShareParsingType::Regex));
+    m_dailyParsing->addItem(QStringLiteral("ApiYahoo"),   static_cast<int>(ShareParsingType::ApiYahoo));
+    m_dailyParsing->addItem(QStringLiteral("ApiOnVista"), static_cast<int>(ShareParsingType::ApiOnVista));
+    // EODHD (ergänzt v1.33.0) vorerst nur für die Tageswerte, siehe
+    // ShareApiSource.h.
+    m_dailyParsing->addItem(QStringLiteral("ApiEodhd"),   static_cast<int>(ShareParsingType::ApiEodhd));
     auto* dRow = new QWidget;
     auto* dRowL = new QHBoxLayout(dRow);
     dRowL->setContentsMargins(0,0,0,0); dRowL->setSpacing(4);
@@ -193,6 +207,7 @@ QGroupBox* ViewShareAdd::createDataSourcesGroup()
     m_inputWidgets["dailyUrl"]  = m_dailyUrl;
 
     m_dailyApiKey = new QLineEdit; m_dailyApiKey->setPlaceholderText(tr("API-Schlüssel"));
+    m_dailyApiKey->setReadOnly(true);
     m_dailyApiKey->setEnabled(false);
     auto* dkLabel = new QLabel(tr("API-Schlüssel:"));
     dkLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -490,16 +505,20 @@ void ViewShareAdd::onBrowseDocument()
     m_presenter->onDocumentSelected(path);
 }
 
-void ViewShareAdd::onMarketParsingTypeChanged(int index)
+void ViewShareAdd::onMarketParsingTypeChanged(int /*index*/)
 {
-    m_marketApiKey->setEnabled(index != 0);
-    if (index == 0) m_marketApiKey->clear();
+    // Seit v1.33.0 wie in ViewShareEdit: Key aus den Einstellungen anzeigen
+    // (zentrale Tabelle ShareApiSource.h), leer und gesperrt bei Regex.
+    const ShareParsingType type = marketPriceParsingType();
+    m_marketApiKey->setEnabled(type != ShareParsingType::Regex);
+    m_marketApiKey->setText(ShareApiSource::apiKeyFor(type));
 }
 
-void ViewShareAdd::onDailyParsingTypeChanged(int index)
+void ViewShareAdd::onDailyParsingTypeChanged(int /*index*/)
 {
-    m_dailyApiKey->setEnabled(index != 0);
-    if (index == 0) m_dailyApiKey->clear();
+    const ShareParsingType type = dailyValuesParsingType();
+    m_dailyApiKey->setEnabled(type != ShareParsingType::Regex);
+    m_dailyApiKey->setText(ShareApiSource::apiKeyFor(type));
 }
 
 void ViewShareAdd::recalcDerivedValues()
@@ -569,20 +588,12 @@ ShareType ViewShareAdd::shareType() const
 
 ShareParsingType ViewShareAdd::marketPriceParsingType() const
 {
-    switch (m_marketParsing->currentIndex()) {
-    case 1:  return ShareParsingType::ApiYahoo;
-    case 2:  return ShareParsingType::ApiOnVista;
-    default: return ShareParsingType::Regex;
-    }
+    return static_cast<ShareParsingType>(m_marketParsing->currentData().toInt());
 }
 
 ShareParsingType ViewShareAdd::dailyValuesParsingType() const
 {
-    switch (m_dailyParsing->currentIndex()) {
-    case 1:  return ShareParsingType::ApiYahoo;
-    case 2:  return ShareParsingType::ApiOnVista;
-    default: return ShareParsingType::Regex;
-    }
+    return static_cast<ShareParsingType>(m_dailyParsing->currentData().toInt());
 }
 
 QDateTime ViewShareAdd::buyDateTime() const
@@ -766,8 +777,8 @@ void ViewShareAdd::setUiBusy(bool busy)
         QApplication::restoreOverrideCursor();
         m_parseProgress->setValue(100);
         // Re-apply API key state (may have been wrongly re-enabled by parent enable)
-        m_marketApiKey->setDisabled(m_marketParsing->currentIndex() == 0);
-        m_dailyApiKey->setDisabled(m_dailyParsing->currentIndex() == 0);
+        m_marketApiKey->setDisabled(marketPriceParsingType() == ShareParsingType::Regex);
+        m_dailyApiKey->setDisabled(dailyValuesParsingType() == ShareParsingType::Regex);
         if (m_formPanel) m_formPanel->update();
         update();
     }

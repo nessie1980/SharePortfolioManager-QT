@@ -18,7 +18,7 @@ namespace ParserLib {
  * |------|-------------|-------------|
  * | Text + Regex | `ParsingValues(text, encoding, regexList)` | Parse a given string directly |
  * | URL + Regex  | `ParsingValues(url, encoding, regexList)`  | Download URL, then apply regex |
- * | URL + JSON   | `ParsingValues(url, apiKey, encoding, type)` | Download URL, parse as JSON |
+ * | URL + JSON   | `ParsingValues(url, apiKey, encoding, type[, apiKeyQueryName])` | Download URL, parse as JSON |
  *
  * ### Example — Regex on text
  * @code
@@ -76,19 +76,31 @@ public:
 
     /**
      * @brief Download URL content and parse it as a JSON API response.
-     * @param webSiteUrl   URL of the JSON API endpoint
-     * @param apiKey       API key sent as `X-API-KEY` header (empty if not required)
-     * @param encoding     Expected content encoding
-     * @param parsingType  JSON parsing strategy (OnVistaRealTime, YahooHistoryData, etc.)
+     *
+     * Where the API key goes depends on @p apiKeyQueryName (since 1.1.0):
+     * - empty (default): sent as `X-API-KEY` request header — unchanged
+     *   behaviour for OnVista and Yahoo (yfapi.net).
+     * - non-empty: appended to the request URL as query parameter of that
+     *   name, e.g. `api_token` for EODHD. The key is added only to the
+     *   outgoing request, never to webSiteUrl() — so it does not show up in
+     *   ParserInfoState::webSite either.
+     *
+     * @param webSiteUrl       URL of the JSON API endpoint (without the key)
+     * @param apiKey           API key (empty if not required)
+     * @param encoding         Expected content encoding
+     * @param parsingType      JSON parsing strategy (OnVistaRealTime, EodhdHistoryData, etc.)
+     * @param apiKeyQueryName  Query parameter name for the key, empty = header
      */
     ParsingValues(const QUrl& webSiteUrl,
                   const QString& apiKey,
                   const QString& encoding,
-                  ParsingType parsingType)
+                  ParsingType parsingType,
+                  const QString& apiKeyQueryName = {})
         : m_loadingType(LoadType::Web)
         , m_parsingType(parsingType)
         , m_webSiteUrl(webSiteUrl)
         , m_apiKey(apiKey)
+        , m_apiKeyQueryName(apiKeyQueryName)
         , m_encodingType(encoding)
     {}
 
@@ -97,6 +109,7 @@ public:
     ParsingType parsingType()  const { return m_parsingType; }   ///< How content is parsed
     QUrl        webSiteUrl()   const { return m_webSiteUrl; }    ///< URL to download
     QString     apiKey()       const { return m_apiKey; }        ///< API authentication key
+    QString     apiKeyQueryName() const { return m_apiKeyQueryName; } ///< Query parameter for the key, empty = header
     QString     encodingType() const { return m_encodingType; }  ///< Content encoding
     QString     parsingText()  const { return m_parsingText; }   ///< Direct text to parse
     RegExList   regexList()    const { return m_regexList; }     ///< Regex rule set
@@ -118,6 +131,7 @@ private:
     ParsingType m_parsingType  = ParsingType::Regex;
     QUrl        m_webSiteUrl;
     QString     m_apiKey;
+    QString     m_apiKeyQueryName;
     QString     m_encodingType = QStringLiteral("UTF-8");
     QString     m_parsingText;
     RegExList   m_regexList;

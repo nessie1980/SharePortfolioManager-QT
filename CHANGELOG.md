@@ -8,6 +8,42 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-12-11
+
+### Added
+
+- Neue Tageswerte-Quelle EODHD (eodhd.com) für Aktien, ETFs und Fonds.
+  Anlass: OnVista sperrt seit Dezember 2026 den Abruf der Tageswerte für
+  Programme ohne Browser-Sitzung (HTTP 429). Auswahl "ApiEodhd" in der
+  Tageswerte-Liste beim Anlegen und Bearbeiten einer Aktie, URL-Vorlage wie
+  `https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}`. Ohne vorhandene
+  Tageswerte wird die maximale Historie abgerufen, danach ab dem letzten
+  gespeicherten Tag. Der aktuelle Kurs kommt vorerst weiter von OnVista.
+- Menü "API-Einstellung": neuer Eintrag "EODHD..." für den API-Schlüssel
+  (`API/KeyEodhd` in der settings.ini).
+- Verständliche Fehlermeldungen bei abgelehnten Abrufen: Der HTTP-Status
+  entscheidet über den Text (Schlüssel ungültig, nicht im Tarif, Kürzel
+  unbekannt, Kontingent erschöpft, Störung beim Anbieter), ergänzt um die
+  Meldung des Anbieters (z. B. "— Anbieter: Unauthenticated").
+
+### Changed
+
+- "Alle aktualisieren" bricht jetzt auch bei Fehlern vor dem Abruf ab:
+  ungültige Tageswerte-URL, fehlender API-Schlüssel oder eine Kurs-Quelle
+  ohne Kurse. Vorher lief der Durchlauf bei einer ungültigen Tageswerte-URL
+  weiter.
+- Die Zuordnung von Quelle zu API-Schlüssel und Parser steht an einer Stelle
+  (`app/utils/ShareApiSource.h`) statt viermal als Weiche "Yahoo, sonst
+  OnVista" im Code.
+- Dialog "Aktie hinzufügen": Die Quellen-Auswahl wird über den hinterlegten
+  Wert gelesen statt über die Listenposition, und das API-Schlüssel-Feld
+  zeigt wie im Bearbeiten-Dialog den Schlüssel aus den Einstellungen an
+  (nur lesend; eine Eingabe dort wurde nie übernommen).
+- Der API-Schlüssel erscheint nicht in Statuszeile und Log: Qts
+  Fehlertexte enthalten die komplette Anfrage-URL, der Schlüssel wird darin
+  durch `***` ersetzt. In den gespeicherten URL-Vorlagen steht er nie.
+- Parser-Bibliothek 1.1.0, siehe `libs/parser/CHANGELOG.md`.
+
 ## [1.32.0] - 2026-11-19
 
 ### Added

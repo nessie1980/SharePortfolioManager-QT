@@ -227,6 +227,23 @@ private slots:
         QCOMPARE(AppSettings::instance().apiKeyYahoo(), QStringLiteral("test-key-123"));
         AppSettings::instance().setApiKeyYahoo(QString());
     }
+
+    void test_apiSettings_saveEodhdKey_writesIniAndSurvivesReload()
+    {
+        // Ergänzt v1.33.0: eigener Schlüssel "API/KeyEodhd" in der INI.
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-key-456"));
+        QCOMPARE(AppSettings::instance().apiKeyEodhd(), QStringLiteral("eodhd-key-456"));
+        {
+            QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+            QCOMPARE(ini.value(QStringLiteral("API/KeyEodhd")).toString(),
+                     QStringLiteral("eodhd-key-456"));
+        }
+        AppSettings::instance().load(AppSettings::instance().settingsPath());
+        QCOMPARE(AppSettings::instance().apiKeyEodhd(), QStringLiteral("eodhd-key-456"));
+
+        AppSettings::instance().setApiKeyEodhd(QString());
+        QVERIFY(AppSettings::instance().apiKeyEodhd().isEmpty());
+    }
 }; // end of TestAppSettings
 
 int main(int argc, char* argv[])

@@ -27,7 +27,12 @@ public:
         setRequest(QNetworkRequest(url));
         open(QIODevice::ReadOnly);
 
+        if (response.httpStatus > 0)
+            setAttribute(QNetworkRequest::HttpStatusCodeAttribute, response.httpStatus);
+
         if (response.error != QNetworkReply::NoError) {
+            // The error body (if any) stays readable via readAll(), just like
+            // a real provider's error answer (ergänzt v1.33.0).
             setError(response.error,
                      response.errorString.isEmpty()
                          ? QStringLiteral("Fake network error")
@@ -87,13 +92,21 @@ FakeNetworkAccessManager::FakeNetworkAccessManager(QObject* parent)
 
 void FakeNetworkAccessManager::setResponse(const QUrl& url, const QByteArray& body)
 {
-    m_responses.insert(url, FakeResponse{ body, QNetworkReply::NoError, {} });
+    m_responses.insert(url, FakeResponse{ body, QNetworkReply::NoError, {}, 0 });
 }
 
 void FakeNetworkAccessManager::setError(const QUrl& url, QNetworkReply::NetworkError error,
                                         const QString& errorString)
 {
-    m_responses.insert(url, FakeResponse{ QByteArray(), error, errorString });
+    m_responses.insert(url, FakeResponse{ QByteArray(), error, errorString, 0 });
+}
+
+void FakeNetworkAccessManager::setHttpError(const QUrl& url, int httpStatus,
+                                            const QByteArray& body,
+                                            QNetworkReply::NetworkError error,
+                                            const QString& errorString)
+{
+    m_responses.insert(url, FakeResponse{ body, error, errorString, httpStatus });
 }
 
 QNetworkReply* FakeNetworkAccessManager::createRequest(Operation /*op*/,
@@ -101,7 +114,8 @@ QNetworkReply* FakeNetworkAccessManager::createRequest(Operation /*op*/,
                                                         QIODevice* /*outgoingData*/)
 {
     ++m_requestCount;
-    m_lastUrl = request.url();
+    m_lastUrl     = request.url();
+    m_lastRequest = request;
 
     const FakeResponse response = m_responses.value(request.url(), FakeResponse{});
     return new FakeNetworkReply(request.url(), response, this);

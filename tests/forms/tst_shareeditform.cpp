@@ -6,6 +6,7 @@
 // Split out of tst_mainwindow.cpp so every Form has its own executable.
 
 #include <QtTest>
+#include <QComboBox>
 #include <QSignalSpy>
 #include <QDate>
 #include <QApplication>
@@ -593,6 +594,38 @@ private slots:
         s.setDailyValuesParsingType(ShareParsingType::ApiOnVista);
         dlg.loadShare(s);
         QCOMPARE(dlg.dailyValuesApiKey(), QStringLiteral("onvista-test-key"));
+    }
+
+    // ── EODHD (ergänzt v1.33.0) ───────────────────────────────────────────────
+
+    void test_viewShareEdit_dailyApiKey_setFromSettingsForEodhd()
+    {
+        openMemoryDb();
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        ShareObject s = makeShare(guid);
+        s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        dlg.loadShare(s);
+        QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
+        QCOMPARE(dlg.dailyValuesApiKey(), QStringLiteral("eodhd-test-key"));
+        AppSettings::instance().setApiKeyEodhd(QString());
+    }
+
+    void test_viewShareEdit_eodhdOfferedForDailyValuesOnly()
+    {
+        // EODHD liefert vorerst nur Tageswerte — nur EINE der beiden
+        // Quellen-Listen (Tageswerte) darf den Eintrag anbieten.
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+
+        int combosWithEodhd = 0;
+        for (auto* combo : dlg.findChildren<QComboBox*>())
+            if (combo->findData(static_cast<int>(ShareParsingType::ApiEodhd)) >= 0
+                && combo->findText(QStringLiteral("ApiEodhd")) >= 0)
+                ++combosWithEodhd;
+        QCOMPARE(combosWithEodhd, 1);
     }
 
     // ── setDailyValuesRequired (Feature 06.08.2026) ───────────────────────────

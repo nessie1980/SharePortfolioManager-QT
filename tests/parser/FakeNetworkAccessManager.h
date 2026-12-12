@@ -19,6 +19,7 @@ struct FakeResponse
     QByteArray             body;
     QNetworkReply::NetworkError error = QNetworkReply::NoError;
     QString                 errorString;
+    int                     httpStatus = 0; ///< HttpStatusCodeAttribute, 0 = not set (ergänzt v1.33.0)
 };
 
 /**
@@ -69,6 +70,23 @@ public:
     void setError(const QUrl& url, QNetworkReply::NetworkError error,
                  const QString& errorString = {});
 
+    /**
+     * @brief Register a canned HTTP error answer (ergänzt v1.33.0).
+     *
+     * Like a real provider rejecting a request: the reply carries the HTTP
+     * status (HttpStatusCodeAttribute), an error body (e.g. EODHD's plain
+     * text "Unauthenticated") readable via readAll(), and a Qt network
+     * error. Qt's real error texts contain the full request URL — pass such
+     * a text as @p errorString to test that the API key gets masked.
+     */
+    void setHttpError(const QUrl& url, int httpStatus, const QByteArray& body,
+                      QNetworkReply::NetworkError error,
+                      const QString& errorString = {});
+
+    /// The most recent request as sent (URL and headers) — lets tests check
+    /// where the API key went (query parameter vs. X-API-KEY header).
+    QNetworkRequest lastRequest() const { return m_lastRequest; }
+
     /// Number of requests observed so far (for assertions).
     int requestCount() const { return m_requestCount; }
 
@@ -85,6 +103,7 @@ private:
     QMap<QUrl, FakeResponse> m_responses;
     int                       m_requestCount = 0;
     QUrl                      m_lastUrl;
+    QNetworkRequest           m_lastRequest;
 };
 
 } // namespace ParserTestUtils

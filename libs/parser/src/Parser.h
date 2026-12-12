@@ -16,10 +16,19 @@ namespace ParserLib {
 /**
  * @brief Asynchronous content parser.
  *
- * Supports three parsing modes:
+ * Supports four parsing modes:
  *  - **Regex**: downloads or uses given text, applies RegExList rules
  *  - **OnVista JSON**: downloads OnVista API response, maps to ParserInfoState
  *  - **Yahoo JSON**: downloads Yahoo Finance API response, maps to ParserInfoState
+ *  - **EODHD JSON**: downloads EODHD end-of-day history, maps to ParserInfoState
+ *    (since 1.1.0)
+ *
+ * On a failed request (ParserErrorCode::NetworkError) ParserInfoState carries
+ * the HTTP status (httpStatusCode) and the provider's own error text
+ * (providerMessage) since 1.1.0. The API key never appears in
+ * exceptionMessage or providerMessage — Qt's error texts contain the full
+ * request URL, which for query-parameter keys (EODHD) includes the key, so
+ * it is masked as "***".
  *
  * All operations are non-blocking. Connect to parserUpdated() to receive
  * progress and result notifications.
@@ -125,6 +134,31 @@ private:
     void doOnVistaHistoryParsing(const QByteArray& data);
     void doYahooRealTimeParsing(const QByteArray& data);
     void doYahooHistoryParsing(const QByteArray& data);
+    void doEodhdHistoryParsing(const QByteArray& data);
+
+    /// Append one trading day to m_infoState.dailyValuesList (prices rounded
+    /// to 2 decimals like the OnVista/Yahoo parsers). Shared by the history
+    /// parsers added since 1.1.0 instead of one copy per provider.
+    void appendDailyValues(const QDate& date, double open, double high,
+                           double low, double close, double volume);
+
+    /// Emit NetworkError with HTTP status, provider text and masked Qt text.
+    /// Called from onDownloadFinished(), where the error body is complete.
+    void reportNetworkError();
+
+    /// Replace the API key (raw and percent-encoded) in @p text by "***".
+    QString maskApiKey(const QString& text) const;
+
+    /**
+     * @brief Extract a short, human-readable error text from a response body.
+     *
+     * Understands `{"message": ...}`, `{"errorMessage": ...}`,
+     * `{"error": {"message": ...}}`, `{"error": "..."}` and plain text
+     * (EODHD: "Unauthenticated"). HTML pages are ignored. The result is
+     * whitespace-simplified and cut to 200 characters; empty if nothing
+     * usable was found.
+     */
+    static QString extractProviderMessage(const QByteArray& body);
 
     void setState(ParserErrorCode code, int percentage, const QString& exception = {});
     void finish(ParserErrorCode code = ParserErrorCode::Finished);

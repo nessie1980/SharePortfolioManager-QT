@@ -45,6 +45,9 @@ Build/
 build-*/
 cmake-build-*/
 
+# Claude outputs
+/Claude outputs/
+
 # Qt Creator project files (user-specific)
 .qtcreator/
 *.user

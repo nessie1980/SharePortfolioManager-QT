@@ -15,10 +15,11 @@
  * @brief Contains all classes and types for the Parser library.
  *
  * The Parser library provides asynchronous content retrieval and parsing.
- * It supports three parsing strategies:
+ * It supports four parsing strategies:
  * - **Regex**: apply named regex rules to a text or downloaded URL content
  * - **OnVista JSON**: parse OnVista Finance API responses (real-time + history)
  * - **Yahoo JSON**: parse Yahoo Finance API responses (real-time + history)
+ * - **EODHD JSON**: parse EODHD end-of-day history responses (since 1.1.0)
  *
  * ### Typical usage
  * @code
@@ -91,7 +92,8 @@ enum class ParsingType {
     OnVistaRealTime,      ///< Deserialize OnVista real-time JSON response
     OnVistaHistoryData,   ///< Deserialize OnVista daily OHLCV JSON response
     YahooRealTime,        ///< Deserialize Yahoo Finance real-time JSON response
-    YahooHistoryData      ///< Deserialize Yahoo Finance daily OHLCV JSON response
+    YahooHistoryData,     ///< Deserialize Yahoo Finance daily OHLCV JSON response
+    EodhdHistoryData      ///< Deserialize EODHD /api/eod JSON array (since 1.1.0)
 };
 
 /**
@@ -180,7 +182,27 @@ struct ParserInfoState
     QString                         lastRegexListKey;         ///< Last processed regex key
     QMap<QString, QList<QString>>   searchResult;             ///< Regex / real-time results
     QList<DailyValues>              dailyValuesList;          ///< History results
-    QString                         exceptionMessage;         ///< Error message if any
+    QString                         exceptionMessage;         ///< Error message if any (API key masked)
+
+    /**
+     * @brief HTTP status code of the failed request, 0 if none was received.
+     *
+     * Set together with ParserErrorCode::NetworkError (since 1.1.0). Lets the
+     * caller tell "API key invalid" (401), "not included in the plan"
+     * (402/403) and "quota exhausted" (429) apart instead of showing Qt's
+     * generic error text.
+     */
+    int                             httpStatusCode    = 0;
+
+    /**
+     * @brief Error text sent by the API provider in the response body.
+     *
+     * Extracted from common JSON shapes (`message`, `errorMessage`,
+     * `error.message`) or taken as plain text (EODHD answers e.g. just
+     * "Unauthenticated"). Shortened to 200 characters, API key masked.
+     * Empty if the body carried no usable text (since 1.1.0).
+     */
+    QString                         providerMessage;
 };
 
 } // namespace ParserLib

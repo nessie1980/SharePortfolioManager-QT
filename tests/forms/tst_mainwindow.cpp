@@ -387,6 +387,9 @@ private slots:
         // Begründung: Vorgabe beide sichtbar.
         AppSettings::instance().setDepotChartCurves(true, true);
         AppSettings::instance().setMarketChartCurves(true, true);
+        // EODHD-Key (ergänzt v1.33.0), gleiche Begründung: jeder Test setzt
+        // ihn selbst, sonst erbt ein "ohne Key"-Test den Key des vorigen.
+        AppSettings::instance().setApiKeyEodhd(QString());
         if (Database::instance().isOpen())
             Database::instance().close();
     }
@@ -1289,6 +1292,165 @@ private slots:
                     QStringLiteral("https://api.example.com/chart?range=%1"),
                     QDate::currentDate().addDays(-5), ShareParsingType::Regex)
                     .isEmpty());
+    }
+
+    // ── buildDailyValuesUrl() für EODHD (ergänzt v1.33.0) ────────────────
+    //
+    // Nur ein Platzhalter = Startdatum. Ohne Tageswerte ab
+    // eodhdEarliestStartDate() (maximale Historie, Nessies Entscheidung
+    // 11.12.2026), sonst ab dem letzten gespeicherten Tag. Kein API-Key in
+    // der URL — den hängt erst der Parser an die Anfrage.
+
+    void test_buildDailyValuesUrl_eodhd_noExistingData_requestsMaximumHistory()
+    {
+        const QString url = MainWindow::buildDailyValuesUrl(
+            QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}"),
+            QDate(), ShareParsingType::ApiEodhd);
+
+        QCOMPARE(url, QStringLiteral(
+            "https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=%1")
+                .arg(MainWindow::eodhdEarliestStartDate().toString(QStringLiteral("yyyy-MM-dd"))));
+        QCOMPARE(MainWindow::eodhdEarliestStartDate(), QDate(1900, 1, 1));
+    }
+
+    void test_buildDailyValuesUrl_eodhd_existingData_startsAtLatestDate()
+    {
+        const QString url = MainWindow::buildDailyValuesUrl(
+            QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}"),
+            QDate(2026, 12, 4), ShareParsingType::ApiEodhd);
+
+        QCOMPARE(url, QStringLiteral(
+            "https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=2026-12-04"));
+    }
+
+    void test_buildDailyValuesUrl_eodhd_missingFmt_isAdded()
+    {
+        // Ohne fmt=json antwortet EODHD mit CSV.
+        const QString url = MainWindow::buildDailyValuesUrl(
+            QStringLiteral("https://eodhd.com/api/eod/LU1508476725.EUFUND?from={0}"),
+            QDate(2026, 12, 4), ShareParsingType::ApiEodhd);
+
+        QCOMPARE(url, QStringLiteral(
+            "https://eodhd.com/api/eod/LU1508476725.EUFUND?from=2026-12-04&fmt=json"));
+    }
+
+    void test_buildDailyValuesUrl_eodhd_xmlEscapedAmpersand_isNormalised()
+    {
+        const QString url = MainWindow::buildDailyValuesUrl(
+            QStringLiteral("https://eodhd.com/api/eod/MSF.XETRA?fmt=json&amp;from={0}"),
+            QDate(2026, 12, 4), ShareParsingType::ApiEodhd);
+
+        QCOMPARE(url, QStringLiteral(
+            "https://eodhd.com/api/eod/MSF.XETRA?fmt=json&from=2026-12-04"));
+    }
+
+    void test_buildDailyValuesUrl_eodhd_templateWithoutPlaceholder_keptAsIs()
+    {
+        // Ohne {0} holt EODHD bei jedem Abruf die ganze Historie — unschön,
+        // aber kein Fehler; die URL wird unverändert benutzt.
+        const QString url = MainWindow::buildDailyValuesUrl(
+            QStringLiteral("https://eodhd.com/api/eod/MSF.XETRA?fmt=json"),
+            QDate(2026, 12, 4), ShareParsingType::ApiEodhd);
+
+        QCOMPARE(url, QStringLiteral("https://eodhd.com/api/eod/MSF.XETRA?fmt=json"));
+    }
+
+    void test_buildDailyValuesUrl_eodhd_emptyTemplate_returnsEmpty()
+    {
+        QVERIFY(MainWindow::buildDailyValuesUrl(
+                    QString(), QDate(), ShareParsingType::ApiEodhd).isEmpty());
+    }
+
+    // ── describeFetchError() (ergänzt v1.33.0) ───────────────────────────
+
+    static ParserLib::ParserInfoState fetchErrorState(ParserLib::ParserErrorCode code,
+                                                      int httpStatus = 0,
+                                                      const QString& provider = {},
+                                                      const QString& qtText = {})
+    {
+        ParserLib::ParserInfoState state;
+        state.lastErrorCode    = code;
+        state.httpStatusCode   = httpStatus;
+        state.providerMessage  = provider;
+        state.exceptionMessage = qtText;
+        return state;
+    }
+
+    void test_describeFetchError_http401_keyInvalidWithProviderText()
+    {
+        const QString msg = MainWindow::describeFetchError(
+            QStringLiteral("Tageswerte"), QStringLiteral("iShares Core MSCI World"),
+            fetchErrorState(ParserLib::ParserErrorCode::NetworkError, 401,
+                            QStringLiteral("Unauthenticated")));
+
+        QCOMPARE(msg, QStringLiteral(
+            "Tageswerte: API-Schlüssel ungültig oder abgelaufen für "
+            "\"iShares Core MSCI World\" — Anbieter: Unauthenticated"));
+    }
+
+    void test_describeFetchError_http402_notInPlan()
+    {
+        const QString msg = MainWindow::describeFetchError(
+            QStringLiteral("Tageswerte"), QStringLiteral("Fonds X"),
+            fetchErrorState(ParserLib::ParserErrorCode::NetworkError, 402));
+
+        QVERIFY2(msg.contains(QStringLiteral("im gebuchten Tarif nicht enthalten")), qPrintable(msg));
+        QVERIFY(msg.contains(QStringLiteral("(HTTP 402)")));
+    }
+
+    void test_describeFetchError_http404_symbolUnknown()
+    {
+        const QString msg = MainWindow::describeFetchError(
+            QStringLiteral("Tageswerte"), QStringLiteral("Aktie Y"),
+            fetchErrorState(ParserLib::ParserErrorCode::NetworkError, 404));
+
+        QCOMPARE(msg, QStringLiteral(
+            "Tageswerte: \"Aktie Y\" beim Anbieter nicht gefunden — Kürzel in der URL prüfen"));
+    }
+
+    void test_describeFetchError_http429_quotaExhausted()
+    {
+        const QString msg = MainWindow::describeFetchError(
+            QStringLiteral("Kurswert"), QStringLiteral("Aktie Z"),
+            fetchErrorState(ParserLib::ParserErrorCode::NetworkError, 429));
+
+        QCOMPARE(msg, QStringLiteral(
+            "Kurswert: Abruf-Kontingent erschöpft oder zu viele Abrufe (\"Aktie Z\")"));
+    }
+
+    void test_describeFetchError_http503_providerProblem()
+    {
+        const QString msg = MainWindow::describeFetchError(
+            QStringLiteral("Tageswerte"), QStringLiteral("A"),
+            fetchErrorState(ParserLib::ParserErrorCode::NetworkError, 503));
+
+        QCOMPARE(msg, QStringLiteral("Tageswerte: Störung beim Anbieter für \"A\" (HTTP 503)"));
+    }
+
+    void test_describeFetchError_noHttpStatus_keepsQtTextLikeBefore()
+    {
+        // Ohne HTTP-Antwort (keine Verbindung) unverändert zum Stand vor v1.33.0.
+        const QString msg = MainWindow::describeFetchError(
+            QStringLiteral("Kurswert"), QStringLiteral("A"),
+            fetchErrorState(ParserLib::ParserErrorCode::NetworkError, 0, {},
+                            QStringLiteral("host not found")));
+
+        QCOMPARE(msg, QStringLiteral("Kurswert: Netzwerkfehler für \"A\" — host not found"));
+    }
+
+    void test_describeFetchError_otherCodes_unchangedWording()
+    {
+        using EC = ParserLib::ParserErrorCode;
+        QCOMPARE(MainWindow::describeFetchError(QStringLiteral("Tageswerte"), QStringLiteral("A"),
+                                                fetchErrorState(EC::NoWebContentLoaded)),
+                 QStringLiteral("Tageswerte: Kein Inhalt geladen für \"A\""));
+        QCOMPARE(MainWindow::describeFetchError(QStringLiteral("Tageswerte"), QStringLiteral("A"),
+                                                fetchErrorState(EC::JsonError, 0,
+                                                                QStringLiteral("Ticker not found"))),
+                 QStringLiteral("Tageswerte: JSON-Fehler für \"A\" — Anbieter: Ticker not found"));
+        QCOMPARE(MainWindow::describeFetchError(QStringLiteral("Kurswert"), QStringLiteral("A"),
+                                                fetchErrorState(EC::BusyFailed)),
+                 QStringLiteral("Kurswert: Fehler beim Abruf von \"A\" (-2)"));
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -2238,6 +2400,182 @@ private slots:
         DailyValuesRepository dvRepo;
         for (const QString& guid : guids)
             QCOMPARE(dvRepo.findByShare(guid).size(), 2);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // MainWindow — Tageswerte über EODHD (ergänzt v1.33.0)
+    // ─────────────────────────────────────────────────────────────────────
+    //
+    // Gleiches Muster wie die Yahoo-Tests oben: Fake-Netzwerk, echte
+    // Produktionslogik (ShareApiSource -> buildDailyValuesUrl() -> Parser ->
+    // DailyValuesRepository). Neue Aktien haben keine Tageswerte, die
+    // Anfrage beginnt also bei eodhdEarliestStartDate(); der Parser hängt
+    // den Key als "api_token" an.
+
+    static QByteArray eodhdDailyJson()
+    {
+        // Gekürzte echte EODHD-Antwort (EUNL.XETRA, 11.12.2026).
+        return QByteArrayLiteral(R"([
+            {"date":"2026-12-02","open":129.8,"high":130.76,"low":129.7,"close":130.52,"adjusted_close":130.52,"volume":200496},
+            {"date":"2026-12-08","open":128.32,"high":128.705,"low":127.49,"close":127.59,"adjusted_close":127.59,"volume":186010}
+        ])");
+    }
+
+    static QString eodhdTemplateFor(const QString& guid)
+    {
+        return QStringLiteral("https://example.com/eodhd/") + guid +
+               QStringLiteral("?fmt=json&from={0}");
+    }
+
+    static QUrl eodhdRequestUrlFor(const QString& guid, const QString& apiKey)
+    {
+        return QUrl(QStringLiteral("https://example.com/eodhd/%1?fmt=json&from=%2&api_token=%3")
+                        .arg(guid,
+                             MainWindow::eodhdEarliestStartDate().toString(QStringLiteral("yyyy-MM-dd")),
+                             apiKey));
+    }
+
+    /// N DailyValues-only-Aktien mit Quelle EODHD (nie exakt 3, siehe
+    /// seedRefreshQueuePortfolio()).
+    QStringList seedEodhdQueuePortfolio(int shareCount, const QString& dbPath)
+    {
+        Q_ASSERT(shareCount != 3);
+        QFile::remove(dbPath);
+        Database::instance().open(dbPath);
+
+        QStringList guids;
+        for (int i = 0; i < shareCount; ++i) {
+            const QString guid = QStringLiteral("g-eodhd-%1").arg(i);
+            const QString namePrefix = QString(3, QChar(char('A' + i)));
+            ShareObject share(guid, QStringLiteral("EO%1").arg(i),
+                              QStringLiteral("DE000EO0000%1").arg(i),
+                              QStringLiteral("%1 Eodhd Share").arg(namePrefix));
+            share.setUpdateType(ShareUpdateType::DailyValues);
+            share.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+            share.setDailyValuesUrl(eodhdTemplateFor(guid));
+            share.setDailyValuesEncoding(QStringLiteral("UTF-8"));
+            ShareRepository().insert(share);
+            insertTestBuy(guid, QStringLiteral("depot1"),
+                          QStringLiteral("2020-01-01T00:00:00"), 5.0, 100.0);
+            guids << guid;
+        }
+        AppSettings::instance().setPortfolioPath(dbPath);
+        return guids;
+    }
+
+    void test_onRefreshShare_eodhdDailyValues_upsertsAndKeepsKeyOutOfStatus_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdSingle.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[0], QStringLiteral("eodhd-test-key")),
+                            eodhdDailyJson());
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Einzel-Refresh (EODHD) hat nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 1);
+        QCOMPARE(fakeNam.lastRequestedUrl(),
+                 eodhdRequestUrlFor(guids[0], QStringLiteral("eodhd-test-key")));
+        QVERIFY(!fakeNam.lastRequest().hasRawHeader("X-API-KEY"));
+
+        const auto entries = DailyValuesRepository().findByShare(guids[0]);
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.first().date(), QDate(2026, 12, 2));
+        QCOMPARE(entries.first().closingPrice(), 130.52);
+        QCOMPARE(entries.last().closingPrice(),  127.59);
+
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY2(te->toPlainText().contains(QStringLiteral("Tageswerte aktualisiert: AAA Eodhd Share")),
+                 qPrintable(te->toPlainText()));
+        QVERIFY(!te->toPlainText().contains(QStringLiteral("eodhd-test-key")));
+    }
+
+    void test_onRefreshAll_eodhdWithoutApiKey_abortsBeforeAnyRequest_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdNoKey.db");
+        seedEodhdQueuePortfolio(2, dbPath);
+        // Key bewusst leer (init() setzt ihn zurück).
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+
+        QAction* actionRefreshAll = findActionByStatusTip(window,
+            QStringLiteral("Kurse aller Aktien aktualisieren"));
+        QVERIFY(actionRefreshAll);
+
+        QMetaObject::invokeMethod(&window, "onRefreshAll", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefreshAll->isEnabled(); }, 2000),
+                 "\"Alle aktualisieren\" wurde nach dem fehlenden Key nicht beendet.");
+
+        // Kein einziger Abruf, und die zweite Aktie wurde gar nicht erst begonnen.
+        QCOMPARE(fakeNam.requestCount(), 0);
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(QStringLiteral("Kein API-Schlüssel für EODHD hinterlegt")),
+                 qPrintable(text));
+        QVERIFY2(!text.contains(QStringLiteral("Aktualisierung gestartet: BBB Eodhd Share")),
+                 qPrintable(text));
+    }
+
+    void test_onRefreshAll_eodhdHttp401_abortsQueueWithClearMessage_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhd401.db");
+        // 4 Aktien: A ok, B 401, C+D dürfen nie abgefragt werden.
+        const QStringList guids = seedEodhdQueuePortfolio(4, dbPath);
+        const QString key = QStringLiteral("wrong-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[0], key), eodhdDailyJson());
+        const QUrl failingUrl = eodhdRequestUrlFor(guids[1], key);
+        fakeNam.setHttpError(failingUrl, 401, QByteArrayLiteral("Unauthenticated"),
+                             QNetworkReply::AuthenticationRequiredError,
+                             QStringLiteral("Error transferring %1 - server replied: Unauthorized")
+                                 .arg(failingUrl.toString()));
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[2], key), eodhdDailyJson());
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[3], key), eodhdDailyJson());
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+
+        QAction* actionRefreshAll = findActionByStatusTip(window,
+            QStringLiteral("Kurse aller Aktien aktualisieren"));
+        QVERIFY(actionRefreshAll);
+
+        QMetaObject::invokeMethod(&window, "onRefreshAll", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefreshAll->isEnabled(); }, 2000),
+                 "\"Alle aktualisieren\" wurde nach dem 401 bei Aktie B nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 2);
+        QCOMPARE(DailyValuesRepository().findByShare(guids[0]).size(), 2);
+        QVERIFY(DailyValuesRepository().findByShare(guids[2]).isEmpty());
+
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(QStringLiteral(
+                     "Tageswerte: API-Schlüssel ungültig oder abgelaufen für "
+                     "\"BBB Eodhd Share\" — Anbieter: Unauthenticated")),
+                 qPrintable(text));
+        QVERIFY2(!text.contains(key), qPrintable(text));
     }
 
     // ─────────────────────────────────────────────────────────────────────

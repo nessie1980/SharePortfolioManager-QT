@@ -6,6 +6,7 @@
 #include "ModelShareEdit.h"
 #include "../../IconProvider.h"
 #include "../../config/AppSettings.h"
+#include "../../utils/ShareApiSource.h"
 #include "../UiConstants.h"
 
 // ── BuysForm ──────────────────────────────────────────────────────────────────
@@ -260,6 +261,10 @@ QGroupBox* ViewShareEdit::createGeneralGroup()
     m_dailyParsing->addItem(QStringLiteral("Regex"),      static_cast<int>(ShareParsingType::Regex));
     m_dailyParsing->addItem(QStringLiteral("ApiYahoo"),   static_cast<int>(ShareParsingType::ApiYahoo));
     m_dailyParsing->addItem(QStringLiteral("ApiOnVista"), static_cast<int>(ShareParsingType::ApiOnVista));
+    // EODHD (ergänzt v1.33.0) vorerst nur für die Tageswerte — die
+    // Kurs-Liste oben bekommt den Eintrag erst, wenn EODHD auch aktuelle
+    // Kurse liefert (eigener späterer Block, siehe ShareApiSource.h).
+    m_dailyParsing->addItem(QStringLiteral("ApiEodhd"),   static_cast<int>(ShareParsingType::ApiEodhd));
     auto* dailyWidget = new QWidget;
     auto* dailyLayout = new QHBoxLayout(dailyWidget);
     dailyLayout->setContentsMargins(0, 0, 0, 0);
@@ -665,32 +670,14 @@ ShareUpdateType ViewShareEdit::updateType() const
 
 void ViewShareEdit::onMarketParsingTypeChanged(int /*index*/)
 {
-    switch (marketPriceParsingType()) {
-    case ShareParsingType::Regex:
-        m_marketApiKey->clear();
-        break;
-    case ShareParsingType::ApiYahoo:
-        m_marketApiKey->setText(AppSettings::instance().apiKeyYahoo());
-        break;
-    case ShareParsingType::ApiOnVista:
-        m_marketApiKey->setText(AppSettings::instance().apiKeyOnVista());
-        break;
-    }
+    // Seit v1.33.0 über die zentrale Tabelle in ShareApiSource.h statt einer
+    // eigenen switch-Weiche je Feld — leer für Regex.
+    m_marketApiKey->setText(ShareApiSource::apiKeyFor(marketPriceParsingType()));
 }
 
 void ViewShareEdit::onDailyParsingTypeChanged(int /*index*/)
 {
-    switch (dailyValuesParsingType()) {
-    case ShareParsingType::Regex:
-        m_dailyApiKey->clear();
-        break;
-    case ShareParsingType::ApiYahoo:
-        m_dailyApiKey->setText(AppSettings::instance().apiKeyYahoo());
-        break;
-    case ShareParsingType::ApiOnVista:
-        m_dailyApiKey->setText(AppSettings::instance().apiKeyOnVista());
-        break;
-    }
+    m_dailyApiKey->setText(ShareApiSource::apiKeyFor(dailyValuesParsingType()));
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

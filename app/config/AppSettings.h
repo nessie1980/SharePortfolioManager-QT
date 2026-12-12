@@ -135,6 +135,8 @@ public:
     // ── API Keys ─────────────────────────────────────────────────────────
     QString apiKeyYahoo()   const { return m_apiKeyYahoo; }
     QString apiKeyOnVista() const { return m_apiKeyOnVista; }
+    /// EODHD API key ("API/KeyEodhd" in settings.ini), ergänzt v1.33.0.
+    QString apiKeyEodhd()   const { return m_apiKeyEodhd; }
     /**
      * @brief Set the Yahoo Finance API key and save.
      * @param key  Yahoo Finance API key string.
@@ -146,6 +148,16 @@ public:
      * @param key  OnVista API key string.
      */
     void    setApiKeyOnVista(const QString& key);
+
+    /**
+     * @brief Set the EODHD API key and save (ergänzt v1.33.0).
+     *
+     * Sent as query parameter "api_token" — never written into the stored
+     * URL templates or shown in status messages, see ShareApiSource.h and
+     * ParserLib::Parser.
+     * @param key  EODHD API key string.
+     */
+    void    setApiKeyEodhd(const QString& key);
 
     // ── Logger setters ────────────────────────────────────────────────────
     /**
@@ -414,6 +426,7 @@ private:
     // API keys
     QString m_apiKeyYahoo;
     QString m_apiKeyOnVista;
+    QString m_apiKeyEodhd;
 
     // Backup
     bool    m_backupEnabled    = true;
