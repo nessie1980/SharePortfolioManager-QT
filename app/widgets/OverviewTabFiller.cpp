@@ -9,6 +9,7 @@
 #include "../utils/ValueFormatter.h"
 
 #include <QDate>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QLabel>
 #include <QMap>
@@ -101,6 +102,169 @@ void OverviewTabFiller::setDocumentCell(QTableWidget* table, int row, int column
     item->setData(Qt::UserRole, documentPath);
     table->setItem(row, column, item);
     table->setCellWidget(row, column, documentIconWidget(documentPath));
+}
+
+// ── Käufe ─────────────────────────────────────────────────────────────────────
+// Ergänzt 19.11.2026 (v1.32.0) aus ViewBuyEdit::populateOverview(); Inhalt im
+// Depotwert-Modus unverändert.
+
+void OverviewTabFiller::fillBuys(OverviewTabWidget*             tabs,
+                                 const QList<BuyObject>&        buys,
+                                 const QList<BrokerageObject>&  brokerages,
+                                 const QList<ShareSplitObject>& splits,
+                                 BuyAmounts                     amounts)
+{
+    if (!tabs)
+        return;
+
+    const bool market = (amounts == BuyAmounts::Market);
+
+    // Gebühren je Kauf aus der parallelen Liste; ohne gültigen Eintrag 0.
+    const auto feesAt = [&brokerages](int i) {
+        if (i < 0 || i >= brokerages.size())
+            return 0.0;
+        const BrokerageObject& br = brokerages.at(i);
+        return br.isValid() ? br.brokerageReduction() : 0.0;
+    };
+    const auto depositAt = [&buys, &feesAt, market](int i) {
+        const BuyObject& b = buys.at(i);
+        return market ? b.buyValue() : b.buyValue() + feesAt(i);
+    };
+
+    const QList<int> years = yearsOf(buys);
+
+    // Stückzahlen je Kauf auf heutige Skala, erst danach summieren (Phase 3c,
+    // 10.08.2026); Geldbeträge bleiben unberührt.
+    QMap<int, double> yearVolToday, yearDeposit;
+    QMap<int, QDate>  yearEarliest;
+    QDate             earliestOverall;
+    for (int i = 0; i < buys.size(); ++i) {
+        const BuyObject& b = buys.at(i);
+        yearVolToday[b.year()] += ShareSplitAdjuster::adjustedVolume(b.volume(), splits, b.date());
+        yearDeposit[b.year()]  += depositAt(i);
+
+        const QDate d = b.date();
+        if (!d.isValid())
+            continue;
+        if (!yearEarliest.contains(b.year()) || d < yearEarliest.value(b.year()))
+            yearEarliest[b.year()] = d;
+        if (!earliestOverall.isValid() || d < earliestOverall)
+            earliestOverall = d;
+    }
+    const double totVolToday = total(years, yearVolToday);
+    const double totDeposit  = total(years, yearDeposit);
+
+    QMap<int, bool>    yearVolAffected;
+    QMap<int, QString> yearVolTooltip;
+    for (int y : years) {
+        yearVolAffected[y] = ShareSplitHint::hasSplitAfter(splits, yearEarliest.value(y));
+        yearVolTooltip[y]  = ShareSplitHint::overviewAggregateTooltip(splits, yearEarliest.value(y));
+    }
+    const bool    totalVolAffected = !buys.isEmpty()
+                                     && ShareSplitHint::hasSplitAfter(splits, earliestOverall);
+    const QString totalVolTooltip  = buys.isEmpty()
+                                     ? QString()
+                                     : ShareSplitHint::overviewAggregateTooltip(splits, earliestOverall);
+
+    auto populateUebersichtData = [&](QTableWidget* tbl) {
+        tbl->setRowCount(years.size());
+        for (int i = 0; i < years.size(); ++i) {
+            const int y = years.at(i);
+            auto* iYear = centeredItem(QString::number(y));
+            iYear->setData(Qt::UserRole, y);
+            auto* iVol = centeredItem(ShareSplitHint::withMarker(volume(yearVolToday.value(y)),
+                                                                 yearVolAffected.value(y)));
+            if (!yearVolTooltip.value(y).isEmpty())
+                iVol->setToolTip(yearVolTooltip.value(y));
+            tbl->setItem(i, 0, iYear);
+            tbl->setItem(i, 1, iVol);
+            tbl->setItem(i, 2, centeredItem(money(yearDeposit.value(y))));
+        }
+    };
+
+    auto populateUebersichtFooter = [&](QTableWidget* f) {
+        auto* iVol = centeredItem(ShareSplitHint::withMarker(volume(totVolToday), totalVolAffected));
+        if (!totalVolTooltip.isEmpty())
+            iVol->setToolTip(totalVolTooltip);
+        f->setItem(0, 0, centeredItem(tr("Gesamt:")));
+        f->setItem(0, 1, iVol);
+        f->setItem(0, 2, centeredItem(money(totDeposit)));
+    };
+
+    constexpr int kColDoc = 5;
+
+    auto populateJahresData = [&](int year, QTableWidget* tbl) {
+        QList<int> yearIndexes;
+        for (int i = 0; i < buys.size(); ++i)
+            if (buys.at(i).year() == year)
+                yearIndexes.append(i);
+
+        tbl->setRowCount(yearIndexes.size());
+        for (int row = 0; row < yearIndexes.size(); ++row) {
+            const int        i = yearIndexes.at(row);
+            const BuyObject& b = buys.at(i);
+
+            // Datum mit vierstelligem Jahr wie bisher im Editier-Dialog
+            // (BuyObject::dateAsStr() liefert das kurze Locale-Format).
+            auto* iDate = centeredItem(QDateTime::fromString(b.dateTime(), Qt::ISODate)
+                                           .date().toString(QStringLiteral("dd.MM.yyyy")));
+            iDate->setData(Qt::UserRole, b.guid());
+
+            // Belegzeile bleibt in Beleg-Skala; Marker und Tooltip nennen die
+            // heutige Entsprechung (Phase 3c).
+            const bool    affected = ShareSplitHint::hasSplitAfter(splits, b.date());
+            const QString rowTip   = ShareSplitHint::overviewRowTooltip(
+                splits, b.date(), b.volume(), b.price());
+            auto* iVol = centeredItem(ShareSplitHint::withMarker(volume(b.volume()), affected));
+            if (!rowTip.isEmpty())
+                iVol->setToolTip(rowTip);
+
+            tbl->setItem(row, 0, iDate);
+            tbl->setItem(row, 1, iVol);
+            // "Kurswert" ist der Kurs je Stück (Kurs-Skala).
+            tbl->setItem(row, 2, centeredItem(rate(b.price())));
+            tbl->setItem(row, 3, centeredItem(market ? QStringLiteral("-") : money(feesAt(i))));
+            tbl->setItem(row, 4, centeredItem(money(depositAt(i))));
+            setDocumentCell(tbl, row, kColDoc, b.document());
+        }
+    };
+
+    auto populateJahresFooter = [&](int year, QTableWidget* f) {
+        double totFees = 0.0;
+        for (int i = 0; i < buys.size(); ++i)
+            if (buys.at(i).year() == year)
+                totFees += feesAt(i);
+
+        auto* iVol = centeredItem(ShareSplitHint::withMarker(volume(yearVolToday.value(year)),
+                                                             yearVolAffected.value(year)));
+        if (!yearVolTooltip.value(year).isEmpty())
+            iVol->setToolTip(yearVolTooltip.value(year));
+        f->setItem(0, 0, centeredItem(tr("Gesamt:")));
+        f->setItem(0, 1, iVol);
+        f->setItem(0, 2, centeredItem(QStringLiteral("-")));
+        f->setItem(0, 3, centeredItem(market ? QStringLiteral("-") : money(totFees)));
+        f->setItem(0, 4, centeredItem(money(yearDeposit.value(year))));
+        f->setItem(0, kColDoc, centeredItem(QStringLiteral("-")));
+    };
+
+    auto jahresTitleForYear = [&](int year) {
+        return tr("%1 (%2)").arg(year).arg(money(yearDeposit.value(year)));
+    };
+
+    tabs->populateOverview(
+        years,
+        tr("Übersicht (%1)").arg(money(totDeposit)),
+        { tr("Jahr"), tr("Anteile"), tr("Einzahlung") },
+        { 100, -1, -1 },
+        populateUebersichtData,
+        populateUebersichtFooter,
+        { tr("Datum"), tr("Anteile"), tr("Kurswert"), tr("Gebühren"), tr("Einzahlung"), QString() },
+        { 100, -1, -1, -1, -1, kDocColumnWidth },
+        jahresTitleForYear,
+        populateJahresData,
+        populateJahresFooter,
+        kColDoc,
+        tr("Keine Käufe vorhanden."));
 }
 
 // ── Verkäufe ──────────────────────────────────────────────────────────────────

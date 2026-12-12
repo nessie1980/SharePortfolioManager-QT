@@ -8,6 +8,24 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-11-19
+
+### Added
+
+- Aktiendetails-Dialog: neuer Tab "Käufe" direkt nach "Gewinne / Verluste",
+  in beiden Modi. Er zeigt dieselbe Übersicht wie der Käufe-Editier-Dialog
+  (Übersicht nach Jahren mit Anteilen und Einzahlung, Jahres-Tabs mit Datum,
+  Anteilen, Kurswert, Gebühren, Einzahlung und Dokument samt Vorschau). Im
+  Marktwert-Modus ist die Einzahlung der Kaufwert ohne Gebühren, die Spalte
+  "Gebühren" zeigt "-".
+
+### Changed
+
+- Käufe-Editier-Dialog und Tab "Käufe" nutzen dieselbe Funktion
+  (`OverviewTabFiller::fillBuys()`). Ohne Käufe zeigt auch der
+  Editier-Dialog jetzt die Übersicht mit dem Hinweis "Keine Käufe
+  vorhanden." statt eines leeren Bereichs.
+
 ## [1.31.2] - 2026-11-19
 
 ### Changed

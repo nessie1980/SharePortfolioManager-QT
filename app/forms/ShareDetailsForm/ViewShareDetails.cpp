@@ -97,6 +97,10 @@ void ViewShareDetails::setupUi()
     // Begründung, aus der auch die Dividenden-Zeile in der Marktwert-Box
     // deaktiviert ist, bzw. "OverviewTabWidget-Details").
     setupGewinneVerlusteTab();
+    // Käufe-Tab seit v1.32.0 (19.11.2026, Nessies Vorgabe) in beiden Modi,
+    // direkt nach "Gewinne / Verluste"; im Marktwert-Modus ohne Gebühren
+    // (siehe populateKaeufe()).
+    setupKaeufeTab();
     if (!m_marketValueMode) {
         setupDividendenTab();
         setupKostenTab();
@@ -228,6 +232,25 @@ void ViewShareDetails::setupGewinneVerlusteTab()
     m_tabs->addTab(wrapper, tr("Gewinne / Verluste"));
 }
 
+void ViewShareDetails::setupKaeufeTab()
+{
+    auto* wrapper = new QWidget();
+    auto* wrapperLayout = new QHBoxLayout(wrapper);
+    wrapperLayout->setContentsMargins(0, 0, 0, 0);
+
+    m_kaeufeTab = new OverviewTabWidget();
+    m_kaeufePreview = new DocumentPreviewPanel(wrapper);
+    m_kaeufePreview->setFixedWidth(kDocPreviewPanelWidth);
+    // jahresDocColumn = 5, siehe OverviewTabFiller::fillBuys().
+    wireOverviewTab(m_kaeufeTab, m_kaeufePreview, /*docColumn=*/5);
+
+    wrapperLayout->addWidget(
+        wrapInOverviewGroup(tr("  Käufe-Übersicht"), m_kaeufeTab), 1);
+    wrapperLayout->addWidget(m_kaeufePreview);
+
+    m_tabs->addTab(wrapper, tr("Käufe"));
+}
+
 void ViewShareDetails::setupDividendenTab()
 {
     auto* wrapper = new QWidget();
@@ -325,6 +348,8 @@ void ViewShareDetails::onMainTabChanged(int index)
     // Betreten, je nachdem welche Instanz gerade betroffen ist.
     if (m_gewinneVerlusteTab)
         m_gewinneVerlusteTab->setCurrentIndex(0);
+    if (m_kaeufeTab)
+        m_kaeufeTab->setCurrentIndex(0);
     if (m_dividendenTab)
         m_dividendenTab->setCurrentIndex(0);
     if (m_kostenTab)
@@ -405,6 +430,21 @@ void ViewShareDetails::populateGewinneVerluste(const QList<SaleObject>&       sa
     OverviewTabFiller::fillSales(m_gewinneVerlusteTab, sales, splits,
                                  m_marketValueMode ? OverviewTabFiller::SaleAmounts::Market
                                                    : OverviewTabFiller::SaleAmounts::Depot);
+}
+
+void ViewShareDetails::populateKaeufe(const QList<BuyObject>&        buys,
+                                      const QList<BrokerageObject>&  brokerages,
+                                      const QList<ShareSplitObject>& splits)
+{
+    if (!m_kaeufeTab)
+        return; // defensiv — Tab wird seit v1.32.0 immer in setupUi() angelegt
+
+    // Gemeinsam mit ViewBuyEdit über OverviewTabFiller (19.11.2026). Im
+    // Marktwert-Modus Einzahlung = Kaufwert ohne Gebühren, Spalte "Gebühren"
+    // mit "-" (Nessies Entscheidung 19.11.2026).
+    OverviewTabFiller::fillBuys(m_kaeufeTab, buys, brokerages, splits,
+                                m_marketValueMode ? OverviewTabFiller::BuyAmounts::Market
+                                                  : OverviewTabFiller::BuyAmounts::Depot);
 }
 
 void ViewShareDetails::populateDividenden(const QList<DividendObject>&   dividends,

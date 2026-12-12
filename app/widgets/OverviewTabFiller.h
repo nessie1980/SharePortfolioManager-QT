@@ -7,6 +7,7 @@
 #include <QString>
 
 #include "../models/BrokerageObject.h"
+#include "../models/BuyObject.h"
 #include "../models/DividendObject.h"
 #include "../models/SaleObject.h"
 #include "../models/ShareSplitObject.h"
@@ -19,6 +20,10 @@ class QWidget;
 /**
  * @brief Befüllt ein OverviewTabWidget mit Verkäufen, Dividenden oder Kosten
  * (Refactor 19.11.2026, v1.31.2).
+ *
+ * Seit v1.32.0 (19.11.2026) auch die Käufe (fillBuys(), aus
+ * ViewBuyEdit::populateOverview()) für den neuen Tab "Käufe" im
+ * Aktiendetails-Dialog.
  *
  * Bis v1.31.1 standen dieselben Übersichten zweimal im Code: einmal im
  * jeweiligen Editier-Dialog (ViewSaleEdit, ViewDividendEdit,
@@ -70,6 +75,39 @@ public:
         /// Marktwert-Modus.
         Market
     };
+
+    /// Welche Beträge die Käufe zeigen (ergänzt 19.11.2026, v1.32.0).
+    enum class BuyAmounts
+    {
+        /// Einzahlung = Kaufwert + Gebühren (Gebühren − Rabatt des
+        /// zugeordneten Kosteneintrags) — Editier-Dialog und Aktiendetails im
+        /// Depotwert-Modus.
+        Depot,
+        /// Einzahlung = Kaufwert (Stück × Kurs) ohne Gebühren; die Spalte
+        /// "Gebühren" zeigt "-" — Aktiendetails im Marktwert-Modus (Nessies
+        /// Entscheidung 19.11.2026, passend zur Marktwert-Rechnung ohne
+        /// Kosten).
+        Market
+    };
+
+    /**
+     * @brief Übersicht Jahr | Anteile | Einzahlung; Jahres-Tabs Datum |
+     * Anteile | Kurswert | Gebühren | Einzahlung | Dokument (ergänzt
+     * 19.11.2026, v1.32.0, aus ViewBuyEdit::populateOverview()).
+     *
+     * @param brokerages Kosteneintrag je Kauf, gleiche Reihenfolge und Länge
+     *                   wie @p buys; ein ungültiger Eintrag (isValid() ==
+     *                   false) bedeutet keine Gebühren. Die Aufrufer holen ihn
+     *                   über BrokerageRepository::findByBuyGuid() — Annahme:
+     *                   genau ein Kosteneintrag je Kauf, verknüpft über
+     *                   buyGuid (siehe ARCHITECTURE.md, "Gemeinsame Befüllung
+     *                   über OverviewTabFiller").
+     */
+    static void fillBuys(OverviewTabWidget*             tabs,
+                         const QList<BuyObject>&        buys,
+                         const QList<BrokerageObject>&  brokerages,
+                         const QList<ShareSplitObject>& splits,
+                         BuyAmounts                     amounts = BuyAmounts::Depot);
 
     /// Übersicht Jahr | Anteile | Auszahlung | Gewinn / Verlust; Jahres-Tabs
     /// Datum | Anteile | Auszahlung | Gewinn / Verlust | Dokument.

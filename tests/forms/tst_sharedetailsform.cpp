@@ -47,6 +47,12 @@ public:
     QList<BrokerageObject> brokerageRows;
     bool                    kostenCalled = false;
 
+    // Käufe-Tab (beide Modi, seit v1.32.0, 19.11.2026).
+    QList<BuyObject>        buyRows;
+    QList<BrokerageObject>  buyBrokerageRows;
+    QList<ShareSplitObject> kaeufeSplits;
+    bool                    kaeufeCalled = false;
+
     // Phase 3c (11.08.2026): zuletzt übergebene Splits je Tab.
     QList<ShareSplitObject> gewinneVerlusteSplits;
     QList<ShareSplitObject> dividendenSplits;
@@ -83,6 +89,15 @@ public:
     {
         brokerageRows = brokerages;
         kostenCalled = true;
+    }
+    void populateKaeufe(const QList<BuyObject>&        buys,
+                        const QList<BrokerageObject>&  brokerages,
+                        const QList<ShareSplitObject>& splits) override
+    {
+        buyRows          = buys;
+        buyBrokerageRows = brokerages;
+        kaeufeSplits     = splits;
+        kaeufeCalled     = true;
     }
 
     void showError(const QString& message) override { errorMessage = message; }
@@ -122,10 +137,29 @@ public:
     QList<SaleObject> loadSales(const QString&) const override { return sales; }
     QList<DividendObject> loadDividends(const QString&) const override { return dividends; }
     QList<BrokerageObject> loadBrokerages(const QString&) const override { return brokerages; }
+
+    // Käufe-Tab (seit v1.32.0): Kosteneintrag je Kauf über die buyGuid wie
+    // BrokerageRepository::findByBuyGuid(); ohne Treffer ungültig.
+    QList<BuyObject> buys;
+    QList<BuyObject> loadBuys(const QString&) const override { return buys; }
+    BrokerageObject loadBrokerageForBuy(const QString& buyGuid) const override
+    {
+        for (const BrokerageObject& b : brokerages)
+            if (b.buyGuid() == buyGuid)
+                return b;
+        return BrokerageObject();
+    }
     QList<ShareSplitObject> loadSplits(const QString&) const override { return splits; }
 
     QDate latestDailyValueDate(const QString&) const override { return latestDailyValueDateResult; }
 };
+
+// Kauf für die Käufe-Tests (ergänzt 19.11.2026).
+static BuyObject testBuy(const QString& guid, const QString& dateTime)
+{
+    return BuyObject(guid, QStringLiteral("k1"), QStringLiteral("D1"),
+                     QStringLiteral("ord-") + guid, dateTime, 10.0, 0.0, 50.0);
+}
 
 // ── Test class ─────────────────────────────────────────────────────────────
 
@@ -152,6 +186,7 @@ private slots:
         QVERIFY(!view.gewinneVerlusteCalled);
         QVERIFY(!view.dividendenCalled);
         QVERIFY(!view.kostenCalled);
+        QVERIFY(!view.kaeufeCalled);
     }
 
     void test_loadAndDisplay_validShare_setsHeaderAndStatusLine()
@@ -759,6 +794,55 @@ private slots:
         QCOMPARE(view.saleRows.size(), 2);
         QCOMPARE(view.dividendRows.size(), 1);
         QCOMPARE(view.brokerageRows.size(), 3);
+    }
+
+    // ── Käufe-Tab (ergänzt 19.11.2026, v1.32.0) ──────────────────────────
+
+    void test_loadAndDisplay_depotwertMode_populatesKaeufeWithMatchingBrokerages()
+    {
+        // Kosteneintrag je Kauf über die buyGuid, parallele Liste in der
+        // Reihenfolge der Käufe; ein Kauf ohne Eintrag bekommt einen
+        // ungültigen — wie PresenterBuyEdit für den Editier-Dialog.
+        FakeViewShareDetails view;
+        FakeModelShareDetails model;
+        model.share = ShareObject(QStringLiteral("k1"), QStringLiteral("WKN009"),
+                                   QStringLiteral("ISIN0000009"), QStringLiteral("Neun AG"));
+        model.buys = { testBuy(QStringLiteral("b1"), QStringLiteral("2024-01-10T10:00:00")),
+                       testBuy(QStringLiteral("b2"), QStringLiteral("2025-02-10T10:00:00")) };
+        model.brokerages = {
+            BrokerageObject(QStringLiteral("kb2"), QStringLiteral("k1"), QStringLiteral("b2"),
+                            QString(), QStringLiteral("2025-02-10T10:00:00"), 9.90) };
+        model.splits = { ShareSplitObject(QStringLiteral("x1"), QStringLiteral("k1"),
+                                          QDate(2025, 6, 1), 2.0, 1.0) };
+
+        PresenterShareDetails presenter(view, model, QStringLiteral("k1"));
+        QVERIFY(presenter.loadAndDisplay());
+
+        QVERIFY(view.kaeufeCalled);
+        QCOMPARE(view.buyRows.size(), 2);
+        QCOMPARE(view.buyBrokerageRows.size(), 2);
+        QVERIFY(!view.buyBrokerageRows.at(0).isValid());
+        QCOMPARE(view.buyBrokerageRows.at(1).guid(), QStringLiteral("kb2"));
+        QCOMPARE(view.kaeufeSplits.size(), 1);
+    }
+
+    void test_loadAndDisplay_marketMode_alsoPopulatesKaeufe()
+    {
+        // Käufe-Tab in beiden Modi (Nessies Vorgabe 19.11.2026); die
+        // Marktwert-Beträge setzt die View (OverviewTabFiller::BuyAmounts).
+        FakeViewShareDetails view;
+        FakeModelShareDetails model;
+        model.share = ShareObject(QStringLiteral("k1"), QStringLiteral("WKN009"),
+                                   QStringLiteral("ISIN0000009"), QStringLiteral("Neun AG"));
+        model.buys = { testBuy(QStringLiteral("b1"), QStringLiteral("2024-01-10T10:00:00")) };
+
+        PresenterShareDetails presenter(view, model, QStringLiteral("k1"), /*marketValueMode=*/true);
+        QVERIFY(presenter.loadAndDisplay());
+
+        QVERIFY(view.kaeufeCalled);
+        QCOMPARE(view.buyRows.size(), 1);
+        QCOMPARE(view.buyBrokerageRows.size(), 1);
+        QVERIFY(!view.dividendenCalled);
     }
 
     // ── "Aktie sollte aktualisiert werden!"-Warnzeile (ergänzt 30.07.2026) ──

@@ -6,6 +6,7 @@
 #include <QList>
 #include <QColor>
 
+#include "../../models/BuyObject.h"
 #include "../../models/SaleObject.h"
 #include "../../models/DividendObject.h"
 #include "../../models/BrokerageObject.h"
@@ -116,6 +117,22 @@ public:
 
     /** Befüllt den "Kosten"-Tab mit allen Kosten-Einträgen der Aktie. */
     virtual void populateKosten(const QList<BrokerageObject>& brokerages) = 0;
+
+    /**
+     * @brief Befüllt den "Käufe"-Tab (ergänzt 19.11.2026, v1.32.0) — in beiden
+     * Modi, steht nach "Gewinne/Verluste".
+     *
+     * @param brokerages Kosteneintrag je Kauf, gleiche Reihenfolge und Länge
+     *                   wie @p buys (ungültig = keine Gebühren).
+     * @param splits     Alle Splits der Aktie, für den Split-Marker.
+     *
+     * Inhalt wie im Editier-Dialog (OverviewTabFiller::fillBuys()); im
+     * Marktwert-Modus Einzahlung ohne Gebühren und "-" in der Spalte
+     * "Gebühren".
+     */
+    virtual void populateKaeufe(const QList<BuyObject>&        buys,
+                                const QList<BrokerageObject>&  brokerages,
+                                const QList<ShareSplitObject>& splits) = 0;
 
     // ── Fehler / Lifecycle ────────────────────────────────────────────────
     /** Shows a modal error message (QMessageBox::critical convention). */

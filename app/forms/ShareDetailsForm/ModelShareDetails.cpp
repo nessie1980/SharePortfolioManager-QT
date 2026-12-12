@@ -29,6 +29,16 @@ QList<BrokerageObject> ModelShareDetails::loadBrokerages(const QString& shareGui
     return m_brokerageRepo.findByShare(shareGuid);
 }
 
+QList<BuyObject> ModelShareDetails::loadBuys(const QString& shareGuid) const
+{
+    return m_buyRepo.findByShare(shareGuid);
+}
+
+BrokerageObject ModelShareDetails::loadBrokerageForBuy(const QString& buyGuid) const
+{
+    return m_brokerageRepo.findByBuyGuid(buyGuid);
+}
+
 QList<ShareSplitObject> ModelShareDetails::loadSplits(const QString& shareGuid) const
 {
     // findByShare() liefert bereits aufsteigend nach Datum — ShareSplitHint

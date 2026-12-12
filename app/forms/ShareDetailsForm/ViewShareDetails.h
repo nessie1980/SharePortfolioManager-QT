@@ -43,6 +43,10 @@
  *   siehe populateGewinneVerluste()); "Dividenden" und "Kosten" bleiben
  *   Depotwert-only, da beides laut C#-Referenz reine Depotwert-Konzepte sind
  *   (siehe ARCHITECTURE.md, "Marktwert- vs. Depotwert-Modus").
+ * - "Käufe" tab (seit v1.32.0, 19.11.2026): direkt nach "Gewinne/Verluste",
+ *   in beiden Modi, Inhalt wie im Käufe-Editier-Dialog
+ *   (OverviewTabFiller::fillBuys()); im Marktwert-Modus Einzahlung ohne
+ *   Gebühren und "-" in der Spalte "Gebühren".
  *
  * @note **Dokument-Vorschau per Zeilenauswahl (19.07.2026, Nessies Vorgabe):**
  * Der frühere Doppelklick auf die Dokument-Spalte einer Jahres-Tab-Zeile ist
@@ -105,6 +109,9 @@ public:
     void populateDividenden(const QList<DividendObject>&   dividends,
                             const QList<ShareSplitObject>& splits) override;
     void populateKosten(const QList<BrokerageObject>& brokerages) override;
+    void populateKaeufe(const QList<BuyObject>&        buys,
+                        const QList<BrokerageObject>&  brokerages,
+                        const QList<ShareSplitObject>& splits) override;
 
     void showError(const QString& message) override;
     void closeDialog() override;
@@ -139,6 +146,7 @@ private:
     void setupChartTab();
     void setupDepotwertTab();
     void setupGewinneVerlusteTab();
+    void setupKaeufeTab();          ///< seit v1.32.0, beide Modi
     void setupDividendenTab();
     void setupKostenTab();
 
@@ -188,6 +196,7 @@ private:
     QGridLayout* m_aktuelleGrid = nullptr;
 
     OverviewTabWidget* m_gewinneVerlusteTab = nullptr; ///< Nur im Depotwert-Modus angelegt.
+    OverviewTabWidget* m_kaeufeTab          = nullptr; ///< Beide Modi, seit v1.32.0.
     OverviewTabWidget* m_dividendenTab      = nullptr; ///< Nur im Depotwert-Modus angelegt.
     OverviewTabWidget* m_kostenTab          = nullptr; ///< Nur im Depotwert-Modus angelegt.
 
@@ -196,6 +205,7 @@ private:
     // Zeilenklick (rowActivatedWithDocument()) und Tab-Wechsel
     // (currentTabChanged()) — siehe Klassenkommentar oben.
     DocumentPreviewPanel* m_gewinneVerlustePreview = nullptr;
+    DocumentPreviewPanel* m_kaeufePreview          = nullptr;
     DocumentPreviewPanel* m_dividendenPreview      = nullptr;
     DocumentPreviewPanel* m_kostenPreview          = nullptr;
 };

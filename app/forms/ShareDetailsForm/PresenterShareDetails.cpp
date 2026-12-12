@@ -141,6 +141,10 @@ bool PresenterShareDetails::loadAndDisplay()
     // populateGewinneVerluste()). Dividenden- und Kosten-Tab existieren
     // weiterhin nur im Depotwert-Modus.
     populateGewinneVerluste();
+    // Käufe-Tab seit v1.32.0 (19.11.2026) in beiden Modi, nach
+    // Gewinne/Verluste; im Marktwert-Modus ohne Gebühren (siehe
+    // ViewShareDetails::populateKaeufe()).
+    populateKaeufe();
     if (!m_marketValueMode) {
         populateDividenden();
         populateKosten();
@@ -367,6 +371,20 @@ void PresenterShareDetails::populateGewinneVerluste()
     // Splits als Parameter — siehe IViewShareDetails::populateGewinneVerluste().
     m_view.populateGewinneVerluste(m_model.loadSales(m_shareGuid),
                                    m_model.loadSplits(m_shareGuid));
+}
+
+void PresenterShareDetails::populateKaeufe()
+{
+    // Kosteneintrag je Kauf wie im Editier-Dialog (PresenterBuyEdit:
+    // loadBrokerage() je Kauf, parallele Liste) — Annahme: genau ein
+    // Kosteneintrag je Kauf, verknüpft über buyGuid.
+    const QList<BuyObject> buys = m_model.loadBuys(m_shareGuid);
+    QList<BrokerageObject> brokerages;
+    brokerages.reserve(buys.size());
+    for (const BuyObject& b : buys)
+        brokerages.append(m_model.loadBrokerageForBuy(b.guid()));
+
+    m_view.populateKaeufe(buys, brokerages, m_model.loadSplits(m_shareGuid));
 }
 
 void PresenterShareDetails::populateDividenden()

@@ -4,6 +4,7 @@
 
 #include "IModelShareDetails.h"
 #include "../../repositories/ShareRepository.h"
+#include "../../repositories/BuyRepository.h"
 #include "../../repositories/SaleRepository.h"
 #include "../../repositories/DividendRepository.h"
 #include "../../repositories/BrokerageRepository.h"
@@ -37,12 +38,15 @@ public:
     QList<SaleObject> loadSales(const QString& shareGuid) const override;
     QList<DividendObject> loadDividends(const QString& shareGuid) const override;
     QList<BrokerageObject> loadBrokerages(const QString& shareGuid) const override;
+    QList<BuyObject> loadBuys(const QString& shareGuid) const override;
+    BrokerageObject loadBrokerageForBuy(const QString& buyGuid) const override;
     QList<ShareSplitObject> loadSplits(const QString& shareGuid) const override;
 
     QDate latestDailyValueDate(const QString& shareGuid) const override;
 
 private:
     mutable ShareRepository       m_shareRepo;
+    mutable BuyRepository         m_buyRepo;
     mutable SaleRepository        m_saleRepo;
     mutable DividendRepository    m_dividendRepo;
     mutable BrokerageRepository   m_brokerageRepo;

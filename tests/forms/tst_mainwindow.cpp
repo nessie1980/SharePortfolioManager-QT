@@ -4003,16 +4003,12 @@ private slots:
         auto* mainTabs = dlg.findChild<QTabWidget*>(QStringLiteral("tabs"));
         if (!mainTabs) QFAIL("Äußeres m_tabs nicht gefunden");
 
-        // Die drei OverviewTabWidget-Instanzen (Gewinne/Verluste, Dividenden,
-        // Kosten) haben keinen objectName — über count() > 1 identifizieren
-        // wir robust diejenige mit tatsächlichen Jahres-Tabs (hier: Kosten,
-        // dank der beiden Brokerage-Einträge oben), unabhängig von der
-        // Erzeugungsreihenfolge in setupUi().
-        OverviewTabWidget* kostenTab = nullptr;
-        for (auto* w : dlg.findChildren<OverviewTabWidget*>()) {
-            if (w->count() > 1) { kostenTab = w; break; }
-        }
-        if (!kostenTab) QFAIL("OverviewTabWidget mit Jahres-Tabs nicht gefunden");
+        // Kosten-Tab über den Titel seiner Groupbox — seit v1.32.0 hat auch
+        // der Käufe-Tab Jahres-Tabs, eine Suche über count() > 1 wäre nicht
+        // mehr eindeutig (19.11.2026).
+        OverviewTabWidget* kostenTab = overviewTabByGroupTitle(dlg, QStringLiteral("Kosten"));
+        if (!kostenTab) QFAIL("Kosten-OverviewTabWidget nicht gefunden");
+        QVERIFY(kostenTab->count() > 1);
 
         // Einen Jahres-Tab auswählen (Index 1, nicht die Übersicht).
         kostenTab->setCurrentIndex(1);
@@ -4057,8 +4053,9 @@ private slots:
         QVERIFY(!foundDividenden);
         QVERIFY(!foundKosten);
 
-        // Genau eine OverviewTabWidget-Instanz (Gewinne/Verluste) statt drei.
-        QCOMPARE(dlg.findChildren<OverviewTabWidget*>().size(), 1);
+        // Gewinne/Verluste und seit v1.32.0 Käufe (beide Modi) — zwei
+        // OverviewTabWidget-Instanzen statt vier.
+        QCOMPARE(dlg.findChildren<OverviewTabWidget*>().size(), 2);
     }
 
     void test_depotwertMode_hasAllThreeOverviewTabs()
@@ -4082,7 +4079,80 @@ private slots:
         QVERIFY(foundDividenden);
         QVERIFY(foundKosten);
 
-        QCOMPARE(dlg.findChildren<OverviewTabWidget*>().size(), 3);
+        // Gewinne/Verluste, Käufe (seit v1.32.0), Dividenden, Kosten.
+        QCOMPARE(dlg.findChildren<OverviewTabWidget*>().size(), 4);
+    }
+
+    // ── Käufe-Tab (ergänzt 19.11.2026, v1.32.0) ─────────────────────────
+
+    static QStringList mainTabTitles(ViewShareDetails& dlg)
+    {
+        QStringList titles;
+        if (auto* mainTabs = dlg.findChild<QTabWidget*>(QStringLiteral("tabs")))
+            for (int i = 0; i < mainTabs->count(); ++i)
+                titles << mainTabs->tabText(i);
+        return titles;
+    }
+
+    void test_shareDetails_kaeufeTabFollowsGewinneVerluste_bothModes()
+    {
+        const QString shareGuid = insertTestShare();
+        {
+            ViewShareDetails dlg(shareGuid); // Depotwert-Modus
+            const QStringList titles = mainTabTitles(dlg);
+            QCOMPARE(titles.size(), 6);
+            QCOMPARE(titles.at(2), QStringLiteral("Gewinne / Verluste"));
+            QCOMPARE(titles.at(3), QStringLiteral("Käufe"));
+            QCOMPARE(titles.at(4), QStringLiteral("Dividenden"));
+            QCOMPARE(titles.at(5), QStringLiteral("Kosten"));
+        }
+        {
+            ViewShareDetails dlg(shareGuid, /*marketValueMode=*/true);
+            const QStringList titles = mainTabTitles(dlg);
+            QCOMPARE(titles.size(), 4);
+            QCOMPARE(titles.at(2), QStringLiteral("Gewinne / Verluste"));
+            QCOMPARE(titles.at(3), QStringLiteral("Käufe"));
+        }
+    }
+
+    void test_kaeufeTab_depotWithFees_marketWithoutFees()
+    {
+        // Kauf 10 × 100,00 € mit 9,90 € Gebühren (insertTestBuy()).
+        // Depotwert: Einzahlung 1.009,90 €, Gebühren 9,90 €.
+        // Marktwert (Nessies Entscheidung 19.11.2026): Einzahlung 1.000,00 €
+        // ohne Gebühren, Spalte "Gebühren" mit "-".
+        const QString shareGuid = insertTestShare();
+        insertTestBuy(shareGuid, QStringLiteral("depot1"),
+                      QStringLiteral("2024-03-10T10:00:00"), 10.0, 100.0);
+
+        const QLocale loc;
+        const QString fees        = loc.toString(9.90, 'f', 2) + QStringLiteral(" €");
+        const QString depotAmount = loc.toString(1009.90, 'f', 2) + QStringLiteral(" €");
+        const QString marketAmount = loc.toString(1000.0, 'f', 2) + QStringLiteral(" €");
+
+        {
+            ViewShareDetails dlg(shareGuid);
+            auto* kaeufe = overviewTabByGroupTitle(dlg, QStringLiteral("Käufe"));
+            if (!kaeufe) QFAIL("Käufe-OverviewTabWidget nicht gefunden");
+            QCOMPARE(kaeufe->count(), 2); // Übersicht + 2024
+            auto* overview = dataTableFromContainer(kaeufe->widget(0));
+            auto* year     = dataTableFromContainer(kaeufe->widget(1));
+            if (!overview || !year) QFAIL("dataTable nicht gefunden");
+            QCOMPARE(overview->item(0, 2)->text(), depotAmount);
+            QCOMPARE(year->item(0, 3)->text(), fees);
+            QCOMPARE(year->item(0, 4)->text(), depotAmount);
+        }
+        {
+            ViewShareDetails dlg(shareGuid, /*marketValueMode=*/true);
+            auto* kaeufe = overviewTabByGroupTitle(dlg, QStringLiteral("Käufe"));
+            if (!kaeufe) QFAIL("Käufe-OverviewTabWidget nicht gefunden");
+            auto* overview = dataTableFromContainer(kaeufe->widget(0));
+            auto* year     = dataTableFromContainer(kaeufe->widget(1));
+            if (!overview || !year) QFAIL("dataTable nicht gefunden");
+            QCOMPARE(overview->item(0, 2)->text(), marketAmount);
+            QCOMPARE(year->item(0, 3)->text(), QStringLiteral("-"));
+            QCOMPARE(year->item(0, 4)->text(), marketAmount);
+        }
     }
 
     /**

@@ -3420,6 +3420,49 @@ Beim Zusammenführen angeglichen (Nessies Entscheidungen 18./19.11.2026):
 Die Berechnungen selbst sind unverändert. Käufe folgen mit dem Tab "Käufe"
 im Aktiendetails-Dialog (v1.32.0) über dieselbe Klasse.
 
+#### Tab "Käufe" im Aktiendetails-Dialog (19.11.2026, v1.32.0)
+
+Nessies Vorgaben vom 18./19.11.2026: Der Aktiendetails-Dialog bekommt einen
+Tab "Käufe" direkt nach "Gewinne / Verluste", in beiden Modi, mit demselben
+Inhalt wie die Übersicht im Käufe-Editier-Dialog. Reihenfolge der Tabs damit:
+Aktien-Chart, Komplette Depot-/Marktbewertung, Gewinne / Verluste, Käufe,
+Dividenden, Kosten (die letzten beiden nur im Depotwert-Modus).
+
+Umsetzung über `OverviewTabFiller::fillBuys()`, ausgezogen aus
+`ViewBuyEdit::populateOverview()` — der Editier-Dialog ruft sie ebenfalls auf.
+Übersicht Jahr | Anteile | Einzahlung; Jahres-Tabs Datum | Anteile |
+Kurswert | Gebühren | Einzahlung | Dokument. Parameter `BuyAmounts`:
+
+| Wert | Wo | Einzahlung | Spalte "Gebühren" |
+| --- | --- | --- | --- |
+| `Depot` | Editier-Dialog, Aktiendetails im Depotwert-Modus | Kaufwert + Gebühren | Gebühren − Rabatt des Kosteneintrags |
+| `Market` | Aktiendetails im Marktwert-Modus | Kaufwert (Stück x Kurs) | "-" |
+
+Die Marktwert-Variante passt zur Marktwert-Rechnung ohne Kosten (Nessies
+Entscheidung 19.11.2026, Variante b; Spalte behalten, aber "-"). Ohne Käufe
+zeigt auch der Editier-Dialog jetzt "Keine Käufe vorhanden." wie die übrigen
+drei Übersichten.
+
+Daten: `IModelShareDetails::loadBuys()` und `loadBrokerageForBuy()`
+(`BuyRepository::findByShare()`, `BrokerageRepository::findByBuyGuid()`),
+`PresenterShareDetails::populateKaeufe()` baut daraus die parallele Liste
+"Kosteneintrag je Kauf" wie `PresenterBuyEdit` und reicht sie mit den Splits
+an `IViewShareDetails::populateKaeufe()`.
+
+@note Annahme: genau ein Kosteneintrag je Kauf, verknüpft über `buyGuid`
+(laut Nessie 19.11.2026 immer so; der Käufe-Editier-Dialog legt ihn so an).
+Die Käufe-Ansicht (Editier-Dialog und Tab "Käufe") holt ihn über
+`findByBuyGuid()`, `CalculationBreakdown::buyTable()` (Bericht, Tab
+"Depot- vs. Marktwert") summiert dagegen alle Einträge mit passender
+`buyGuid` oder aus `BuyObject::brokerageGuid()`. Bei abweichenden Daten
+rechnen beide unterschiedlich: (1) mehrere Einträge mit derselben `buyGuid`
+— die Käufe-Ansicht zeigt nur einen, der Bericht die Summe; (2) ein Eintrag
+nur über `brokerageGuid` verknüpft — Käufe-Ansicht 0,00 € Gebühren, Tab
+"Kosten" zeigt ihn als "Sonstig", der Bericht ordnet ihn dem Kauf zu; (3)
+beide Verknüpfungen zeigen auf verschiedene Einträge — der Bericht addiert
+beide. Entstehen könnte das nur durch Altdaten oder Änderungen direkt in der
+Datenbank.
+
 @note **Fixierter Übersicht-Tab (14.07.2026, auf Nessies Vorgabe):** Bei
 vielen Jahren an Historie zeigte ein einzelnes `QTabWidget` Scroll-Pfeile an,
 sobald die Tab-Leiste zu breit wurde — dabei konnte der Übersicht-Tab

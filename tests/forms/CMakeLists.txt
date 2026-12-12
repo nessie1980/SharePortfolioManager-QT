@@ -237,6 +237,8 @@ qt_add_executable(tst_buysform tst_buysform.cpp
     ../../app/forms/BuysForm/ViewBuyEdit.cpp
     ../../app/widgets/OverviewTabWidget.h
     ../../app/widgets/OverviewTabWidget.cpp
+    ../../app/widgets/OverviewTabFiller.h
+    ../../app/widgets/OverviewTabFiller.cpp
     ../../app/widgets/DocumentPreviewPanel.h
     ../../app/widgets/DocumentPreviewPanel.cpp
     ../../app/forms/OwnMessageBoxForm/OwnMessageBox.h
@@ -721,6 +723,7 @@ qt_add_executable(tst_sharedetailsform tst_sharedetailsform.cpp
     ../../app/forms/ShareDetailsForm/PresenterShareDetails.h
     ../../app/forms/ShareDetailsForm/PresenterShareDetails.cpp
     ../../app/models/ShareObject.cpp
+    ../../app/models/BuyObject.cpp
     ../../app/models/SaleObject.cpp
     ../../app/models/DividendObject.cpp
     ../../app/models/BrokerageObject.cpp

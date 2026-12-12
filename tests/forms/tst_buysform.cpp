@@ -1333,18 +1333,23 @@ private slots:
     // ViewBuyEdit
     // ─────────────────────────────────────────────────────────────────────
 
-    void test_viewBuyEdit_populateOverview_emptyBuys_noTabs()
+    void test_viewBuyEdit_populateOverview_emptyBuys_overviewWithHint()
     {
-        // When there are no buys, populateOverview() should leave the tab
-        // widget empty (no tabs at all).
         openMemoryDb();
         ViewBuyEdit dlg(QStringLiteral("share-guid"), nullptr);
 
         auto* tabs = dlg.findChild<OverviewTabWidget*>();
         QVERIFY(tabs != nullptr);
 
+        // Seit v1.32.0 (19.11.2026): leere Liste zeigt die Übersicht mit
+        // Hinweis statt gar keiner Tabs (wie Verkäufe, Dividenden, Kosten).
         dlg.populateOverview({}, {}, {});
-        QCOMPARE(tabs->count(), 0);
+        QCOMPARE(tabs->count(), 1);
+        QVERIFY(tabs->tabText(0).startsWith(QStringLiteral("Übersicht (")));
+        auto* tbl = dataTableFromContainer(tabs->widget(0));
+        if (!tbl) QFAIL("dataTable not found");
+        QCOMPARE(tbl->rowCount(), 1);
+        QCOMPARE(tbl->item(0, 0)->text(), QStringLiteral("Keine Käufe vorhanden."));
     }
 
     void test_viewBuyEdit_populateOverview_singleYear_twoTabs()

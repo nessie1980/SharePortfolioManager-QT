@@ -122,6 +122,7 @@ private:
     // der View (OverviewTabWidget/ViewShareDetails), identisch zum bisherigen
     // Muster in ViewSaleEdit/ViewDividendEdit/ViewBrokerageEdit.
     void populateGewinneVerluste();
+    void populateKaeufe();       ///< beide Modi, seit v1.32.0 (19.11.2026)
     void populateDividenden();
     void populateKosten();
 
