@@ -23,6 +23,7 @@
 #include "../ShareEditForm/ViewShareEdit.h"
 #include "../PortfolioChartForm/ViewPortfolioChart.h"
 #include "../CalculationOverviewForm/ViewCalculationOverview.h"
+#include "../ApiSettingsForm/ApiSettingsForm.h"   // UsageMap (v1.35.0)
 #include "../../models/ShareObject.h"
 #include "../../../libs/parser/src/Parser.h"
 #include "../../../libs/parser/src/DataTypes.h"
@@ -915,6 +916,18 @@ private:
      * the totals reflect the just-persisted price/daily-values update.
      */
     void refreshPortfolioFooters();
+
+    /**
+     * @brief Dialog "API-Einstellungen" auf dem Reiter von @p source öffnen
+     * (v1.35.0; ein Menüeintrag je Quelle, alle auf denselben Dialog).
+     */
+    void openApiSettings(ShareParsingType source);
+
+    /**
+     * @brief Nutzung je Quelle im geöffneten Portfolio für "Genutzt von"
+     * (Aktien je Quelle und Verwendung, davon mit eigener URL).
+     */
+    ApiSettingsForm::UsageMap apiSourceUsage();
 
     /**
      * @brief Liefert die Tabelle des aktuell sichtbaren Portfolio-Tabs.

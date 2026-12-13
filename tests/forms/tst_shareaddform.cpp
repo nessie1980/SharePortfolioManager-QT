@@ -796,8 +796,11 @@ private slots:
         QVERIFY(daily->urlEdit()->isReadOnly());
         const QString yearAgo =
             QDate::currentDate().addYears(-1).toString(QStringLiteral("yyyy-MM-dd"));
+        // Schlüssel als "***" an der Stelle, an die der Parser ihn hängt
+        // (v1.35.0) — zum Kopieren und Testen, der echte Schlüssel erscheint nie.
         QCOMPARE(daily->urlEdit()->text(),
-                 QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=") + yearAgo);
+                 QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=") + yearAgo
+                     + QStringLiteral("&api_token=***"));
     }
 
     void test_viewShareAdd_ownUrlCheck_keepsTypedUrl()

@@ -284,14 +284,17 @@ void DataSourceEditor::refresh(bool prefill)
             m_urlEdit->clear();
             m_urlEdit->setPlaceholderText(tr("Kürzel eintragen — die URL entsteht aus der Vorlage"));
         } else {
-            const QString preview = previewUrl();
+            // Schlüssel als "***" dort, wo der Parser ihn anhängt (v1.35.0) —
+            // die URL lässt sich so kopieren und z. B. mit curl testen.
+            const QString preview = ShareApiSource::maskedPreviewUrl(type, previewUrl());
             m_urlEdit->setText(preview);
             m_urlEdit->setPlaceholderText(preview.isEmpty()
                                               ? tr("Aus Vorlage und Kürzel entsteht keine gültige URL")
                                               : QString());
         }
         m_urlEdit->setToolTip(tr("Vorschau: so entsteht die URL beim Abruf aus der Vorlage "
-                                 "der Quelle (ohne API-Schlüssel)."));
+                                 "der Quelle.") + QLatin1Char('\n')
+                              + ShareApiSource::previewKeyHint(type));
     } else {
         if (m_showsPreview) {
             const QSignalBlocker block(m_urlEdit);

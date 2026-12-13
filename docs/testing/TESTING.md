@@ -74,6 +74,7 @@ ctest --output-on-failure
 ./bin/tst_backupform
 ./bin/tst_backupsettingsform
 ./bin/tst_traysettingsform
+./bin/tst_apisettingsform
 ./bin/tst_documentssettingsform
 ./bin/tst_xmlportfolioparser
 ./bin/tst_portfoliovalidator
@@ -135,6 +136,9 @@ sowie `tst_calculationbreakdown` und `tst_calculationoverviewform`
 @note Ergänzt 12.12.2026: `tst_shareapiurl` (Refactor v1.33.1, Tests zu
 `buildDailyValuesUrl()` aus `tst_mainwindow` herausgelöst) — 56 Ziele, 56
 Einträge in der Liste oben.
+
+@note Ergänzt 12.12.2026: `tst_apisettingsform` (v1.35.0, Dialog
+"API-Einstellungen") — 57 Ziele, 57 Einträge in der Liste oben.
 
 ---
 
@@ -484,11 +488,16 @@ ARCHITECTURE.md für Details.
 
 Laden und Parsen von `WebSites.xml` und `Documents.xml` — `tst_websitesconfig` und `tst_documentsconfig`.
 
-Seit dem 26.08.2026 liegt hier ausserdem `tst_appsettings` (seit 11.12.2026
-17 Tests): Setzen und Zuruecklesen von Logger-Farben, -Leveln und
+Seit dem 26.08.2026 liegt hier ausserdem `tst_appsettings` (seit 12.12.2026
+19 Tests; die zwei neuen pruefen die API-URL-Vorlagen, siehe unten): Setzen und Zuruecklesen von Logger-Farben, -Leveln und
 -Komponenten, der Sound-Optionen, des Yahoo- und (seit v1.33.0) des
 EODHD-API-Schluessels (`test_apiSettings_saveEodhdKey_writesIniAndSurvivesReload`
-prueft den INI-Schluessel `API/KeyEodhd` und das Neuladen), des
+prueft den INI-Schluessel `API/KeyEodhd` und das Neuladen), der
+API-URL-Vorlagen (v1.35.0: `test_apiUrlTemplate_writesIniAndSurvivesReload`
+prueft `API/Yahoo/MarketPriceUrl` in der Datei und nach dem Neuladen,
+`test_apiUrlTemplate_emptyRemovesIniEntry_keysUntouched` das Entfernen des
+Eintrags bei leerer Vorlage, ohne dass `API/KeyEodhd` aus derselben Gruppe
+mit verschwindet), des
 Portfolio-Pfades und des Schalters `Debug/ShowDiagnostics`. Fuer letzteren
 prueft `test_debugSettings_showDiagnosticsDefaultsToFalse` den Standardwert,
 `test_debugSettings_setShowDiagnosticsIsWrittenToIni` den INI-Schluesselnamen
@@ -1029,7 +1038,7 @@ ViewShareAdd:
 | `test_viewShareAdd_dailyParsing_eodhdWithoutKey_reportsMissing` (**12.12.2026**) | EODHD ohne Schlüssel | Schlüssel-Stand beginnt mit "fehlt" |
 | `test_viewShareAdd_marketParsing_offersNoEodhd_mapsByValue` (**11.12.2026**, angepasst 12.12.2026) | Kurs-Liste ohne "ApiEodhd"; Auswahl Yahoo, dann Regex | Typ über den hinterlegten Wert; Schlüssel-Stand "hinterlegt ✓" bzw. "nicht nötig" |
 | `test_viewShareAdd_regex_usesOwnUrlWithoutSymbolField` (**12.12.2026**) | Regex | eigene URL, Kürzel-Feld und Häkchen ausgeblendet, URL editierbar |
-| `test_viewShareAdd_eodhd_templateModeShowsPreview` (**12.12.2026**) | EODHD gewählt, Kürzel `EUNL.XETRA` | Vorlagen-Modus, vorher unvollständig; URL-Feld nur lesend mit `…/EUNL.XETRA?fmt=json&from=<heute − 1 Jahr>` |
+| `test_viewShareAdd_eodhd_templateModeShowsPreview` (**12.12.2026**, angepasst 13.12.2026) | EODHD gewählt, Kürzel `EUNL.XETRA` | Vorlagen-Modus, vorher unvollständig; URL-Feld nur lesend mit `…/EUNL.XETRA?fmt=json&from=<heute − 1 Jahr>&api_token=***` |
 | `test_viewShareAdd_ownUrlCheck_keepsTypedUrl` (**12.12.2026**) | eigene URL getippt, EODHD + Kürzel, dann "eigene URL" angehakt | getippte URL wieder im Feld, Kürzel leer |
 | `test_viewShareAdd_eodhdFund_prefillsIsinEufund` (**12.12.2026**) | Art "Fond", ISIN gesetzt, Quelle EODHD | Kürzel `<ISIN>.EUFUND` |
 | `test_viewShareAdd_sameSource_adoptsSymbol` (**12.12.2026**) | Kurs und Tageswerte Yahoo, Kurs-Kürzel eingetragen | Tageswerte-Kürzel übernommen |
@@ -1868,6 +1877,38 @@ Laden/Speichern/Abbrechen der Einstellung.
 | `test_save_checkedThenSave_persistsEnabled` | Checkbox aktiviert + Speichern-Klick | `AppSettings::trayOnMinimizeEnabled()` = true |
 | `test_save_uncheckedThenSave_persistsDisabled` | Checkbox deaktiviert + Speichern-Klick | `AppSettings::trayOnMinimizeEnabled()` = false |
 | `test_cancel_doesNotPersistChange` | Checkbox geändert, dann Abbrechen-Klick | `AppSettings` unverändert |
+
+---
+
+#### tst_apisettingsform — Dialog "API-Einstellungen" (neu, 12.12.2026, v1.35.0)
+
+Executable: `tst_apisettingsform`
+Klasse unter Test: `ApiSettingsForm`, dazu `ShareApiUrl::storeTemplate()`/`effectiveTemplate()` und die Vorlagen in `AppSettings`
+
+@note Dritter Schritt der zentralen API-URL-Vorlagen (siehe ARCHITECTURE.md,
+"Zentrale URL-Vorlagen und Kuerzel je Aktie"). Eigene Executable analog
+`tst_traysettingsform` — weder Datenbank noch `MainWindow`. `initTestCase()`
+lenkt `AppSettings` auf eine INI im `QTemporaryDir`, `init()` setzt
+Schluessel und Vorlagen vor jedem Test zurueck. Die Felder tragen feste
+`objectName()`s je Quelle (`keyEdit_Yahoo`, `urlEditDaily_Eodhd`,
+`defaultButtonMarket_Yahoo`, `previewDaily_Eodhd`, `usageLabel_Eodhd`, ...).
+
+| Test | Beschreibung | Prüft |
+|------|--------------|-------|
+| `test_opensOnRequestedTab` | Öffnen über Yahoo bzw. EODHD | passender Reiter; genau zwei Reiter (OnVista bewusst nicht) |
+| `test_loadsKeysAndDefaultTemplates` | Schlüssel gesetzt, keine Abweichungen | Schlüssel im Feld, Standard-Vorlagen, "Speichern" aktiv |
+| `test_loadsStoredCustomTemplate` | Abweichende Yahoo-Kurs-Vorlage gespeichert | Feld zeigt sie, Hinweis "angepasst" |
+| `test_eodhdMarketPrice_isNotOffered` | EODHD-Kurs | Feld gesperrt, leer, kein Fehler |
+| `test_invalidTemplate_showsErrorAndDisablesSave` | EODHD-Tageswerte ohne `{VON}`, dann wieder Standard | Fehlertext nennt `{VON}`, "Speichern" gesperrt bzw. wieder aktiv |
+| `test_errorOnOtherTab_alsoDisablesSave` | Fehler auf dem nicht sichtbaren Reiter | "Speichern" gesperrt |
+| `test_keyTextInTemplate_isRefused` | Schlüssel-Text steht in der Vorlage | Fehler "API-Schlüssel" |
+| `test_defaultButton_restoresBuiltInTemplate` | Knopf "Standard" | erst gesperrt, nach Änderung aktiv, stellt den Standard her |
+| `test_preview_usesSampleSymbol` | Beispiel-Kürzel `MSF.XETRA` | Vorschau `…/MSF.XETRA?fmt=json&from=<heute − 1 Jahr>&api_token=***` |
+| `test_preview_neverShowsRealKey` (**13.12.2026**) | Schlüssel für EODHD und Yahoo gesetzt | EODHD-Vorschau endet auf `&api_token=***`, ohne echten Schlüssel; Yahoo-Vorschau ohne Schlüssel, Tooltip nennt `X-API-KEY` |
+| `test_usageLabel_countsAndUnknown` | ohne und mit Portfolio | "Kein Portfolio geöffnet …" bzw. exakter Text "Genutzt von: …" je Quelle |
+| `test_save_writesKeysAndOnlyDeviations` | Schlüssel und Yahoo-Kurs-Vorlage geändert, Speichern | Schlüssel gespeichert, nur die geänderte Vorlage in der INI, `effectiveTemplate()` liefert sie |
+| `test_save_backToDefault_removesIniEntry` | gespeicherte Abweichung, "Standard", Speichern | Eintrag aus der INI entfernt |
+| `test_cancel_changesNothing` | Schlüssel geändert, Abbrechen | Einstellungen unverändert |
 
 ---
 
@@ -3626,6 +3667,14 @@ Aufzaehlung `ShareParsingType` gebraucht.
 | `test_buildUrls_share_symbolForSourceWithoutTemplate_isError` (**v1.34.0**) | Kürzel bei Regex | Fehler "nicht mit Vorlagen" |
 | `test_fillTemplate_allPlaceholders` / `…_missingExtra_isError` (**v1.34.0**) | eigene Vorlage mit allen Platzhaltern | exakte URL; ohne Zusatz Fehler |
 | `test_checkTemplateInput` (**v1.34.0**) | gültig, leer, Leerzeichen, URL statt Kürzel, Quelle ohne Vorlage | Meldungen mit "Kurs: " bzw. "Tageswerte: " vorn |
+| `test_storeTemplate_onlyDeviationIsStored` (**v1.35.0**) | abweichende EODHD-Vorlage speichern, dann Standard | gespeichert und wirksam; der Standard selbst entfernt den Eintrag |
+| `test_storeTemplate_sourceWithoutTemplate_isIgnored` (**v1.35.0**) | OnVista | keine Vorlage, auch nicht aus der INI |
+| `test_customTemplate_isUsedForAllSharesWithSymbol` (**v1.35.0**) | geänderte Yahoo-Kurs-Vorlage, zwei Kürzel | beide URLs aus der neuen Vorlage; eigene URL unberührt |
+| `test_invalidStoredTemplate_isReportedAtBuild` (**v1.35.0**) | von Hand kaputte Vorlage in der INI | Fehler "ungültig" vor dem Abruf |
+| `test_validateTemplate_rejectsStoredKeyText` (**v1.35.0**) | Schlüssel-Text in der Vorlage | Fehler "API-Schlüssel" |
+| `test_maskedPreviewUrl_queryKeyAppendedLikeParser` (**v1.35.0**, 13.12.2026) | EODHD-URL mit und ohne `?` | `api_token=***` hinten angehängt wie im Parser |
+| `test_maskedPreviewUrl_headerKeySources_unchanged` (**v1.35.0**, 13.12.2026) | Yahoo, OnVista, leere URL | URL unverändert; Hinweistexte nennen `X-API-KEY` bzw. `api_token=***` |
+| `test_customTemplate_extractSymbolUsesIt` (**v1.35.0**) | Umstell-Hinweis mit geänderter Vorlage | Kürzel aus der neuen Vorlage |
 | `test_extractSymbol` (12 Datenzeilen, **v1.34.0**) | gespeicherte URLs (EODHD mit/ohne `fmt`, `&amp;`, zusätzlicher Parameter, ohne Startdatum, anderer Host, Yahoo-Kurs auch umsortiert, Yahoo-Tageswerte mit `%1` und `%2C`, OnVista, EODHD-Kurs, leer) | Kürzel bzw. leer |
 
 ### ValueFormatter (tests/utils/tst_valueformatter.cpp)

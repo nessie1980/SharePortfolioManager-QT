@@ -335,29 +335,18 @@ void MainWindow::setupActions()
     });
 
     // ── API Settings ──────────────────────────────────────────────────────
+    // v1.35.0: ein Eintrag je Quelle (Menü Variante 2, Nessies Entscheidung
+    // 12.12.2026); jeder öffnet den Dialog "API-Einstellungen" direkt auf
+    // dem Reiter dieser Quelle — Schlüssel und URL-Vorlagen an einer Stelle.
     m_actionApiKeyYahoo = new QAction(IconProvider::icon(IconProvider::MenuKey),
                                       tr("&Yahoo Finance..."), this);
-    connect(m_actionApiKeyYahoo, &QAction::triggered, this, [this]() {
-        ApiSettingsForm dialog(
-            QStringLiteral("ApiYahoo"),
-            AppSettings::instance().apiKeyYahoo(),
-            this);
-        if (dialog.exec() == QDialog::Accepted)
-            AppSettings::instance().setApiKeyYahoo(dialog.apiKey());
-    });
+    connect(m_actionApiKeyYahoo, &QAction::triggered, this,
+            [this]() { openApiSettings(ShareParsingType::ApiYahoo); });
 
-    // EODHD (ergänzt v1.33.0) — Key für die Tageswerte-Quelle ApiEodhd,
-    // gleicher Dialog wie Yahoo. Gespeichert unter "API/KeyEodhd".
     m_actionApiKeyEodhd = new QAction(IconProvider::icon(IconProvider::MenuKey),
                                       tr("&EODHD..."), this);
-    connect(m_actionApiKeyEodhd, &QAction::triggered, this, [this]() {
-        ApiSettingsForm dialog(
-            QStringLiteral("ApiEodhd"),
-            AppSettings::instance().apiKeyEodhd(),
-            this);
-        if (dialog.exec() == QDialog::Accepted)
-            AppSettings::instance().setApiKeyEodhd(dialog.apiKey());
-    });
+    connect(m_actionApiKeyEodhd, &QAction::triggered, this,
+            [this]() { openApiSettings(ShareParsingType::ApiEodhd); });
 
     // ── Help ──────────────────────────────────────────────────────────────
     m_actionAbout = new QAction(IconProvider::icon(IconProvider::MenuAbout),
@@ -1064,6 +1053,40 @@ void MainWindow::disableAllControls()
 
     // Only Quit remains enabled — already connected and always active
     addStatusMessage(tr("Nur Beenden ist verfügbar."), MessageType::Warning);
+}
+
+ApiSettingsForm::UsageMap MainWindow::apiSourceUsage()
+{
+    // Nutzung je Quelle im geöffneten Portfolio für "Genutzt von" im Dialog
+    // "API-Einstellungen" (v1.35.0). Eigene URL = kein Kürzel; diese Aktien
+    // erreicht eine geänderte Vorlage nicht.
+    ApiSettingsForm::UsageMap usage;
+    for (const ShareObject& share : ShareRepository().findAll()) {
+        ApiSettingsForm::SourceUsage& market =
+            usage[static_cast<int>(share.marketPriceParsingType())];
+        ++market.market;
+        if (share.marketPriceSymbol().trimmed().isEmpty())
+            ++market.marketOwn;
+
+        ApiSettingsForm::SourceUsage& daily =
+            usage[static_cast<int>(share.dailyValuesParsingType())];
+        ++daily.daily;
+        if (share.dailyValuesSymbol().trimmed().isEmpty())
+            ++daily.dailyOwn;
+    }
+    return usage;
+}
+
+void MainWindow::openApiSettings(ShareParsingType source)
+{
+    const bool portfolioOpen = Database::instance().isOpen();
+    ApiSettingsForm dialog(source, portfolioOpen,
+                           portfolioOpen ? apiSourceUsage() : ApiSettingsForm::UsageMap(),
+                           this);
+    // Gespeichert wird im Dialog selbst (applyToSettings()); die nächste
+    // Aktualisierung baut die URLs mit den neuen Vorlagen.
+    if (dialog.exec() == QDialog::Accepted)
+        addStatusMessage(tr("API-Einstellungen gespeichert."), MessageType::Info);
 }
 
 void MainWindow::addStatusMessage(const QString& message, MessageType type)

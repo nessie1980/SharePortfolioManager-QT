@@ -7,10 +7,23 @@
 #include <QStandardPaths>
 #include <QFileInfo>
 #include <QDir>
+#include <QRegularExpression>
 
 #include <algorithm>
 
 // ── Singleton ─────────────────────────────────────────────────────────────────
+
+namespace {
+
+// "API/<Quelle>/MarketPriceUrl" bzw. "API/<Quelle>/DailyValuesUrl" (v1.35.0).
+bool isApiUrlTemplateKey(const QString& key)
+{
+    static const QRegularExpression re(
+        QStringLiteral("^API/[^/]+/(MarketPriceUrl|DailyValuesUrl)$"));
+    return re.match(key).hasMatch();
+}
+
+} // namespace
 
 AppSettings& AppSettings::instance()
 {
@@ -91,6 +104,13 @@ void AppSettings::load(const QString& path)
     m_apiKeyOnVista = settings.value(QStringLiteral("API/KeyOnVista"), m_apiKeyOnVista).toString();
     m_apiKeyEodhd   = settings.value(QStringLiteral("API/KeyEodhd"),   m_apiKeyEodhd).toString();
 
+    // ── API-URL-Vorlagen (v1.35.0) — nur hinterlegte Abweichungen ────────
+    m_apiUrlTemplates.clear();
+    for (const QString& key : settings.allKeys()) {
+        if (isApiUrlTemplateKey(key))
+            m_apiUrlTemplates.insert(key.mid(4), settings.value(key).toString());
+    }
+
     // ── Backup ───────────────────────────────────────────────────────────
     m_backupEnabled    = settings.value(QStringLiteral("Backup/Enabled"),    m_backupEnabled).toBool();
     m_backupMaxCount   = settings.value(QStringLiteral("Backup/MaxCount"),   m_backupMaxCount).toInt();
@@ -161,6 +181,15 @@ void AppSettings::save()
     settings.setValue(QStringLiteral("API/KeyYahoo"),   m_apiKeyYahoo);
     settings.setValue(QStringLiteral("API/KeyOnVista"), m_apiKeyOnVista);
     settings.setValue(QStringLiteral("API/KeyEodhd"),   m_apiKeyEodhd);
+
+    // ── API-URL-Vorlagen (v1.35.0) ───────────────────────────────────────
+    // Zurückgesetzte Vorlagen (wieder Standard) verschwinden aus der INI.
+    for (const QString& key : settings.allKeys()) {
+        if (isApiUrlTemplateKey(key) && !m_apiUrlTemplates.contains(key.mid(4)))
+            settings.remove(key);
+    }
+    for (auto it = m_apiUrlTemplates.cbegin(); it != m_apiUrlTemplates.cend(); ++it)
+        settings.setValue(QStringLiteral("API/") + it.key(), it.value());
 
     // ── Backup ───────────────────────────────────────────────────────────
     settings.setValue(QStringLiteral("Backup/Enabled"),    m_backupEnabled);
@@ -294,6 +323,22 @@ void AppSettings::setApiKeyOnVista(const QString& key)
 void AppSettings::setApiKeyEodhd(const QString& key)
 {
     m_apiKeyEodhd = key;
+    save();
+}
+
+QString AppSettings::apiUrlTemplate(const QString& source, const QString& usage) const
+{
+    return m_apiUrlTemplates.value(source + QLatin1Char('/') + usage);
+}
+
+void AppSettings::setApiUrlTemplate(const QString& source, const QString& usage,
+                                    const QString& tmpl)
+{
+    const QString key = source + QLatin1Char('/') + usage;
+    if (tmpl.trimmed().isEmpty())
+        m_apiUrlTemplates.remove(key);
+    else
+        m_apiUrlTemplates.insert(key, tmpl.trimmed());
     save();
 }
 

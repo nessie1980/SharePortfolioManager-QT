@@ -10,6 +10,7 @@
 // den Aufzählungstyp ParserLib::ParsingType aus dem reinen Header.
 #include "../../libs/parser/src/DataTypes.h"
 
+#include <QCoreApplication>
 #include <QString>
 
 /**
@@ -100,5 +101,47 @@ inline Source sourceFor(ShareParsingType type)
 // ist mit v1.34.0 entfallen. Die Dialoge zeigen nur noch "hinterlegt" /
 // "fehlt" (DataSourceEditor::keyStateText(), Nessies Entscheidung
 // 12.12.2026).
+
+/// Platzhalter für den Schlüssel in Vorschau-URLs.
+inline QString maskedKey() { return QStringLiteral("***"); }
+
+/**
+ * @brief Abruf-URL für Vorschauen, mit dem Schlüssel als "***" an der Stelle,
+ * an die der Parser ihn setzt (v1.35.0, Nessies Wunsch 13.12.2026).
+ *
+ * Quellen mit Schlüssel als Abfrage-Parameter (EODHD: `api_token`) bekommen
+ * ihn wie im Parser (`QUrlQuery::addQueryItem()`) hinten angehängt, z. B.
+ * `…/eod/EUNL.XETRA?fmt=json&from=2025-12-13&api_token=***` — kopieren, `***`
+ * durch den Schlüssel ersetzen, fertig (z. B. für curl). Quellen, die ihn als
+ * Header `X-API-KEY` senden (Yahoo, OnVista), bekommen die URL unverändert;
+ * den Hinweis dazu liefert previewKeyHint(). Der echte Schlüssel erscheint
+ * nie.
+ *
+ * @param type  Quelle (Regex läuft beim Kurs über OnVista, siehe sourceFor()).
+ * @param url   Abruf-URL ohne Schlüssel; leer bleibt leer.
+ */
+inline QString maskedPreviewUrl(ShareParsingType type, const QString& url)
+{
+    if (url.isEmpty())
+        return url;
+    const QString queryName = sourceFor(type).apiKeyQueryName;
+    if (queryName.isEmpty())
+        return url;
+    const QChar separator = url.contains(QLatin1Char('?')) ? QLatin1Char('&') : QLatin1Char('?');
+    return url + separator + queryName + QLatin1Char('=') + maskedKey();
+}
+
+/// Tooltip zur Vorschau: wo der Schlüssel beim Abruf steht.
+inline QString previewKeyHint(ShareParsingType type)
+{
+    const QString queryName = sourceFor(type).apiKeyQueryName;
+    if (!queryName.isEmpty())
+        return QCoreApplication::translate("ShareApiSource",
+            "Der API-Schlüssel steht beim Abruf als %1=%2 in der URL — zum Testen "
+            "(z. B. mit curl) %2 durch den Schlüssel ersetzen.").arg(queryName, maskedKey());
+    return QCoreApplication::translate("ShareApiSource",
+        "Der API-Schlüssel wird nicht in der URL, sondern als Header gesendet — "
+        "zum Testen: curl -H \"X-API-KEY: <Schlüssel>\" \"<URL>\"");
+}
 
 } // namespace ShareApiSource

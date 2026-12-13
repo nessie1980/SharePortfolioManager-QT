@@ -8,6 +8,7 @@
 #include <QSize>
 #include <QPoint>
 #include <QList>
+#include <QMap>
 
 /**
  * @brief Application settings — replaces Settings.xml.
@@ -158,6 +159,30 @@ public:
      * @param key  EODHD API key string.
      */
     void    setApiKeyEodhd(const QString& key);
+
+    // ── API-URL-Vorlagen (v1.35.0) ────────────────────────────────────────
+    //
+    // Zentrale URL-Vorlagen je Quelle und Verwendung, siehe ShareApiUrl.h und
+    // ARCHITECTURE.md, "Zentrale URL-Vorlagen und Kürzel je Aktie". In der
+    // INI als "API/<Quelle>/<Verwendung>", z. B. "API/Eodhd/DailyValuesUrl".
+    // AppSettings kennt die Standardwerte nicht: gespeichert wird nur, was
+    // ShareApiUrl::storeTemplate() als Abweichung vom Standard übergibt
+    // (Nessies Entscheidung 12.12.2026); leer heißt "Eintrag entfernen".
+
+    /**
+     * @brief Gespeicherte Vorlage; leer, wenn keine Abweichung hinterlegt ist.
+     * @param source  Quellen-Schlüssel, z. B. "Yahoo", "Eodhd".
+     * @param usage   "MarketPriceUrl" oder "DailyValuesUrl".
+     */
+    QString apiUrlTemplate(const QString& source, const QString& usage) const;
+
+    /**
+     * @brief Vorlage setzen und speichern; leer entfernt den Eintrag.
+     * @param source  Quellen-Schlüssel, z. B. "Yahoo", "Eodhd".
+     * @param usage   "MarketPriceUrl" oder "DailyValuesUrl".
+     * @param tmpl    Vorlage; leer = Eintrag aus der INI entfernen.
+     */
+    void    setApiUrlTemplate(const QString& source, const QString& usage, const QString& tmpl);
 
     // ── Logger setters ────────────────────────────────────────────────────
     /**
@@ -427,6 +452,8 @@ private:
     QString m_apiKeyYahoo;
     QString m_apiKeyOnVista;
     QString m_apiKeyEodhd;
+    /// Abweichende API-URL-Vorlagen, Schlüssel "<Quelle>/<Verwendung>" (v1.35.0).
+    QMap<QString, QString> m_apiUrlTemplates;
 
     // Backup
     bool    m_backupEnabled    = true;

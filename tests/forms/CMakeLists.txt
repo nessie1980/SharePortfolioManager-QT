@@ -700,6 +700,38 @@ target_link_libraries(tst_traysettingsform
 add_test(NAME tst_traysettingsform COMMAND tst_traysettingsform)
 
 # ─────────────────────────────────────────────────────────────────────────────
+# tst_apisettingsform — Dialog "API-Einstellungen" (v1.35.0, 12.12.2026):
+# Reiter Yahoo/EODHD mit Schluessel, URL-Vorlagen, Pruefung, Vorschau und
+# "Genutzt von". Einzelner QDialog ohne IView/IModel/Presenter, analog
+# tst_traysettingsform — braucht weder Datenbank noch MainWindow. ShareApiUrl.h
+# und ShareObject.h werden nur inline benutzt (kein ShareObject.cpp).
+# ─────────────────────────────────────────────────────────────────────────────
+
+qt_add_executable(tst_apisettingsform tst_apisettingsform.cpp
+    ../../app/forms/ApiSettingsForm/ApiSettingsForm.h
+    ../../app/forms/ApiSettingsForm/ApiSettingsForm.cpp
+    ../../app/config/AppSettings.cpp
+    ../../app/IconProvider.cpp
+    ${FORM_TEST_RESOURCES}
+)
+
+target_include_directories(tst_apisettingsform
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../app/forms/ApiSettingsForm
+)
+
+set_target_properties(tst_apisettingsform PROPERTIES
+    AUTOMOC ON
+    AUTORCC ON
+)
+
+target_link_libraries(tst_apisettingsform
+    PRIVATE Qt6::Test Qt6::Widgets
+)
+
+add_test(NAME tst_apisettingsform COMMAND tst_apisettingsform)
+
+# ─────────────────────────────────────────────────────────────────────────────
 # tst_sharedetailsform — PresenterShareDetails (Fake-View/Fake-Model, siehe
 # ARCHITECTURE.md "ShareDetailsForm-Details"). Deckt die "Komplette
 # Depotbewertung"-Box (neu gebaut 09.07.2026) sowie, seit 13.07.2026, die

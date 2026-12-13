@@ -2,6 +2,7 @@
 // Copyright (c) 2026 nessie1980 (nessie1980@gmx.de)
 #pragma once
 
+#include "../config/AppSettings.h"
 #include "../models/ShareObject.h"
 
 #include <QCoreApplication>
@@ -230,9 +231,10 @@ inline QString buildDailyValuesUrl(const QString&   urlTemplate,
 // Eine Aktie mit Kürzel holt ihre URL aus der Vorlage ihrer Quelle; ohne
 // Kürzel gilt wie bisher die gespeicherte URL ("eigene URL"). Siehe
 // ARCHITECTURE.md, "Zentrale API-URL-Vorlagen und Kürzel je Aktie".
-// In diesem Schritt sind die Vorlagen die Standardwerte aus dem Code;
-// änderbar über die settings.ini werden sie im folgenden Schritt
-// (effectiveTemplate() ist die eine Stelle, die das dann liest).
+// Die Vorlagen sind Standardwerte aus dem Code; seit v1.35.0 lässt sich
+// jede im Dialog "API-Einstellungen" ändern. Gespeichert wird nur eine
+// Abweichung (settings.ini, "API/<Quelle>/<Verwendung>"), gelesen an genau
+// einer Stelle: effectiveTemplate().
 
 /// What a URL is used for.
 enum class Usage { MarketPrice, DailyValues };
@@ -300,15 +302,72 @@ inline bool supportsTemplate(ShareParsingType type, Usage usage)
     return !defaultTemplate(type, usage).isEmpty();
 }
 
+/// Key of a source in settings.ini ("Yahoo", "Eodhd"); empty without templates.
+inline QString settingsSourceKey(ShareParsingType type)
+{
+    switch (type) {
+    case ShareParsingType::ApiYahoo: return QStringLiteral("Yahoo");
+    case ShareParsingType::ApiEodhd: return QStringLiteral("Eodhd");
+    case ShareParsingType::Regex:
+    case ShareParsingType::ApiOnVista:
+        return {};
+    }
+    return {};
+}
+
+/// Key of a usage in settings.ini ("MarketPriceUrl", "DailyValuesUrl").
+inline QString settingsUsageKey(Usage usage)
+{
+    return usage == Usage::MarketPrice ? QStringLiteral("MarketPriceUrl")
+                                       : QStringLiteral("DailyValuesUrl");
+}
+
+/// Deviation stored in settings.ini; empty if the built-in template applies.
+inline QString storedTemplate(ShareParsingType type, Usage usage)
+{
+    if (!supportsTemplate(type, usage))
+        return {};
+    return AppSettings::instance()
+        .apiUrlTemplate(settingsSourceKey(type), settingsUsageKey(usage)).trimmed();
+}
+
+/// True if the user changed the template of @p type for @p usage.
+inline bool isCustomTemplate(ShareParsingType type, Usage usage)
+{
+    return !storedTemplate(type, usage).isEmpty();
+}
+
 /**
- * @brief The template actually used for @p type and @p usage.
+ * @brief The template actually used for @p type and @p usage: the stored
+ * deviation (v1.35.0) or the built-in template.
  *
- * v1.34.0: always the built-in template. The next step reads a deviation
- * from settings.ini here.
+ * A stored template that is invalid (e.g. edited by hand in settings.ini) is
+ * still returned; fillTemplate() reports it before any request.
  */
 inline QString effectiveTemplate(ShareParsingType type, Usage usage)
 {
-    return defaultTemplate(type, usage);
+    if (!supportsTemplate(type, usage))
+        return {};
+    const QString stored = storedTemplate(type, usage);
+    return stored.isEmpty() ? defaultTemplate(type, usage) : stored;
+}
+
+/**
+ * @brief Store @p tmpl as template of @p type for @p usage.
+ *
+ * Only a deviation from the built-in template is written; an empty text or
+ * the built-in template itself removes the entry, so an improved built-in
+ * template of a later version reaches everyone who never changed it
+ * (Nessies Entscheidung 12.12.2026).
+ */
+inline void storeTemplate(ShareParsingType type, Usage usage, const QString& tmpl)
+{
+    if (!supportsTemplate(type, usage))
+        return;
+    const QString t = tmpl.trimmed();
+    AppSettings::instance().setApiUrlTemplate(
+        settingsSourceKey(type), settingsUsageKey(usage),
+        (t.isEmpty() || t == defaultTemplate(type, usage)) ? QString() : t);
 }
 
 /// Hint for the "Kürzel" field of the share dialogs.
@@ -361,9 +420,11 @@ inline bool templateUsesExtra(const QString& tmpl)
  * Rules (Konzept 12.12.2026): http(s) URL, only known placeholders, the
  * required ones present, {VON}/{ZEITRAUM} only for daily values, no
  * {ZEITRAUM} for EODHD (EODHD has no period codes) and no API key — the key
- * is added to the request by the Parser.
+ * is added to the request by the Parser. With @p apiKey (v1.35.0, dialog
+ * "API-Einstellungen") the key text itself is refused as well.
  */
-inline QString validateTemplate(ShareParsingType type, Usage usage, const QString& tmpl)
+inline QString validateTemplate(ShareParsingType type, Usage usage, const QString& tmpl,
+                                const QString& apiKey = QString())
 {
     const auto tr = [](const char* text) {
         return QCoreApplication::translate("ShareApiUrl", text);
@@ -408,6 +469,10 @@ inline QString validateTemplate(ShareParsingType type, Usage usage, const QStrin
                           "er wird beim Abruf angehängt.");
         }
     }
+    // Der hinterlegte Schlüssel selbst (Dialog "API-Einstellungen", v1.35.0).
+    if (!apiKey.trimmed().isEmpty() && t.contains(apiKey.trimmed()))
+        return tr("Die Vorlage darf keinen API-Schlüssel enthalten; "
+                  "er wird beim Abruf angehängt.");
     return {};
 }
 

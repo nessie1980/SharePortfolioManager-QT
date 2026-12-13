@@ -2,76 +2,406 @@
 // Copyright (c) 2017 nessie1980 (nessie1980@gmx.de)
 #include "ApiSettingsForm.h"
 #include "../../IconProvider.h"
+#include "../../config/AppSettings.h"
+#include "../../utils/ShareApiSource.h"
 
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QGroupBox>
+#include <QDate>
 #include <QDebug>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QTabWidget>
+#include <QVBoxLayout>
+
+namespace {
+
+QString tabTitle(ShareParsingType source)
+{
+    return source == ShareParsingType::ApiYahoo ? QStringLiteral("Yahoo")
+                                                : ShareApiUrl::sourceName(source);
+}
+
+/// Name-Suffix für objectName (Tests): "Yahoo", "Eodhd".
+QString objectSuffix(ShareParsingType source)
+{
+    return ShareApiUrl::settingsSourceKey(source);
+}
+
+QString usageSuffix(ShareApiUrl::Usage usage)
+{
+    return usage == ShareApiUrl::Usage::MarketPrice ? QStringLiteral("Market")
+                                                    : QStringLiteral("Daily");
+}
+
+QString storedKey(ShareParsingType source)
+{
+    switch (source) {
+    case ShareParsingType::ApiYahoo: return AppSettings::instance().apiKeyYahoo();
+    case ShareParsingType::ApiEodhd: return AppSettings::instance().apiKeyEodhd();
+    case ShareParsingType::Regex:
+    case ShareParsingType::ApiOnVista:
+        return {};
+    }
+    return {};
+}
+
+QString sampleSymbolFor(ShareParsingType source)
+{
+    return source == ShareParsingType::ApiEodhd ? QStringLiteral("EUNL.XETRA")
+                                                : QStringLiteral("AZHB.F");
+}
+
+} // namespace
 
 // ── Constructor ───────────────────────────────────────────────────────────────
 
-ApiSettingsForm::ApiSettingsForm(const QString& serviceName,
-                                 const QString& currentKey,
+ApiSettingsForm::ApiSettingsForm(ShareParsingType initialSource,
+                                 bool usageKnown,
+                                 const UsageMap& usage,
                                  QWidget* parent)
     : QDialog(parent)
 {
-    setWindowTitle(tr("API- Schlüssel konfigurieren für \"%1\"").arg(serviceName));
-    setMinimumWidth(450);
+    setWindowTitle(tr("API-Einstellungen"));
+    setMinimumWidth(720);
     setModal(true);
-    setupUi(serviceName, currentKey);
-}
 
-// ── apiKey ────────────────────────────────────────────────────────────────────
-
-QString ApiSettingsForm::apiKey() const
-{
-    return m_editApiKey->text().trimmed();
-}
-
-// ── setupUi ───────────────────────────────────────────────────────────────────
-
-void ApiSettingsForm::setupUi(const QString& serviceName,
-                               const QString& currentKey)
-{
     auto* mainLayout = new QVBoxLayout(this);
     mainLayout->setSpacing(8);
 
-    // ── API key group ─────────────────────────────────────────────────────
-    auto* grpKey = new QGroupBox(tr("  API key"), this);
-    auto* keyLayout = new QVBoxLayout(grpKey);
+    m_tabs = new QTabWidget(this);
+    m_tabs->setObjectName(QStringLiteral("tabs"));
+    mainLayout->addWidget(m_tabs);
 
-    m_editApiKey = new QLineEdit(grpKey);
-    m_editApiKey->setText(currentKey);
-    m_editApiKey->setPlaceholderText(
-        tr("API-Schlüssel für %1 eingeben...").arg(serviceName));
-    // Show key as plain text — the user needs to see/copy it
-    m_editApiKey->setEchoMode(QLineEdit::Normal);
-
-    keyLayout->addWidget(m_editApiKey);
-    mainLayout->addWidget(grpKey);
+    for (ShareParsingType source : sources()) {
+        Page page;
+        page.source = source;
+        QWidget* widget = buildPage(page, usageKnown,
+                                    usage.value(static_cast<int>(source)));
+        m_pages.append(page);
+        m_tabs->addTab(widget, tabTitle(source));
+    }
 
     // ── Buttons ───────────────────────────────────────────────────────────
     auto* btnLayout = new QHBoxLayout();
     btnLayout->addStretch();
-
-    m_btnSave   = new QPushButton(
+    m_btnSave = new QPushButton(
         IconProvider::icon(IconProvider::ButtonSave), tr("Speichern"), this);
+    m_btnSave->setObjectName(QStringLiteral("btnSave"));
     m_btnCancel = new QPushButton(
         IconProvider::icon(IconProvider::ButtonCancel), tr("Abbrechen"), this);
+    m_btnCancel->setObjectName(QStringLiteral("btnCancel"));
     m_btnSave->setDefault(true);
-
     btnLayout->addWidget(m_btnSave);
     btnLayout->addWidget(m_btnCancel);
     mainLayout->addLayout(btnLayout);
 
     connect(m_btnSave,   &QPushButton::clicked, this, &ApiSettingsForm::onSave);
     connect(m_btnCancel, &QPushButton::clicked, this, &QDialog::reject);
+
+    const int index = sources().indexOf(initialSource);
+    m_tabs->setCurrentIndex(index >= 0 ? index : 0);
+
+    revalidate();
 }
 
-// ── onSave ────────────────────────────────────────────────────────────────────
+QList<ShareParsingType> ApiSettingsForm::sources()
+{
+    return { ShareParsingType::ApiYahoo, ShareParsingType::ApiEodhd };
+}
+
+// ── Aufbau ────────────────────────────────────────────────────────────────────
+
+QWidget* ApiSettingsForm::buildPage(Page& page, bool usageKnown, const SourceUsage& usage)
+{
+    auto* widget = new QWidget(m_tabs);
+    auto* grid   = new QGridLayout(widget);
+    grid->setColumnStretch(1, 1);
+    int row = 0;
+
+    auto addLabel = [&](const QString& text) {
+        auto* label = new QLabel(text, widget);
+        label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        grid->addWidget(label, row, 0);
+    };
+
+    const QString suffix = objectSuffix(page.source);
+
+    // ── Schlüssel ─────────────────────────────────────────────────────────
+    addLabel(tr("API-Schlüssel:"));
+    page.keyEdit = new QLineEdit(storedKey(page.source), widget);
+    page.keyEdit->setObjectName(QStringLiteral("keyEdit_") + suffix);
+    page.keyEdit->setPlaceholderText(
+        tr("API-Schlüssel für %1 eingeben...").arg(ShareApiUrl::sourceName(page.source)));
+    // Klartext wie bisher — der Schlüssel wird hier gepflegt und kopiert.
+    page.keyEdit->setEchoMode(QLineEdit::Normal);
+    grid->addWidget(page.keyEdit, row++, 1, 1, 2);
+    connect(page.keyEdit, &QLineEdit::textChanged, this, &ApiSettingsForm::revalidate);
+
+    // ── Vorlagen ──────────────────────────────────────────────────────────
+    buildUrlRow(widget, grid, row, page, ShareApiUrl::Usage::MarketPrice, page.market);
+    buildUrlRow(widget, grid, row, page, ShareApiUrl::Usage::DailyValues, page.daily);
+
+    // ── Vorschau ──────────────────────────────────────────────────────────
+    addLabel(tr("Beispiel-Kürzel:"));
+    page.sampleSymbol = new QLineEdit(sampleSymbolFor(page.source), widget);
+    page.sampleSymbol->setObjectName(QStringLiteral("sampleSymbol_") + suffix);
+    page.sampleSymbol->setToolTip(tr("Nur für die Vorschau — wird nicht gespeichert."));
+    grid->addWidget(page.sampleSymbol, row++, 1, 1, 2);
+    connect(page.sampleSymbol, &QLineEdit::textChanged, this, &ApiSettingsForm::revalidate);
+
+    for (UrlRow* urlRow : { &page.market, &page.daily }) {
+        const bool market = (urlRow == &page.market);
+        addLabel(market ? tr("Vorschau Kurs:") : tr("Vorschau Tageswerte:"));
+        urlRow->preview = new QLabel(widget);
+        urlRow->preview->setObjectName(QStringLiteral("preview") +
+                                       (market ? QStringLiteral("Market_") : QStringLiteral("Daily_")) +
+                                       suffix);
+        urlRow->preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        urlRow->preview->setWordWrap(true);
+        grid->addWidget(urlRow->preview, row++, 1, 1, 2);
+    }
+
+    // ── Nutzung im geöffneten Portfolio ───────────────────────────────────
+    page.usageLabel = new QLabel(widget);
+    page.usageLabel->setObjectName(QStringLiteral("usageLabel_") + suffix);
+    page.usageLabel->setWordWrap(true);
+    if (!usageKnown) {
+        page.usageLabel->setText(tr("Kein Portfolio geöffnet – Nutzung unbekannt."));
+    } else {
+        QStringList parts;
+        if (ShareApiUrl::supportsTemplate(page.source, ShareApiUrl::Usage::MarketPrice))
+            parts << tr("Kurs %1 Aktien (davon %2 mit eigener URL)")
+                         .arg(usage.market).arg(usage.marketOwn);
+        if (ShareApiUrl::supportsTemplate(page.source, ShareApiUrl::Usage::DailyValues))
+            parts << tr("Tageswerte %1 Aktien (davon %2 mit eigener URL)")
+                         .arg(usage.daily).arg(usage.dailyOwn);
+        page.usageLabel->setText(tr("Genutzt von: %1").arg(parts.join(QStringLiteral(", "))));
+        page.usageLabel->setToolTip(
+            tr("Aktien mit eigener URL erreicht eine geänderte Vorlage nicht. Sie lassen "
+               "sich im Dialog \"Aktie bearbeiten\" auf ein Kürzel umstellen."));
+    }
+    grid->addWidget(page.usageLabel, row++, 0, 1, 3);
+
+    grid->setRowStretch(row, 1);
+    return widget;
+}
+
+void ApiSettingsForm::buildUrlRow(QWidget* parent, QGridLayout* grid, int& row, Page& page,
+                                  ShareApiUrl::Usage usage, UrlRow& out)
+{
+    const bool    market    = (usage == ShareApiUrl::Usage::MarketPrice);
+    const bool    supported = ShareApiUrl::supportsTemplate(page.source, usage);
+    const QString name      = usageSuffix(usage) + QLatin1Char('_') + objectSuffix(page.source);
+
+    auto* label = new QLabel(market ? tr("Kurs-URL:") : tr("Tageswerte-URL:"), parent);
+    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    grid->addWidget(label, row, 0);
+
+    out.edit = new QLineEdit(parent);
+    out.edit->setObjectName(QStringLiteral("urlEdit") + name);
+    out.defaultButton = new QPushButton(tr("Standard"), parent);
+    out.defaultButton->setObjectName(QStringLiteral("defaultButton") + name);
+    out.defaultButton->setToolTip(tr("Vorlage auf den eingebauten Standard zurücksetzen"));
+    grid->addWidget(out.edit,          row,   1);
+    grid->addWidget(out.defaultButton, row++, 2);
+
+    out.info = new QLabel(parent);
+    out.info->setObjectName(QStringLiteral("info") + name);
+    out.info->setStyleSheet(QStringLiteral("color: gray;"));
+    grid->addWidget(out.info, row++, 1, 1, 2);
+
+    out.error = new QLabel(parent);
+    out.error->setObjectName(QStringLiteral("error") + name);
+    out.error->setStyleSheet(QStringLiteral("color: red;"));
+    out.error->setWordWrap(true);
+    grid->addWidget(out.error, row++, 1, 1, 2);
+
+    if (!supported) {
+        // Z. B. EODHD-Kurs: kommt erst mit EodhdRealTime (eigener Block).
+        out.edit->setEnabled(false);
+        out.edit->setPlaceholderText(
+            tr("(von %1 noch nicht unterstützt)").arg(ShareApiUrl::sourceName(page.source)));
+        out.defaultButton->setVisible(false);
+        out.info->setVisible(false);
+        out.error->setVisible(false);
+        return;
+    }
+
+    out.edit->setText(ShareApiUrl::effectiveTemplate(page.source, usage));
+    connect(out.edit, &QLineEdit::textChanged, this, &ApiSettingsForm::revalidate);
+
+    const ShareParsingType source = page.source;
+    connect(out.defaultButton, &QPushButton::clicked, this, [this, source, usage]() {
+        const Page* p = pageFor(source);
+        if (p)
+            rowFor(*p, usage).edit->setText(ShareApiUrl::defaultTemplate(source, usage));
+    });
+}
+
+// ── Zugriff ───────────────────────────────────────────────────────────────────
+
+const ApiSettingsForm::Page* ApiSettingsForm::pageFor(ShareParsingType source) const
+{
+    for (const Page& page : m_pages) {
+        if (page.source == source)
+            return &page;
+    }
+    return nullptr;
+}
+
+const ApiSettingsForm::UrlRow& ApiSettingsForm::rowFor(const Page& page,
+                                                       ShareApiUrl::Usage usage) const
+{
+    return usage == ShareApiUrl::Usage::MarketPrice ? page.market : page.daily;
+}
+
+ShareParsingType ApiSettingsForm::currentSource() const
+{
+    const int index = m_tabs->currentIndex();
+    return (index >= 0 && index < m_pages.size()) ? m_pages.at(index).source
+                                                  : ShareParsingType::ApiYahoo;
+}
+
+QString ApiSettingsForm::apiKey(ShareParsingType source) const
+{
+    const Page* page = pageFor(source);
+    return page ? page->keyEdit->text().trimmed() : QString();
+}
+
+QString ApiSettingsForm::templateText(ShareParsingType source, ShareApiUrl::Usage usage) const
+{
+    const Page* page = pageFor(source);
+    if (!page || !ShareApiUrl::supportsTemplate(source, usage))
+        return {};
+    return rowFor(*page, usage).edit->text().trimmed();
+}
+
+QString ApiSettingsForm::templateError(ShareParsingType source, ShareApiUrl::Usage usage) const
+{
+    if (!ShareApiUrl::supportsTemplate(source, usage))
+        return {};
+    return ShareApiUrl::validateTemplate(source, usage, templateText(source, usage),
+                                         apiKey(source));
+}
+
+bool ApiSettingsForm::isInputValid() const
+{
+    for (const Page& page : m_pages) {
+        for (ShareApiUrl::Usage usage : { ShareApiUrl::Usage::MarketPrice,
+                                          ShareApiUrl::Usage::DailyValues }) {
+            if (!templateError(page.source, usage).isEmpty())
+                return false;
+        }
+    }
+    return true;
+}
+
+// ── Prüfung und Vorschau ──────────────────────────────────────────────────────
+
+void ApiSettingsForm::revalidate()
+{
+    const QDate today = QDate::currentDate();
+
+    for (const Page& page : m_pages) {
+        for (ShareApiUrl::Usage usage : { ShareApiUrl::Usage::MarketPrice,
+                                          ShareApiUrl::Usage::DailyValues }) {
+            const UrlRow& row = rowFor(page, usage);
+            if (!row.edit)
+                continue;
+
+            if (!ShareApiUrl::supportsTemplate(page.source, usage)) {
+                if (row.preview)
+                    row.preview->setText(QStringLiteral("—"));
+                continue;
+            }
+
+            const QString text  = row.edit->text().trimmed();
+            const QString error = templateError(page.source, usage);
+            const bool    isDefault = (text == ShareApiUrl::defaultTemplate(page.source, usage));
+
+            const QStringList required = ShareApiUrl::requiredPlaceholders(page.source, usage);
+            QStringList optional;
+            for (const QString& name : ShareApiUrl::knownPlaceholders()) {
+                if (required.contains(name))
+                    continue;
+                // {VON}/{ZEITRAUM} nur bei Tageswerten, {ZEITRAUM} nicht bei EODHD.
+                if (usage == ShareApiUrl::Usage::MarketPrice
+                    && (name == QStringLiteral("VON") || name == QStringLiteral("ZEITRAUM")))
+                    continue;
+                if (page.source == ShareParsingType::ApiEodhd && name == QStringLiteral("ZEITRAUM"))
+                    continue;
+                optional << name;
+            }
+            const auto braces = [](const QStringList& names) {
+                QStringList out;
+                for (const QString& n : names)
+                    out << QLatin1Char('{') + n + QLatin1Char('}');
+                return out.join(QLatin1Char(' '));
+            };
+            row.info->setText(tr("Pflicht: %1 · Weitere: %2 · %3")
+                                  .arg(braces(required), braces(optional),
+                                       isDefault ? tr("Standard") : tr("angepasst")));
+            row.defaultButton->setEnabled(!isDefault);
+
+            row.error->setText(error);
+            row.edit->setStyleSheet(error.isEmpty() ? QString()
+                                                    : QStringLiteral("border: 1px solid red;"));
+
+            // Vorschau mit Beispiel-Kürzel (letzter Tageswert vor einem Jahr).
+            if (!error.isEmpty()) {
+                row.preview->setText(QStringLiteral("—"));
+                continue;
+            }
+            ShareObject share;
+            share.setIsin(QStringLiteral("LU1508476725"));
+            share.setWkn(QStringLiteral("A2DR2M"));
+            const QString symbol = page.sampleSymbol->text().trimmed();
+            if (usage == ShareApiUrl::Usage::MarketPrice) {
+                share.setMarketPriceSymbol(symbol);
+                share.setMarketPriceExtra(QStringLiteral("ZUSATZ"));
+            } else {
+                share.setDailyValuesSymbol(symbol);
+                share.setDailyValuesExtra(QStringLiteral("ZUSATZ"));
+            }
+            const ShareApiUrl::Result r = ShareApiUrl::fillTemplate(
+                page.source, usage, text, share, today.addYears(-1), today);
+            // Schlüssel als "***" wie in den Aktien-Dialogen (13.12.2026).
+            row.preview->setText(r.ok() ? ShareApiSource::maskedPreviewUrl(page.source, r.url)
+                                        : r.error);
+            row.preview->setToolTip(r.ok() ? ShareApiSource::previewKeyHint(page.source)
+                                           : QString());
+        }
+    }
+
+    m_btnSave->setEnabled(isInputValid());
+}
+
+// ── Speichern ─────────────────────────────────────────────────────────────────
+
+void ApiSettingsForm::applyToSettings() const
+{
+    for (const Page& page : m_pages) {
+        const QString key = apiKey(page.source);
+        if (page.source == ShareParsingType::ApiYahoo)
+            AppSettings::instance().setApiKeyYahoo(key);
+        else if (page.source == ShareParsingType::ApiEodhd)
+            AppSettings::instance().setApiKeyEodhd(key);
+
+        for (ShareApiUrl::Usage usage : { ShareApiUrl::Usage::MarketPrice,
+                                          ShareApiUrl::Usage::DailyValues }) {
+            if (ShareApiUrl::supportsTemplate(page.source, usage))
+                ShareApiUrl::storeTemplate(page.source, usage, templateText(page.source, usage));
+        }
+    }
+}
 
 void ApiSettingsForm::onSave()
 {
+    if (!isInputValid())
+        return;
+    applyToSettings();
     accept();
-    qInfo() << "[ApiSettingsForm] API key saved.";
+    qInfo() << "[ApiSettingsForm] API-Einstellungen gespeichert.";
 }

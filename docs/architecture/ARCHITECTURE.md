@@ -154,6 +154,7 @@ tst_shareaddform        ← ShareAddForm (ModelShareAdd, PresenterShareAdd, View
 tst_splitratiochecker   ← nur Qt6::Test + SplitRatioChecker, ShareSplitAdjuster, BuyObject, SaleObject, ShareSplitObject — zustandslos, datenbankfrei (22.08.2026)
 tst_valueformatter / tst_numberparser / tst_chartpointsearch / tst_shareapiurl ← nur Qt6::Test — header-only Hilfsklassen ohne app-Quellen (05.09., 06.09., 19.09. bzw. 12.12.2026)
 tst_traysettingsform    ← TraySettingsForm + AppSettings, IconProvider
+tst_apisettingsform     ← ApiSettingsForm + AppSettings, IconProvider (12.12.2026, v1.35.0)
 tst_appstartup / tst_iconprovider / tst_singleinstanceguard  ← AppStartup, IconProvider bzw. SingleInstanceGuard
 tst_sharesplitsform     ← ShareSplitsForm MVP (ModelShareSplitEdit, PresenterShareSplitEdit, ViewShareSplitEdit) — Phase 3a, 08.08.2026
 tst_sharesplithint      ← ShareSplitHint Hilfsklasse (Phase 3b, 09.08.2026)
@@ -210,6 +211,8 @@ Startbefehl-Liste in TESTING.md ist in beide Richtungen abgeglichen; dort
 fehlten drei Einträge.
 
 @note Ergänzt 12.12.2026: `tst_shareapiurl` (Refactor v1.33.1) — 56 Ziele.
+
+@note Ergänzt 12.12.2026: `tst_apisettingsform` (v1.35.0) — 57 Ziele.
 
 ---
 
@@ -2781,7 +2784,7 @@ Seit dem Refactor v1.33.1 (12.12.2026) steht der URL-Bau in
 `ShareApiUrl`). Bis v1.33.0 war es die Methode
 `MainWindow::buildDailyValuesUrl()` und für die Kurs-URL eine Zeile direkt in
 `startRefreshForShare()`. Anlass ist der erste Schritt der zentralen
-API-URL-Vorlagen (Nessies Freigabe 12.12.2026, siehe "Offene Punkte"): Die
+API-URL-Vorlagen (Nessies Freigabe 12.12.2026, siehe "Erledigt / Archiv"): Die
 weiteren Schritte erweitern genau diese eine Stelle. Das Verhalten ist
 unverändert.
 
@@ -2847,7 +2850,7 @@ MarketValues-Parser übergeben wird.
 #### Zentrale URL-Vorlagen und Kürzel je Aktie (v1.34.0)
 
 Zweiter Schritt der zentralen API-URL-Vorlagen (Nessies Freigabe
-12.12.2026, siehe "Offene Punkte"). Eine Aktie kann je Verwendung (Kurs,
+12.12.2026, siehe "Erledigt / Archiv"). Eine Aktie kann je Verwendung (Kurs,
 Tageswerte) statt einer eigenen URL ein Kürzel tragen; die URL entsteht dann
 beim Abruf aus der Vorlage der Quelle. In diesem Schritt sind die Vorlagen
 die Standardwerte im Code; änderbar werden sie im dritten Schritt.
@@ -2947,6 +2950,63 @@ setzen die Zeilen mit ihrem eigenen `addRow()` ins Raster.
 - Prüfung: "Aktie hinzufügen" verlangt wie bisher eine eigene URL bzw. jetzt
   alternativ ein gültiges Kürzel; "Aktie bearbeiten" prüft nur den
   Vorlagen-Modus — eine Altbestands-Aktie ohne URL bleibt bearbeitbar.
+
+#### Dialog API-Einstellungen und Vorlagen in der settings.ini (v1.35.0)
+
+Dritter und letzter Schritt der zentralen API-URL-Vorlagen (Nessies
+Freigabe 12.12.2026). Jede Vorlage lässt sich jetzt ohne neuen Build ändern;
+die Änderung wirkt beim nächsten Abruf für alle Aktien mit Kürzel.
+
+Speicherung: `AppSettings::apiUrlTemplate()`/`setApiUrlTemplate()` unter
+`API/<Quelle>/<Verwendung>` (`API/Yahoo/MarketPriceUrl`,
+`API/Yahoo/DailyValuesUrl`, `API/Eodhd/DailyValuesUrl`). `AppSettings` kennt
+die Standardwerte nicht; `ShareApiUrl::storeTemplate()` übergibt nur eine
+Abweichung vom Standard, sonst einen leeren Text, und leer entfernt den
+Eintrag aus der INI. `save()` räumt zurückgesetzte Einträge weg, ohne die
+Schlüssel derselben Gruppe (`API/KeyEodhd` usw.) anzufassen. Gelesen wird an
+genau einer Stelle, `ShareApiUrl::effectiveTemplate()`: gespeicherte
+Abweichung, sonst Standard. Eine von Hand kaputte Vorlage in der INI meldet
+`fillTemplate()` vor dem Abruf.
+
+Abhängigkeit: `ShareApiUrl.h` bindet seitdem `AppSettings.h` ein; das
+Testziel `tst_shareapiurl` enthält dafür `AppSettings.cpp` und lenkt den
+Singleton auf eine INI im `QTemporaryDir`.
+
+Dialog `forms/ApiSettingsForm/ApiSettingsForm.h/.cpp` (bis v1.34.0 nur ein
+Schlüssel-Feld je Aufruf): je Quelle mit Vorlagen ein Reiter (Yahoo, EODHD;
+OnVista bewusst nicht). Je Reiter:
+
+- API-Schlüssel (Klartext, wie bisher)
+- Kurs-URL und Tageswerte-URL, je mit Knopf "Standard"; eine Verwendung
+  ohne Vorlage (EODHD-Kurs) ist gesperrt
+- Hinweis "Pflicht: … · Weitere: … · Standard/angepasst"
+- Fehlertext je Vorlage aus `validateTemplate()`, die seit v1.35.0 auch den
+  Schlüssel-Text selbst ablehnt; ein Fehler auf irgendeinem Reiter sperrt
+  "Speichern"
+- Vorschau mit Beispiel-Kürzel (`AZHB.F` bzw. `EUNL.XETRA`, nicht
+  gespeichert)
+
+Vorschau mit maskiertem Schlüssel (Nessies Wunsch 13.12.2026): Beide
+Vorschauen — Aktien-Dialoge (`DataSourceEditor`) und dieser Dialog — laufen
+über `ShareApiSource::maskedPreviewUrl()`. Bei Quellen mit Schlüssel als
+Abfrage-Parameter (EODHD `api_token`) wird `api_token=***` angehängt, an
+derselben Stelle wie im Parser (`QUrlQuery::addQueryItem()`, also hinten),
+z. B. `…/eod/LU1508476725.EUFUND?fmt=json&from=2025-12-13&api_token=***`.
+Die URL lässt sich so kopieren und nach Einsetzen des Schlüssels mit curl
+testen; der echte Schlüssel erscheint nie. Bei Quellen mit Header
+`X-API-KEY` (Yahoo, OnVista) bleibt die URL ohne Schlüssel, der Tooltip
+(`previewKeyHint()`) nennt den Header.
+- "Genutzt von": Aktien des geöffneten Portfolios je Verwendung, davon mit
+  eigener URL (`MainWindow::apiSourceUsage()`); ohne Portfolio "Kein
+  Portfolio geöffnet – Nutzung unbekannt."
+
+Menü (Variante 2, Nessies Entscheidung 12.12.2026): "API-Einstellung" behält
+"Yahoo Finance..." und "EODHD..."; beide rufen
+`MainWindow::openApiSettings()` und öffnen den Dialog auf dem passenden
+Reiter. Gespeichert wird im Dialog (`applyToSettings()`): Schlüssel und je
+Vorlage nur die Abweichung. Die Aktien-Dialoge zeigen Vorschau und
+Umstell-Hinweis danach automatisch mit den neuen Vorlagen, weil sie
+`effectiveTemplate()` lesen.
 
 #### Callback onMarketValuesUpdated()
 
@@ -6026,14 +6086,13 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Zentrale API-URL-Vorlagen und Kürzel je Aktie | Feature | Hoch | Schritte 1 und 2 erledigt (v1.33.1, v1.34.0); als Nächstes Schritt 3: Vorlagen in der settings.ini und Dialog "API-Einstellungen" |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
 | Kennzahl Gewinn seit Kauf auf Netto-Kapital | Feature | Niedrig | Vorher Kosten des Verkaufs vom 27.02.2020 am Beleg prüfen; dann entscheiden, ob die Kennzahl kommt |
 | Gemeinsame Bibliothek für die app-Quellen der Testziele (Teil B) | Build | Niedrig | Zurückgestellt 15.11.2026; vorher die Abhängigkeit von CalculationReport auf ModelPortfolioChart klären |
 | Parsing von Split-Mitteilungen der Banken prüfen | Feature | Ruht | Zwei, drei echte Split-Mitteilungen liegen vor |
 | Consors-Themen | Robustheit | Ruht | Echte Consors-Belege; derzeit kein Handel über Consors |
-| EODHD auch für den aktuellen Kurs | Feature | Mittel | Nach Schritt 3 der API-URL-Vorlagen (Entscheidung 12.12.2026); spätestens, wenn OnVista auch den Kurs sperrt |
+| EODHD auch für den aktuellen Kurs | Feature | Mittel | Nach Abschluss der API-URL-Vorlagen (v1.35.0) jederzeit; spätestens, wenn OnVista auch den Kurs sperrt |
 | Kürzel je API statt je Verwendung | Feature | Ruht | Erst wenn öfter zwischen Anbietern gewechselt wird |
 | OnVista ganz entfernen | Refactor | Ruht | Sobald keine Aktie mehr OnVista als Quelle nutzt |
 | marketstack als weitere Tageswerte-Quelle | Feature | Ruht | Nur falls EODHD nicht trägt; vorher Fonds-Abdeckung prüfen |
@@ -6046,49 +6105,6 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
-
-### Zentrale API-URL-Vorlagen und Kürzel je Aktie (offen, 12.12.2026)
-
-Ziel (Nessies Freigabe 12.12.2026): Eine Aktie speichert statt fertiger URLs
-nur noch Quelle und Kürzel; die URL entsteht beim Abruf aus einer zentralen
-Vorlage je Quelle und Verwendung (Kurs, Tageswerte). Eine geänderte Vorlage
-wirkt dadurch sofort für alle Aktien mit Kürzel. Das ersetzt die Festlegung
-vom 11.12.2026 ("volle URL-Vorlage je Aktie"); deren Ziel, Änderungen beim
-Anbieter ohne neuen Build nachzuziehen, erfüllen die Vorlagen in der
-settings.ini. Das ausführliche Konzept liegt in den Projekt-Notizen
-(`claude/Konzept-API-URL-Vorlagen.md`).
-
-Entscheidungen:
-
-- Quellen mit Vorlagen: Yahoo und EODHD. OnVista und Regex nur mit eigener
-  URL; der OnVista-Schlüssel wird nicht angefasst.
-- Platzhalter: fester Satz `{KUERZEL}`, `{ZUSATZ}`, `{ISIN}`, `{WKN}`,
-  `{VON}`, `{BIS}`, `{ZEITRAUM}`; Pflicht je Quelle nur die nötigen.
-- Kürzel und Zusatz je Verwendung (je zwei neue Spalten in `shares`).
-  Kürzel gesetzt = Vorlage, Kürzel leer = eigene URL; keine Flag-Spalte.
-- Vorlagen in der settings.ini; gespeichert wird nur eine Abweichung vom
-  Standard im Code.
-- Keine automatische Umstellung bestehender Aktien. Im Dialog "Aktie
-  bearbeiten" bietet ein Knopf das Kürzel an, wenn die gespeicherte URL zur
-  Vorlage passt; gespeichert wird erst mit "Speichern".
-- Aktien-Dialoge zeigen statt des Schlüssels nur "hinterlegt" / "fehlt".
-- Menü: je Quelle ein Eintrag, der den Dialog "API-Einstellungen" auf dem
-  passenden Reiter öffnet.
-- Yahoo-Tageswerte-Vorlage aus der Yahoo-Dokumentation abgeleitet, nicht an
-  echten Antworten geprüft; vor dem ersten Einsatz mit einer Aktie erproben.
-
-Schritte:
-
-1. `Refactor:` URL-Bau nach `ShareApiUrl.h`, Verhalten gleich — erledigt
-   v1.33.1 (12.12.2026), siehe "URL-Bau für Kurs und Tageswerte
-   (ShareApiUrl)".
-2. `Feature:` Kürzel und Zusatz je Aktie, DB-Spalten, Aktien-Dialoge mit
-   Umstell-Knopf; Vorlagen zunächst als Standardwerte aus dem Code —
-   erledigt v1.34.0 (12.12.2026), siehe "Zentrale URL-Vorlagen und Kürzel je
-   Aktie (v1.34.0)" bei den MainWindow-Details.
-3. `Feature:` Vorlagen in der settings.ini, Dialog "API-Einstellungen" mit
-   Reitern Yahoo und EODHD. Ansatzpunkt ist `ShareApiUrl::effectiveTemplate()`,
-   die einzige Stelle, die heute die eingebaute Vorlage liefert.
 
 ### Kürzel je API statt je Verwendung (ruht, 12.12.2026)
 
@@ -6509,6 +6525,50 @@ Vorschlagsregel) gelten fuer den Code weiter, auch wenn die Arbeit erledigt
 ist. Was von der Aktiensplit-Behandlung bewusst NICHT abgedeckt ist, steht
 weiterhin unter "Offene Punkte" — Spin-offs, Kapitalmassnahmen mit
 Barkomponente und das Parsing der Split-Mitteilungen.
+
+### Zentrale API-URL-Vorlagen und Kürzel je Aktie (12.12.2026, erledigt 12.12.2026)
+
+Ziel (Nessies Freigabe 12.12.2026): Eine Aktie speichert statt fertiger URLs
+nur noch Quelle und Kürzel; die URL entsteht beim Abruf aus einer zentralen
+Vorlage je Quelle und Verwendung (Kurs, Tageswerte). Eine geänderte Vorlage
+wirkt dadurch sofort für alle Aktien mit Kürzel. Das ersetzt die Festlegung
+vom 11.12.2026 ("volle URL-Vorlage je Aktie"); deren Ziel, Änderungen beim
+Anbieter ohne neuen Build nachzuziehen, erfüllen die Vorlagen in der
+settings.ini. Das ausführliche Konzept liegt in den Projekt-Notizen
+(`claude/Konzept-API-URL-Vorlagen.md`).
+
+Entscheidungen:
+
+- Quellen mit Vorlagen: Yahoo und EODHD. OnVista und Regex nur mit eigener
+  URL; der OnVista-Schlüssel wird nicht angefasst.
+- Platzhalter: fester Satz `{KUERZEL}`, `{ZUSATZ}`, `{ISIN}`, `{WKN}`,
+  `{VON}`, `{BIS}`, `{ZEITRAUM}`; Pflicht je Quelle nur die nötigen.
+- Kürzel und Zusatz je Verwendung (je zwei neue Spalten in `shares`).
+  Kürzel gesetzt = Vorlage, Kürzel leer = eigene URL; keine Flag-Spalte.
+- Vorlagen in der settings.ini; gespeichert wird nur eine Abweichung vom
+  Standard im Code.
+- Keine automatische Umstellung bestehender Aktien. Im Dialog "Aktie
+  bearbeiten" bietet ein Knopf das Kürzel an, wenn die gespeicherte URL zur
+  Vorlage passt; gespeichert wird erst mit "Speichern".
+- Aktien-Dialoge zeigen statt des Schlüssels nur "hinterlegt" / "fehlt".
+- Menü: je Quelle ein Eintrag, der den Dialog "API-Einstellungen" auf dem
+  passenden Reiter öffnet.
+- Yahoo-Tageswerte-Vorlage aus der Yahoo-Dokumentation abgeleitet, nicht an
+  echten Antworten geprüft; vor dem ersten Einsatz mit einer Aktie erproben.
+
+Schritte:
+
+1. `Refactor:` URL-Bau nach `ShareApiUrl.h`, Verhalten gleich — erledigt
+   v1.33.1 (12.12.2026), siehe "URL-Bau für Kurs und Tageswerte
+   (ShareApiUrl)".
+2. `Feature:` Kürzel und Zusatz je Aktie, DB-Spalten, Aktien-Dialoge mit
+   Umstell-Knopf; Vorlagen zunächst als Standardwerte aus dem Code —
+   erledigt v1.34.0 (12.12.2026), siehe "Zentrale URL-Vorlagen und Kürzel je
+   Aktie (v1.34.0)" bei den MainWindow-Details.
+3. `Feature:` Vorlagen in der settings.ini, Dialog "API-Einstellungen" mit
+   Reitern Yahoo und EODHD — erledigt v1.35.0 (12.12.2026), siehe "Dialog
+   API-Einstellungen und Vorlagen in der settings.ini (v1.35.0)" bei den
+   MainWindow-Details.
 
 ### Tab Depot- vs. Marktwert: weitere Ausbaustufen (27.10.2026, erledigt 18.11.2026)
 

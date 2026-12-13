@@ -244,6 +244,47 @@ private slots:
         AppSettings::instance().setApiKeyEodhd(QString());
         QVERIFY(AppSettings::instance().apiKeyEodhd().isEmpty());
     }
+
+    // ── API-URL-Vorlagen (v1.35.0) ────────────────────────────────────────
+
+    void test_apiUrlTemplate_writesIniAndSurvivesReload()
+    {
+        const QString tmpl =
+            QStringLiteral("https://query1.example.com/q?region=DE&symbols={KUERZEL}");
+        AppSettings::instance().setApiUrlTemplate(QStringLiteral("Yahoo"),
+                                                  QStringLiteral("MarketPriceUrl"), tmpl);
+        {
+            QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+            QCOMPARE(ini.value(QStringLiteral("API/Yahoo/MarketPriceUrl")).toString(), tmpl);
+        }
+        AppSettings::instance().load(AppSettings::instance().settingsPath());
+        QCOMPARE(AppSettings::instance().apiUrlTemplate(QStringLiteral("Yahoo"),
+                                                        QStringLiteral("MarketPriceUrl")), tmpl);
+        // Nicht gesetzte Vorlagen bleiben leer (dann gilt der Standard im Code).
+        QVERIFY(AppSettings::instance().apiUrlTemplate(QStringLiteral("Yahoo"),
+                                                       QStringLiteral("DailyValuesUrl")).isEmpty());
+
+        AppSettings::instance().setApiUrlTemplate(QStringLiteral("Yahoo"),
+                                                  QStringLiteral("MarketPriceUrl"), QString());
+    }
+
+    void test_apiUrlTemplate_emptyRemovesIniEntry_keysUntouched()
+    {
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-key-789"));
+        AppSettings::instance().setApiUrlTemplate(QStringLiteral("Eodhd"),
+            QStringLiteral("DailyValuesUrl"),
+            QStringLiteral("https://eodhd.com/api/eod/{KUERZEL}?fmt=json&period=d&from={VON}"));
+        AppSettings::instance().setApiUrlTemplate(QStringLiteral("Eodhd"),
+                                                  QStringLiteral("DailyValuesUrl"), QString());
+        {
+            QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+            QVERIFY(!ini.contains(QStringLiteral("API/Eodhd/DailyValuesUrl")));
+            // "API/KeyEodhd" hat dieselbe Gruppe, darf aber nicht mit verschwinden.
+            QCOMPARE(ini.value(QStringLiteral("API/KeyEodhd")).toString(),
+                     QStringLiteral("eodhd-key-789"));
+        }
+        AppSettings::instance().setApiKeyEodhd(QString());
+    }
 }; // end of TestAppSettings
 
 int main(int argc, char* argv[])

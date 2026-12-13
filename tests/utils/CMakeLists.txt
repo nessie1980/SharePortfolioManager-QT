@@ -335,11 +335,15 @@ add_test(NAME tst_numberparser COMMAND tst_numberparser)
 # URL-Bau fuer Kurs und Tageswerte (Refactor v1.33.1, 12.12.2026, siehe
 # ARCHITECTURE.md, "URL-Bau fuer Kurs und Tageswerte (ShareApiUrl)"). Die
 # Tests zu buildDailyValuesUrl() standen vorher in tst_mainwindow.
-# Header-only und zustandslos, deshalb keine .cpp aus app/ im Ziel; aus
-# models/ShareObject.h werden nur die Aufzaehlung ShareParsingType und die
-# inline-Zugriffe gebraucht (seit v1.34.0 auch Kuerzel/Zusatz fuer die
-# zentralen URL-Vorlagen).
-qt_add_executable(tst_shareapiurl tst_shareapiurl.cpp)
+# Header-only; aus models/ShareObject.h werden nur die Aufzaehlung
+# ShareParsingType und die inline-Zugriffe gebraucht (seit v1.34.0 auch
+# Kuerzel/Zusatz fuer die zentralen URL-Vorlagen). Seit v1.35.0 liest
+# effectiveTemplate() abweichende Vorlagen aus der settings.ini, deshalb
+# AppSettings.cpp im Ziel (Qt6::Gui nur fuer QColor in AppSettings); die
+# Tests lenken den Singleton auf eine INI im QTemporaryDir.
+qt_add_executable(tst_shareapiurl tst_shareapiurl.cpp
+    ../../app/config/AppSettings.cpp
+)
 
 target_include_directories(tst_shareapiurl
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
@@ -348,7 +352,7 @@ target_include_directories(tst_shareapiurl
 set_target_properties(tst_shareapiurl PROPERTIES AUTOMOC ON)
 
 target_link_libraries(tst_shareapiurl
-    PRIVATE Qt6::Test
+    PRIVATE Qt6::Test Qt6::Core Qt6::Gui
 )
 
 add_test(NAME tst_shareapiurl COMMAND tst_shareapiurl)

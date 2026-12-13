@@ -17,9 +17,12 @@
 // hier sind zahlenbasiert und hängen davon nicht ab.
 
 #include <QtTest>
+#include <QCoreApplication>
 #include <QLocale>
+#include <QTemporaryDir>
 
 #include "utils/ShareApiUrl.h"
+#include "utils/ShareApiSource.h"   // maskedPreviewUrl() (v1.35.0)
 
 namespace {
 // Fester Stichtag für alle Zeitfenster-Tests.
@@ -56,7 +59,32 @@ class TestShareApiUrl : public QObject
 {
     Q_OBJECT
 
+private:
+    // Seit v1.35.0 liest effectiveTemplate() abweichende Vorlagen aus
+    // AppSettings — der Singleton zeigt auf eine INI im Temp-Verzeichnis,
+    // niemals auf die echte settings.ini (siehe TESTING.md, Bugfix 19.07.2026).
+    QTemporaryDir m_tempDir;
+
+    static void resetTemplates()
+    {
+        for (ShareParsingType type : { ShareParsingType::ApiYahoo, ShareParsingType::ApiEodhd })
+            for (ShareApiUrl::Usage usage : { ShareApiUrl::Usage::MarketPrice,
+                                              ShareApiUrl::Usage::DailyValues })
+                ShareApiUrl::storeTemplate(type, usage, QString());
+    }
+
 private slots:
+    void initTestCase()
+    {
+        QVERIFY(m_tempDir.isValid());
+        AppSettings::instance().load(m_tempDir.path() + QStringLiteral("/test_settings.ini"));
+    }
+
+    void init()
+    {
+        resetTemplates();
+    }
+
     // ── Kurs-URL ──────────────────────────────────────────────────────────
 
     void test_buildMarketPriceUrl_xmlEscapedAmpersand_isResolved()
@@ -527,6 +555,114 @@ private slots:
         QTest::newRow("leer") << eodhd << daily << "" << "";
     }
 
+    // ── Abweichende Vorlagen aus der settings.ini (v1.35.0) ───────────────
+
+    void test_storeTemplate_onlyDeviationIsStored()
+    {
+        using ShareApiUrl::Usage;
+        const QString custom =
+            QStringLiteral("https://eodhd.com/api/eod/{KUERZEL}?fmt=json&period=d&from={VON}");
+
+        ShareApiUrl::storeTemplate(ShareParsingType::ApiEodhd, Usage::DailyValues, custom);
+        QVERIFY(ShareApiUrl::isCustomTemplate(ShareParsingType::ApiEodhd, Usage::DailyValues));
+        QCOMPARE(AppSettings::instance().apiUrlTemplate(QStringLiteral("Eodhd"),
+                                                        QStringLiteral("DailyValuesUrl")),
+                 custom);
+        QCOMPARE(ShareApiUrl::effectiveTemplate(ShareParsingType::ApiEodhd, Usage::DailyValues),
+                 custom);
+
+        // Der Standard selbst wird nicht gespeichert, sondern entfernt den Eintrag.
+        ShareApiUrl::storeTemplate(ShareParsingType::ApiEodhd, Usage::DailyValues,
+            ShareApiUrl::defaultTemplate(ShareParsingType::ApiEodhd, Usage::DailyValues));
+        QVERIFY(!ShareApiUrl::isCustomTemplate(ShareParsingType::ApiEodhd, Usage::DailyValues));
+        QVERIFY(AppSettings::instance().apiUrlTemplate(QStringLiteral("Eodhd"),
+                                                       QStringLiteral("DailyValuesUrl")).isEmpty());
+    }
+
+    void test_storeTemplate_sourceWithoutTemplate_isIgnored()
+    {
+        ShareApiUrl::storeTemplate(ShareParsingType::ApiOnVista, ShareApiUrl::Usage::DailyValues,
+                                   QStringLiteral("https://example.com/{KUERZEL}?from={VON}"));
+        QVERIFY(ShareApiUrl::effectiveTemplate(ShareParsingType::ApiOnVista,
+                                               ShareApiUrl::Usage::DailyValues).isEmpty());
+    }
+
+    void test_customTemplate_isUsedForAllSharesWithSymbol()
+    {
+        // Kern der Anforderung: eine geänderte zentrale Vorlage wirkt überall.
+        ShareApiUrl::storeTemplate(ShareParsingType::ApiYahoo, ShareApiUrl::Usage::MarketPrice,
+            QStringLiteral("https://query1.example.com/quote?symbols={KUERZEL}&region=DE"));
+        for (const QString& symbol : { QStringLiteral("AZHB.F"), QStringLiteral("SAP.DE") }) {
+            const ShareApiUrl::Result r = ShareApiUrl::buildMarketPriceUrl(
+                marketShare(ShareParsingType::ApiYahoo, symbol), kToday);
+            QVERIFY2(r.ok(), qPrintable(r.error));
+            QCOMPARE(r.url, QStringLiteral("https://query1.example.com/quote?symbols=%1&region=DE")
+                                .arg(symbol));
+        }
+        // Eine eigene URL bleibt davon unberührt.
+        QCOMPARE(ShareApiUrl::buildMarketPriceUrl(
+                     marketShare(ShareParsingType::ApiYahoo, QString(),
+                                 QStringLiteral("https://yfapi.net/mine")), kToday).url,
+                 QStringLiteral("https://yfapi.net/mine"));
+    }
+
+    void test_invalidStoredTemplate_isReportedAtBuild()
+    {
+        // Von Hand in der settings.ini kaputt gemacht: Fehler vor dem Abruf.
+        AppSettings::instance().setApiUrlTemplate(QStringLiteral("Eodhd"),
+                                                  QStringLiteral("DailyValuesUrl"),
+                                                  QStringLiteral("https://eodhd.com/api/eod/x"));
+        const ShareApiUrl::Result r = ShareApiUrl::buildDailyValuesUrl(
+            dailyShare(ShareParsingType::ApiEodhd, QStringLiteral("EUNL.XETRA")), QDate(), kToday);
+        QVERIFY(!r.ok());
+        QVERIFY2(r.error.contains(QStringLiteral("ungültig")), qPrintable(r.error));
+    }
+
+    void test_validateTemplate_rejectsStoredKeyText()
+    {
+        const QString error = ShareApiUrl::validateTemplate(
+            ShareParsingType::ApiEodhd, ShareApiUrl::Usage::DailyValues,
+            QStringLiteral("https://eodhd.com/api/eod/{KUERZEL}?from={VON}&k=abc123secret"),
+            QStringLiteral("abc123secret"));
+        QVERIFY2(error.contains(QStringLiteral("API-Schlüssel")), qPrintable(error));
+    }
+
+    // ── Vorschau mit maskiertem Schlüssel (v1.35.0, 13.12.2026) ──────────
+
+    void test_maskedPreviewUrl_queryKeyAppendedLikeParser()
+    {
+        // EODHD: api_token hinten, wie Parser::addQueryItem() — mit "***".
+        QCOMPARE(ShareApiSource::maskedPreviewUrl(ShareParsingType::ApiEodhd,
+                     QStringLiteral("https://eodhd.com/api/eod/LU1508476725.EUFUND?fmt=json&from=2025-12-13")),
+                 QStringLiteral("https://eodhd.com/api/eod/LU1508476725.EUFUND?fmt=json"
+                                "&from=2025-12-13&api_token=***"));
+        QCOMPARE(ShareApiSource::maskedPreviewUrl(ShareParsingType::ApiEodhd,
+                     QStringLiteral("https://eodhd.com/api/eod/X")),
+                 QStringLiteral("https://eodhd.com/api/eod/X?api_token=***"));
+    }
+
+    void test_maskedPreviewUrl_headerKeySources_unchanged()
+    {
+        const QString url = QStringLiteral("https://yfapi.net/v6/finance/quote?symbols=AZHB.F");
+        QCOMPARE(ShareApiSource::maskedPreviewUrl(ShareParsingType::ApiYahoo, url), url);
+        QCOMPARE(ShareApiSource::maskedPreviewUrl(ShareParsingType::ApiOnVista, url), url);
+        QVERIFY(ShareApiSource::maskedPreviewUrl(ShareParsingType::ApiEodhd, QString()).isEmpty());
+        QVERIFY(ShareApiSource::previewKeyHint(ShareParsingType::ApiYahoo)
+                    .contains(QStringLiteral("X-API-KEY")));
+        QVERIFY(ShareApiSource::previewKeyHint(ShareParsingType::ApiEodhd)
+                    .contains(QStringLiteral("api_token=***")));
+    }
+
+    void test_customTemplate_extractSymbolUsesIt()
+    {
+        ShareApiUrl::storeTemplate(ShareParsingType::ApiYahoo, ShareApiUrl::Usage::MarketPrice,
+            QStringLiteral("https://query1.example.com/quote?symbols={KUERZEL}"));
+        QCOMPARE(ShareApiUrl::extractSymbol(ShareParsingType::ApiYahoo,
+                                            ShareApiUrl::Usage::MarketPrice,
+                                            QStringLiteral("https://query1.example.com/quote?symbols=SAP.DE")),
+                 QStringLiteral("SAP.DE"));
+    }
+
     void test_extractSymbol()
     {
         QFETCH(int, type);
@@ -541,8 +677,9 @@ private slots:
 
 int main(int argc, char* argv[])
 {
-    // Kein QCoreApplication nötig — zustandslos, kein Qt SQL, keine Widgets
-    // (gleiche Bauweise wie tst_numberparser und tst_valueformatter).
+    // Seit v1.35.0 mit QCoreApplication: AppSettings (QObject-Singleton)
+    // liest und schreibt die Sandbox-INI. Keine Widgets.
+    QCoreApplication app(argc, argv);
     QLocale::setDefault(QLocale::German);
 
     TestShareApiUrl t;

@@ -8,6 +8,32 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-12
+
+### Added
+
+- Zentrale URL-Vorlagen, Schritt 3: Der Dialog "API-Einstellungen" hat je
+  Quelle einen Reiter (Yahoo, EODHD) mit API-Schlüssel, Kurs- und
+  Tageswerte-Vorlage, Knopf "Standard", Prüfung, Vorschau mit einem
+  Beispiel-Kürzel und der Angabe, wie viele Aktien die Quelle nutzen (davon
+  mit eigener URL). Eine geänderte Vorlage wirkt ohne neuen Build für alle
+  Aktien mit Kürzel.
+- In der settings.ini steht eine Vorlage nur, wenn sie vom Standard abweicht
+  (`API/<Quelle>/<Verwendung>`); "Standard" entfernt den Eintrag wieder.
+
+### Changed
+
+- Menü "API-Einstellung": "Yahoo Finance..." und "EODHD..." öffnen jetzt
+  denselben Dialog direkt auf dem passenden Reiter statt eines einzelnen
+  Schlüssel-Feldes.
+- Vorlagen dürfen auch den hinterlegten Schlüssel-Text nicht enthalten.
+- Die URL-Vorschau in den Aktien-Dialogen und im Dialog "API-Einstellungen"
+  zeigt bei EODHD den Schlüssel-Parameter mit `***` an der Stelle, an die er
+  beim Abruf kommt (`…&from=2025-12-13&api_token=***`). So lässt sich die URL
+  kopieren und nach Einsetzen des Schlüssels z. B. mit curl testen; der echte
+  Schlüssel erscheint nie. Bei Yahoo geht der Schlüssel als Header
+  `X-API-KEY`, der Tooltip der Vorschau sagt das.
+
 ## [1.34.0] - 2026-12-12
 
 ### Added
