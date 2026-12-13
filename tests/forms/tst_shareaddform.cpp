@@ -35,6 +35,8 @@
 #include "../../app/models/BuyObject.h"
 #include "../../app/models/BrokerageObject.h"
 #include "../../app/widgets/DocumentPreviewPanel.h"
+#include "../../app/widgets/DataSourceEditor.h"
+#include <QCheckBox>
 
 #include "../../app/forms/ShareAddForm/IViewShareAdd.h"
 #include "../../app/forms/ShareAddForm/IModelShareAdd.h"
@@ -53,9 +55,11 @@ public:
     bool  isinExistsResult = false;
     QString errorMsg;
 
-    bool    saveShareWithBuy(const ShareObject&, const BuyObject&,
+    ShareObject savedShare;   ///< Zuletzt übergebene Aktie (v1.34.0, Kürzel/Zusatz)
+
+    bool    saveShareWithBuy(const ShareObject& share, const BuyObject&,
                              double, double, double, double) override
-    { return saveResult; }
+    { savedShare = share; return saveResult; }
     bool    wknExists(const QString&)  const override { return wknExistsResult; }
     bool    isinExists(const QString&) const override { return isinExistsResult; }
     QString lastError()                const override { return errorMsg; }
@@ -78,10 +82,14 @@ public:
     QString  m_detailsWeb    = QStringLiteral("https://details.example.com");
     QString  m_marketUrl     = QStringLiteral("https://market.example.com");
     ShareParsingType m_marketParsing = ShareParsingType::Regex;
-    QString  m_marketKey;
+    bool     m_marketOwnUrl  = true;    ///< v1.34.0: false = Vorlagen-Modus
+    QString  m_marketSymbol;
+    QString  m_marketExtra;
     QString  m_dailyUrl      = QStringLiteral("https://daily.example.com");
     ShareParsingType m_dailyParsing  = ShareParsingType::Regex;
-    QString  m_dailyKey;
+    bool     m_dailyOwnUrl   = true;
+    QString  m_dailySymbol;
+    QString  m_dailyExtra;
     QDateTime m_buyDateTime  = QDateTime(QDate(2024,3,15), QTime(10,30,0));
     QString  m_depotNr       = QStringLiteral("12345678");
     QString  m_orderNr       = QStringLiteral("ORD-001");
@@ -110,10 +118,14 @@ public:
     QString  detailsWebsite()   const override { return m_detailsWeb; }
     QString  marketPriceUrl()   const override { return m_marketUrl; }
     ShareParsingType marketPriceParsingType() const override { return m_marketParsing; }
-    QString  marketPriceApiKey()const override { return m_marketKey; }
+    bool     marketPriceUsesOwnUrl() const override { return m_marketOwnUrl; }
+    QString  marketPriceSymbol()const override { return m_marketOwnUrl ? QString() : m_marketSymbol; }
+    QString  marketPriceExtra() const override { return m_marketOwnUrl ? QString() : m_marketExtra; }
     QString  dailyValuesUrl()   const override { return m_dailyUrl; }
     ShareParsingType dailyValuesParsingType() const override { return m_dailyParsing; }
-    QString  dailyValuesApiKey()const override { return m_dailyKey; }
+    bool     dailyValuesUsesOwnUrl() const override { return m_dailyOwnUrl; }
+    QString  dailyValuesSymbol()const override { return m_dailyOwnUrl ? QString() : m_dailySymbol; }
+    QString  dailyValuesExtra() const override { return m_dailyOwnUrl ? QString() : m_dailyExtra; }
     QDateTime buyDateTime()     const override { return m_buyDateTime; }
     QString  depotNumber()      const override { return m_depotNr; }
     QString  orderNumber()      const override { return m_orderNr; }
@@ -652,23 +664,35 @@ private slots:
         QVERIFY(qAbs(endbetrag - 1003.0) < 0.001);
     }
 
-    void test_viewShareAdd_marketApiKey_disabledForRegex()
-    {
-        openMemoryDb();
-        ViewShareAdd dlg(&m_docsConfig);
+    // ── Datenquellen: Schlüssel-Stand statt Schlüssel (v1.34.0) ──────────
+    //
+    // Bis v1.33.1 zeigten die Dialoge den Schlüssel im Klartext (gesperrtes
+    // Feld). Seit v1.34.0 nur noch "hinterlegt" / "fehlt" / "nicht nötig"
+    // (Nessies Entscheidung 12.12.2026).
 
-        // Default is Regex — API key field must report empty
-        QCOMPARE(dlg.marketPriceParsingType(), ShareParsingType::Regex);
-        QVERIFY(dlg.marketPriceApiKey().isEmpty());
+    static DataSourceEditor* sourceEditor(ViewShareAdd& dlg, const char* name)
+    {
+        return dlg.findChild<DataSourceEditor*>(QString::fromLatin1(name));
     }
 
-    void test_viewShareAdd_dailyApiKey_enabledForApiYahoo()
+    static QLineEdit* symbolEditOf(DataSourceEditor* editor)
+    {
+        return editor->sourceRow()->findChild<QLineEdit*>(QStringLiteral("symbolEdit"));
+    }
+
+    static QCheckBox* ownUrlCheckOf(DataSourceEditor* editor)
+    {
+        return editor->sourceRow()->findChild<QCheckBox*>(QStringLiteral("ownUrlCheck"));
+    }
+
+    void test_viewShareAdd_keyState_regexNotNeeded()
     {
         openMemoryDb();
         ViewShareAdd dlg(&m_docsConfig);
-
-        QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::Regex);
-        QVERIFY(dlg.dailyValuesApiKey().isEmpty());
+        DataSourceEditor* market = sourceEditor(dlg, "marketPriceSource");
+        QVERIFY(market);
+        QCOMPARE(dlg.marketPriceParsingType(), ShareParsingType::Regex);
+        QCOMPARE(market->keyStateText(), QStringLiteral("nicht nötig"));
     }
 
     // ── Quellen-Auswahl über hinterlegten Wert (v1.33.0) ──────────────────────
@@ -689,7 +713,7 @@ private slots:
         return nullptr;
     }
 
-    void test_viewShareAdd_dailyParsing_eodhdSelectable_keyFromSettings()
+    void test_viewShareAdd_dailyParsing_eodhdSelectable_keyStateFromSettings()
     {
         openMemoryDb();
         AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
@@ -700,8 +724,23 @@ private slots:
         daily->setCurrentIndex(daily->findData(static_cast<int>(ShareParsingType::ApiEodhd)));
 
         QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
-        QCOMPARE(dlg.dailyValuesApiKey(), QStringLiteral("eodhd-test-key"));
+        QCOMPARE(sourceEditor(dlg, "dailyValuesSource")->keyStateText(),
+                 QStringLiteral("hinterlegt ✓"));
         AppSettings::instance().setApiKeyEodhd(QString());
+    }
+
+    void test_viewShareAdd_dailyParsing_eodhdWithoutKey_reportsMissing()
+    {
+        openMemoryDb();
+        AppSettings::instance().setApiKeyEodhd(QString());
+        ViewShareAdd dlg(&m_docsConfig);
+
+        QComboBox* daily = parsingComboWithEodhd(dlg, true);
+        QVERIFY(daily);
+        daily->setCurrentIndex(daily->findData(static_cast<int>(ShareParsingType::ApiEodhd)));
+
+        QVERIFY(sourceEditor(dlg, "dailyValuesSource")->keyStateText()
+                    .startsWith(QStringLiteral("fehlt")));
     }
 
     void test_viewShareAdd_marketParsing_offersNoEodhd_mapsByValue()
@@ -715,12 +754,159 @@ private slots:
         market->setCurrentIndex(market->findData(static_cast<int>(ShareParsingType::ApiYahoo)));
 
         QCOMPARE(dlg.marketPriceParsingType(), ShareParsingType::ApiYahoo);
-        QCOMPARE(dlg.marketPriceApiKey(), QStringLiteral("yahoo-test-key"));
+        QCOMPARE(sourceEditor(dlg, "marketPriceSource")->keyStateText(),
+                 QStringLiteral("hinterlegt ✓"));
 
         market->setCurrentIndex(market->findData(static_cast<int>(ShareParsingType::Regex)));
         QCOMPARE(dlg.marketPriceParsingType(), ShareParsingType::Regex);
-        QVERIFY(dlg.marketPriceApiKey().isEmpty());
+        QCOMPARE(sourceEditor(dlg, "marketPriceSource")->keyStateText(),
+                 QStringLiteral("nicht nötig"));
         AppSettings::instance().setApiKeyYahoo(QString());
+    }
+
+    // ── Kürzel und Vorlage (v1.34.0) ──────────────────────────────────────
+
+    void test_viewShareAdd_regex_usesOwnUrlWithoutSymbolField()
+    {
+        openMemoryDb();
+        ViewShareAdd dlg(&m_docsConfig);
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        QVERIFY(daily);
+
+        QVERIFY(dlg.dailyValuesUsesOwnUrl());
+        QVERIFY(symbolEditOf(daily)->isHidden());
+        QVERIFY(ownUrlCheckOf(daily)->isHidden());
+        QVERIFY(!daily->urlEdit()->isReadOnly());
+    }
+
+    void test_viewShareAdd_eodhd_templateModeShowsPreview()
+    {
+        openMemoryDb();
+        ViewShareAdd dlg(&m_docsConfig);
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        daily->setSource(ShareParsingType::ApiEodhd);
+
+        // Vorgabe bei einer Quelle mit Vorlage: Kürzel statt eigener URL.
+        QVERIFY(!dlg.dailyValuesUsesOwnUrl());
+        QVERIFY(!daily->isComplete());
+
+        symbolEditOf(daily)->setText(QStringLiteral("EUNL.XETRA"));
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
+        QVERIFY(daily->isComplete());
+        QVERIFY(daily->urlEdit()->isReadOnly());
+        const QString yearAgo =
+            QDate::currentDate().addYears(-1).toString(QStringLiteral("yyyy-MM-dd"));
+        QCOMPARE(daily->urlEdit()->text(),
+                 QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=") + yearAgo);
+    }
+
+    void test_viewShareAdd_ownUrlCheck_keepsTypedUrl()
+    {
+        openMemoryDb();
+        ViewShareAdd dlg(&m_docsConfig);
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        daily->urlEdit()->setText(QStringLiteral("https://example.com/mine?from={0}"));
+        daily->setSource(ShareParsingType::ApiEodhd);   // -> Vorlage, Feld zeigt Vorschau
+        symbolEditOf(daily)->setText(QStringLiteral("EUNL.XETRA"));
+
+        ownUrlCheckOf(daily)->setChecked(true);
+        QVERIFY(dlg.dailyValuesUsesOwnUrl());
+        QVERIFY(dlg.dailyValuesSymbol().isEmpty());
+        QCOMPARE(daily->urlEdit()->text(), QStringLiteral("https://example.com/mine?from={0}"));
+        QCOMPARE(dlg.dailyValuesUrl(), QStringLiteral("https://example.com/mine?from={0}"));
+    }
+
+    void test_viewShareAdd_eodhdFund_prefillsIsinEufund()
+    {
+        openMemoryDb();
+        ViewShareAdd dlg(&m_docsConfig);
+        dlg.setFieldOk(QStringLiteral("isin"), QStringLiteral("LU1508476725"));
+        for (auto* combo : dlg.findChildren<QComboBox*>()) {
+            const int fund = combo->findData(static_cast<int>(ShareType::Fond));
+            if (combo->findText(QStringLiteral("Fond")) >= 0 && fund >= 0)
+                combo->setCurrentIndex(fund);
+        }
+        QCOMPARE(dlg.shareType(), ShareType::Fond);
+
+        sourceEditor(dlg, "dailyValuesSource")->setSource(ShareParsingType::ApiEodhd);
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("LU1508476725.EUFUND"));
+    }
+
+    void test_viewShareAdd_sameSource_adoptsSymbol()
+    {
+        openMemoryDb();
+        ViewShareAdd dlg(&m_docsConfig);
+        DataSourceEditor* market = sourceEditor(dlg, "marketPriceSource");
+        DataSourceEditor* daily  = sourceEditor(dlg, "dailyValuesSource");
+        market->setSource(ShareParsingType::ApiYahoo);
+        daily->setSource(ShareParsingType::ApiYahoo);
+
+        QLineEdit* edit = symbolEditOf(market);
+        edit->setText(QStringLiteral("AZHB.F"));
+        emit edit->editingFinished();
+
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("AZHB.F"));
+    }
+
+    void test_viewShareAdd_templateModeWithoutSymbol_isMissing()
+    {
+        openMemoryDb();
+        ViewShareAdd dlg(&m_docsConfig);
+        sourceEditor(dlg, "dailyValuesSource")->setSource(ShareParsingType::ApiEodhd);
+
+        QStringList missing;
+        dlg.hasMissingRequiredFields(missing);
+        QVERIFY(missing.contains(QStringLiteral("Tages-Werte-Webseite")));
+    }
+
+    void test_presenterShareAdd_onSave_templateMode_savesSymbol()
+    {
+        openMemoryDb();
+        StubViewShareAdd  view;
+        StubModelShareAdd model;
+        view.m_dailyParsing = ShareParsingType::ApiEodhd;
+        view.m_dailyOwnUrl  = false;
+        view.m_dailySymbol  = QStringLiteral("EUNL.XETRA");
+        PresenterShareAdd presenter(&view, &model, &m_docsConfig);
+
+        presenter.onSave();
+
+        QVERIFY2(view.closed, qPrintable(view.lastError));
+        QCOMPARE(model.savedShare.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
+        QVERIFY(model.savedShare.marketPriceSymbol().isEmpty());
+        // Die eigene URL bleibt gespeichert, wie sie im Dialog stand.
+        QCOMPARE(model.savedShare.dailyValuesUrl(), QStringLiteral("https://daily.example.com"));
+    }
+
+    void test_presenterShareAdd_onSave_templateMode_invalidSymbol_showsError()
+    {
+        openMemoryDb();
+        StubViewShareAdd  view;
+        StubModelShareAdd model;
+        view.m_marketParsing = ShareParsingType::ApiYahoo;
+        view.m_marketOwnUrl  = false;
+        view.m_marketSymbol  = QStringLiteral("SAP DE");
+        PresenterShareAdd presenter(&view, &model, &m_docsConfig);
+
+        presenter.onSave();
+
+        QVERIFY(!view.closed);
+        QVERIFY2(view.lastError.startsWith(QStringLiteral("Kurs: ")), qPrintable(view.lastError));
+        QVERIFY(view.lastError.contains(QStringLiteral("Leerzeichen")));
+    }
+
+    void test_presenterShareAdd_onSave_ownUrlEmpty_showsError()
+    {
+        openMemoryDb();
+        StubViewShareAdd  view;
+        StubModelShareAdd model;
+        view.m_dailyUrl = QString();
+        PresenterShareAdd presenter(&view, &model, &m_docsConfig);
+
+        presenter.onSave();
+
+        QVERIFY(!view.closed);
+        QCOMPARE(view.lastError, QStringLiteral("Bitte die Tages-Werte-Webseite eingeben."));
     }
 
     void test_viewShareAdd_hasMissingRequiredFields_initiallyTrue()

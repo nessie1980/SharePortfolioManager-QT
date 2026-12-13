@@ -2,7 +2,7 @@
 // Copyright (c) 2026 nessie1980 (nessie1980@gmx.de)
 //
 // tst_shareapiurl.cpp — Unit tests für ShareApiUrl.h (Refactor v1.33.1,
-// 12.12.2026).
+// 12.12.2026; zentrale URL-Vorlagen und Kürzel ergänzt v1.34.0).
 //
 // Der URL-Bau für Kurs und Tageswerte stand bis v1.33.0 als
 // MainWindow::buildDailyValuesUrl() im Hauptfenster; die Tests dazu standen
@@ -27,6 +27,29 @@ const QDate kToday(2026, 12, 12);
 
 const QString kOnVistaTpl = QStringLiteral("https://api.example.com/history?from=%1&period=%2");
 const QString kYahooTpl   = QStringLiteral("https://api.example.com/chart?range=%1");
+
+// Aktien für die Vorlagen-Tests (v1.34.0).
+ShareObject dailyShare(ShareParsingType type, const QString& symbol,
+                       const QString& ownUrl = QString())
+{
+    ShareObject share;   // Standard-Konstruktor: kein Link auf ShareObject.cpp nötig
+    share.setIsin(QStringLiteral("LU1508476725"));
+    share.setWkn(QStringLiteral("A2DR2M"));
+    share.setDailyValuesParsingType(type);
+    share.setDailyValuesSymbol(symbol);
+    share.setDailyValuesUrl(ownUrl);
+    return share;
+}
+
+ShareObject marketShare(ShareParsingType type, const QString& symbol,
+                        const QString& ownUrl = QString())
+{
+    ShareObject share;
+    share.setMarketPriceParsingType(type);
+    share.setMarketPriceSymbol(symbol);
+    share.setMarketPriceUrl(ownUrl);
+    return share;
+}
 } // namespace
 
 class TestShareApiUrl : public QObject
@@ -214,6 +237,305 @@ private slots:
     {
         QVERIFY(ShareApiUrl::buildDailyValuesUrl(
                     QString(), QDate(), ShareParsingType::ApiEodhd, kToday).isEmpty());
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // Zentrale URL-Vorlagen und Kürzel je Aktie (v1.34.0)
+    // ═════════════════════════════════════════════════════════════════════
+
+    // ── Welche Quelle hat Vorlagen ────────────────────────────────────────
+
+    void test_supportsTemplate_matrix()
+    {
+        using ShareApiUrl::Usage;
+        QVERIFY( ShareApiUrl::supportsTemplate(ShareParsingType::ApiYahoo, Usage::MarketPrice));
+        QVERIFY( ShareApiUrl::supportsTemplate(ShareParsingType::ApiYahoo, Usage::DailyValues));
+        QVERIFY(!ShareApiUrl::supportsTemplate(ShareParsingType::ApiEodhd, Usage::MarketPrice));
+        QVERIFY( ShareApiUrl::supportsTemplate(ShareParsingType::ApiEodhd, Usage::DailyValues));
+        // OnVista und Regex bewusst ohne Vorlage (Entscheidung 12.12.2026).
+        QVERIFY(!ShareApiUrl::supportsTemplate(ShareParsingType::ApiOnVista, Usage::MarketPrice));
+        QVERIFY(!ShareApiUrl::supportsTemplate(ShareParsingType::ApiOnVista, Usage::DailyValues));
+        QVERIFY(!ShareApiUrl::supportsTemplate(ShareParsingType::Regex, Usage::MarketPrice));
+        QVERIFY(!ShareApiUrl::supportsTemplate(ShareParsingType::Regex, Usage::DailyValues));
+    }
+
+    void test_defaultTemplates_areValid()
+    {
+        using ShareApiUrl::Usage;
+        for (ShareParsingType type : { ShareParsingType::ApiYahoo, ShareParsingType::ApiEodhd }) {
+            for (Usage usage : { Usage::MarketPrice, Usage::DailyValues }) {
+                if (!ShareApiUrl::supportsTemplate(type, usage))
+                    continue;
+                const QString error = ShareApiUrl::validateTemplate(
+                    type, usage, ShareApiUrl::defaultTemplate(type, usage));
+                QVERIFY2(error.isEmpty(), qPrintable(error));
+            }
+        }
+    }
+
+    void test_placeholdersIn_and_templateUsesExtra()
+    {
+        const QString tmpl = QStringLiteral("https://x/{KUERZEL}/{ZUSATZ}?a={VON}");
+        QCOMPARE(ShareApiUrl::placeholdersIn(tmpl),
+                 QStringList({ QStringLiteral("KUERZEL"), QStringLiteral("ZUSATZ"),
+                               QStringLiteral("VON") }));
+        QVERIFY(ShareApiUrl::templateUsesExtra(tmpl));
+        QVERIFY(!ShareApiUrl::templateUsesExtra(QStringLiteral("https://x/{KUERZEL}")));
+    }
+
+    // ── Prüfung einer Vorlage ─────────────────────────────────────────────
+
+    void test_validateTemplate_rejects_data()
+    {
+        QTest::addColumn<int>("type");
+        QTest::addColumn<int>("usage");
+        QTest::addColumn<QString>("tmpl");
+        QTest::addColumn<QString>("expectedPart");
+
+        const int yahoo = int(ShareParsingType::ApiYahoo);
+        const int eodhd = int(ShareParsingType::ApiEodhd);
+        const int market = int(ShareApiUrl::Usage::MarketPrice);
+        const int daily  = int(ShareApiUrl::Usage::DailyValues);
+
+        QTest::newRow("leer") << eodhd << daily << QString() << "leer";
+        QTest::newRow("kein http") << eodhd << daily
+            << "ftp://eodhd.com/{KUERZEL}?from={VON}" << "http://";
+        QTest::newRow("unbekannt") << eodhd << daily
+            << "https://eodhd.com/{KUERZEL}?from={VON}&x={FOO}" << "{FOO}";
+        QTest::newRow("alter Platzhalter") << eodhd << daily
+            << "https://eodhd.com/{KUERZEL}?from={0}" << "{0}";
+        QTest::newRow("VON beim Kurs") << yahoo << market
+            << "https://yfapi.net/q?symbols={KUERZEL}&from={VON}" << "nur bei Tageswerten";
+        QTest::newRow("ZEITRAUM bei EODHD") << eodhd << daily
+            << "https://eodhd.com/{KUERZEL}?from={VON}&r={ZEITRAUM}" << "EODHD kennt keinen";
+        QTest::newRow("Kuerzel fehlt") << yahoo << market
+            << "https://yfapi.net/q?symbols=SAP.DE" << "{KUERZEL}";
+        QTest::newRow("VON fehlt") << eodhd << daily
+            << "https://eodhd.com/api/eod/{KUERZEL}?fmt=json" << "{VON}";
+        QTest::newRow("ZEITRAUM fehlt") << yahoo << daily
+            << "https://yfapi.net/v8/finance/chart/{KUERZEL}" << "{ZEITRAUM}";
+        QTest::newRow("Schluessel") << eodhd << daily
+            << "https://eodhd.com/{KUERZEL}?from={VON}&api_token=abc" << "API-Schlüssel";
+        QTest::newRow("Quelle ohne Vorlage") << eodhd << market
+            << "https://eodhd.com/api/real-time/{KUERZEL}" << "nicht mit Vorlagen";
+    }
+
+    void test_validateTemplate_rejects()
+    {
+        QFETCH(int, type);
+        QFETCH(int, usage);
+        QFETCH(QString, tmpl);
+        QFETCH(QString, expectedPart);
+        const QString error = ShareApiUrl::validateTemplate(
+            static_cast<ShareParsingType>(type), static_cast<ShareApiUrl::Usage>(usage), tmpl);
+        QVERIFY2(error.contains(expectedPart), qPrintable(error));
+    }
+
+    void test_validateTemplate_acceptsOptionalPlaceholders()
+    {
+        // Jeder Platzhalter des festen Satzes ist erlaubt, Pflicht sind nur
+        // die der Quelle (Entscheidung 12.12.2026).
+        QVERIFY(ShareApiUrl::validateTemplate(
+                    ShareParsingType::ApiEodhd, ShareApiUrl::Usage::DailyValues,
+                    QStringLiteral("https://eodhd.com/api/eod/{KUERZEL}?from={VON}&to={BIS}"
+                                   "&isin={ISIN}&wkn={WKN}&x={ZUSATZ}")).isEmpty());
+    }
+
+    // ── Abruf-URL aus der Vorlage ─────────────────────────────────────────
+
+    void test_buildDailyValuesUrl_share_eodhdTemplate_noData_maximumHistory()
+    {
+        const ShareApiUrl::Result r = ShareApiUrl::buildDailyValuesUrl(
+            dailyShare(ShareParsingType::ApiEodhd, QStringLiteral("EUNL.XETRA")), QDate(), kToday);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.url, QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=1900-01-01"));
+    }
+
+    void test_buildDailyValuesUrl_share_eodhdTemplate_startsAtLatestDate()
+    {
+        const ShareApiUrl::Result r = ShareApiUrl::buildDailyValuesUrl(
+            dailyShare(ShareParsingType::ApiEodhd, QStringLiteral("LU1508476725.EUFUND")),
+            QDate(2026, 12, 4), kToday);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.url, QStringLiteral(
+            "https://eodhd.com/api/eod/LU1508476725.EUFUND?fmt=json&from=2026-12-04"));
+    }
+
+    void test_buildDailyValuesUrl_share_ownUrlIgnoredInTemplateMode()
+    {
+        // Die eigene URL bleibt gespeichert, gilt aber nicht, solange ein
+        // Kürzel gesetzt ist.
+        const ShareApiUrl::Result r = ShareApiUrl::buildDailyValuesUrl(
+            dailyShare(ShareParsingType::ApiEodhd, QStringLiteral("EUNL.XETRA"),
+                       QStringLiteral("https://example.com/old?from={0}")),
+            QDate(2026, 12, 4), kToday);
+        QVERIFY(r.url.startsWith(QStringLiteral("https://eodhd.com/")));
+    }
+
+    void test_buildDailyValuesUrl_share_yahooTemplate_periodCodes()
+    {
+        const ShareObject share = dailyShare(ShareParsingType::ApiYahoo, QStringLiteral("SAP.DE"));
+        const QString prefix = QStringLiteral("https://yfapi.net/v8/finance/chart/SAP.DE?range=");
+        const QString suffix = QStringLiteral("&region=DE&interval=1d&lang=de&events=div%2Csplit");
+
+        QCOMPARE(ShareApiUrl::buildDailyValuesUrl(share, QDate(), kToday).url,
+                 prefix + QStringLiteral("20y") + suffix);
+        QCOMPARE(ShareApiUrl::buildDailyValuesUrl(share, QDate(2026, 10, 12), kToday).url,
+                 prefix + QStringLiteral("3mo") + suffix);
+    }
+
+    void test_buildMarketPriceUrl_share_yahooTemplate()
+    {
+        const ShareApiUrl::Result r = ShareApiUrl::buildMarketPriceUrl(
+            marketShare(ShareParsingType::ApiYahoo, QStringLiteral("AZHB.F")), kToday);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.url, QStringLiteral(
+            "https://yfapi.net/v6/finance/quote?region=DE&lang=de&symbols=AZHB.F"));
+    }
+
+    void test_buildMarketPriceUrl_share_symbolIsPercentEncoded()
+    {
+        const ShareApiUrl::Result r = ShareApiUrl::buildMarketPriceUrl(
+            marketShare(ShareParsingType::ApiYahoo, QStringLiteral("^GDAXI")), kToday);
+        QVERIFY2(r.url.endsWith(QStringLiteral("symbols=%5EGDAXI")), qPrintable(r.url));
+    }
+
+    void test_buildUrls_share_withoutSymbol_useOwnUrlAsBefore()
+    {
+        // Ohne Kürzel: unverändertes Verhalten bis v1.33.1.
+        const ShareApiUrl::Result daily = ShareApiUrl::buildDailyValuesUrl(
+            dailyShare(ShareParsingType::ApiYahoo, QString(), kYahooTpl), QDate(), kToday);
+        QCOMPARE(daily.url, QStringLiteral("https://api.example.com/chart?range=20y"));
+
+        const ShareApiUrl::Result market = ShareApiUrl::buildMarketPriceUrl(
+            marketShare(ShareParsingType::ApiOnVista, QString(),
+                        QStringLiteral("https://example.com/q?a=1&amp;b=2")), kToday);
+        QVERIFY(market.ok());
+        QCOMPARE(market.url, QStringLiteral("https://example.com/q?a=1&b=2"));
+
+        // Leere eigene Kurs-URL war nie ein Fehler vor dem Abruf.
+        QVERIFY(ShareApiUrl::buildMarketPriceUrl(
+                    marketShare(ShareParsingType::Regex, QString()), kToday).ok());
+    }
+
+    void test_buildDailyValuesUrl_share_emptyOwnUrl_isReported()
+    {
+        const ShareApiUrl::Result r = ShareApiUrl::buildDailyValuesUrl(
+            dailyShare(ShareParsingType::ApiEodhd, QString()), QDate(), kToday);
+        QVERIFY(!r.ok());
+        QCOMPARE(r.error, QStringLiteral("Ungültige Tageswerte-URL"));
+    }
+
+    void test_buildUrls_share_symbolForSourceWithoutTemplate_isError()
+    {
+        const ShareApiUrl::Result r = ShareApiUrl::buildDailyValuesUrl(
+            dailyShare(ShareParsingType::Regex, QStringLiteral("XYZ")), QDate(), kToday);
+        QVERIFY(!r.ok());
+        QVERIFY2(r.error.contains(QStringLiteral("nicht mit Vorlagen")), qPrintable(r.error));
+    }
+
+    void test_fillTemplate_allPlaceholders()
+    {
+        ShareObject share = dailyShare(ShareParsingType::ApiYahoo, QStringLiteral("SAP.DE"));
+        share.setDailyValuesExtra(QStringLiteral("9385"));
+        const ShareApiUrl::Result r = ShareApiUrl::fillTemplate(
+            ShareParsingType::ApiYahoo, ShareApiUrl::Usage::DailyValues,
+            QStringLiteral("https://example.com/{KUERZEL}/{ZUSATZ}?isin={ISIN}&wkn={WKN}"
+                           "&r={ZEITRAUM}&von={VON}&bis={BIS}"),
+            share, QDate(2026, 12, 4), kToday);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.url, QStringLiteral(
+            "https://example.com/SAP.DE/9385?isin=LU1508476725&wkn=A2DR2M"
+            "&r=1mo&von=2026-12-04&bis=2026-12-12"));
+    }
+
+    void test_fillTemplate_missingExtra_isError()
+    {
+        const ShareApiUrl::Result r = ShareApiUrl::fillTemplate(
+            ShareParsingType::ApiYahoo, ShareApiUrl::Usage::DailyValues,
+            QStringLiteral("https://example.com/{KUERZEL}/{ZUSATZ}?r={ZEITRAUM}"),
+            dailyShare(ShareParsingType::ApiYahoo, QStringLiteral("SAP.DE")), QDate(), kToday);
+        QVERIFY(!r.ok());
+        QVERIFY2(r.error.contains(QStringLiteral("Zusatz")), qPrintable(r.error));
+    }
+
+    // ── Eingabeprüfung der Dialoge ────────────────────────────────────────
+
+    void test_checkTemplateInput()
+    {
+        using ShareApiUrl::Usage;
+        QVERIFY(ShareApiUrl::checkTemplateInput(ShareParsingType::ApiEodhd, Usage::DailyValues,
+                                                QStringLiteral("EUNL.XETRA"), QString()).isEmpty());
+
+        const QString empty = ShareApiUrl::checkTemplateInput(
+            ShareParsingType::ApiEodhd, Usage::DailyValues, QStringLiteral("  "), QString());
+        QVERIFY2(empty.startsWith(QStringLiteral("Tageswerte: Bitte das Kürzel")), qPrintable(empty));
+
+        const QString blank = ShareApiUrl::checkTemplateInput(
+            ShareParsingType::ApiYahoo, Usage::MarketPrice, QStringLiteral("SAP DE"), QString());
+        QVERIFY2(blank.startsWith(QStringLiteral("Kurs: ")) && blank.contains(QStringLiteral("Leerzeichen")),
+                 qPrintable(blank));
+
+        const QString url = ShareApiUrl::checkTemplateInput(
+            ShareParsingType::ApiYahoo, Usage::MarketPrice,
+            QStringLiteral("https://yfapi.net/x"), QString());
+        QVERIFY2(url.contains(QStringLiteral("eigene URL")), qPrintable(url));
+
+        const QString noTemplate = ShareApiUrl::checkTemplateInput(
+            ShareParsingType::ApiOnVista, Usage::DailyValues, QStringLiteral("X"), QString());
+        QVERIFY2(noTemplate.contains(QStringLiteral("nicht mit Vorlagen")), qPrintable(noTemplate));
+    }
+
+    // ── Kürzel aus einer eigenen URL (Umstell-Hinweis) ────────────────────
+
+    void test_extractSymbol_data()
+    {
+        QTest::addColumn<int>("type");
+        QTest::addColumn<int>("usage");
+        QTest::addColumn<QString>("storedUrl");
+        QTest::addColumn<QString>("expected");
+
+        const int yahoo  = int(ShareParsingType::ApiYahoo);
+        const int eodhd  = int(ShareParsingType::ApiEodhd);
+        const int onvista = int(ShareParsingType::ApiOnVista);
+        const int market = int(ShareApiUrl::Usage::MarketPrice);
+        const int daily  = int(ShareApiUrl::Usage::DailyValues);
+
+        QTest::newRow("EODHD wie bisher gespeichert") << eodhd << daily
+            << "https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}" << "EUNL.XETRA";
+        QTest::newRow("EODHD ohne fmt") << eodhd << daily
+            << "https://eodhd.com/api/eod/LU1508476725.EUFUND?from={0}" << "LU1508476725.EUFUND";
+        QTest::newRow("EODHD mit &amp;") << eodhd << daily
+            << "https://eodhd.com/api/eod/MSF.XETRA?fmt=json&amp;from={0}" << "MSF.XETRA";
+        QTest::newRow("EODHD zusaetzlicher Parameter") << eodhd << daily
+            << "https://eodhd.com/api/eod/MSF.XETRA?fmt=json&period=w&from={0}" << "";
+        QTest::newRow("EODHD ohne Startdatum") << eodhd << daily
+            << "https://eodhd.com/api/eod/MSF.XETRA?fmt=json" << "";
+        QTest::newRow("anderer Host") << eodhd << daily
+            << "https://example.com/api/eod/MSF.XETRA?fmt=json&from={0}" << "";
+        QTest::newRow("Yahoo Kurs") << yahoo << market
+            << "https://yfapi.net/v6/finance/quote?region=DE&lang=de&symbols=AZHB.F" << "AZHB.F";
+        QTest::newRow("Yahoo Kurs andere Reihenfolge") << yahoo << market
+            << "https://yfapi.net/v6/finance/quote?symbols=AZHB.F&lang=de&region=DE" << "AZHB.F";
+        QTest::newRow("Yahoo Tageswerte mit %1") << yahoo << daily
+            << "https://yfapi.net/v8/finance/chart/SAP.DE?range=%1&region=DE&interval=1d"
+               "&lang=de&events=div%2Csplit" << "SAP.DE";
+        QTest::newRow("OnVista hat keine Vorlage") << onvista << daily
+            << "https://api.onvista.de/api/v1/instruments/STOCK/1/eod_history?from={0}" << "";
+        QTest::newRow("EODHD Kurs hat keine Vorlage") << eodhd << market
+            << "https://eodhd.com/api/real-time/EUNL.XETRA?fmt=json" << "";
+        QTest::newRow("leer") << eodhd << daily << "" << "";
+    }
+
+    void test_extractSymbol()
+    {
+        QFETCH(int, type);
+        QFETCH(int, usage);
+        QFETCH(QString, storedUrl);
+        QFETCH(QString, expected);
+        QCOMPARE(ShareApiUrl::extractSymbol(static_cast<ShareParsingType>(type),
+                                            static_cast<ShareApiUrl::Usage>(usage), storedUrl),
+                 expected);
     }
 };
 

@@ -19,6 +19,7 @@
 #include <QGroupBox>
 
 class PresenterShareAdd;
+class DataSourceEditor;
 
 /**
  * @brief Qt dialog implementing IViewShareAdd — "Aktie hinzufügen".
@@ -68,10 +69,14 @@ public:
 
     QString          marketPriceUrl()         const override;
     ShareParsingType marketPriceParsingType() const override;
-    QString          marketPriceApiKey()      const override;
+    bool             marketPriceUsesOwnUrl()  const override;
+    QString          marketPriceSymbol()      const override;
+    QString          marketPriceExtra()       const override;
     QString          dailyValuesUrl()         const override;
     ShareParsingType dailyValuesParsingType() const override;
-    QString          dailyValuesApiKey()      const override;
+    bool             dailyValuesUsesOwnUrl()  const override;
+    QString          dailyValuesSymbol()      const override;
+    QString          dailyValuesExtra()       const override;
 
     QDateTime buyDateTime()  const override;
     QString   depotNumber()  const override;
@@ -105,8 +110,6 @@ public:
 
 private slots:
     void onBrowseDocument();
-    void onMarketParsingTypeChanged(int index);
-    void onDailyParsingTypeChanged(int index);
     void recalcDerivedValues();
 
 private:
@@ -136,12 +139,9 @@ private:
     QComboBox*      m_countryInfo    = nullptr;
     QLineEdit*      m_detailsWebsite = nullptr;
 
-    QLineEdit*      m_marketUrl      = nullptr;
-    QComboBox*      m_marketParsing  = nullptr;
-    QLineEdit*      m_marketApiKey   = nullptr;
-    QLineEdit*      m_dailyUrl       = nullptr;
-    QComboBox*      m_dailyParsing   = nullptr;
-    QLineEdit*      m_dailyApiKey    = nullptr;
+    /// Kurs- und Tageswerte-Quelle (v1.34.0, gemeinsam mit ViewShareEdit).
+    DataSourceEditor* m_marketSource = nullptr;
+    DataSourceEditor* m_dailySource  = nullptr;
 
     QDateEdit*      m_buyDate        = nullptr;
     QTimeEdit*      m_buyTime        = nullptr;

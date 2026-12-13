@@ -162,7 +162,11 @@ bool Database::createSchema()
             daily_values_url            TEXT,
             daily_values_encoding       TEXT    DEFAULT 'UTF-8',
             details_website_url         TEXT,
-            image_path                  TEXT
+            image_path                  TEXT,
+            market_price_symbol         TEXT,
+            market_price_extra          TEXT,
+            daily_values_symbol         TEXT,
+            daily_values_extra          TEXT
         ))",
 
         // ── buys ─────────────────────────────────────────────────────────
@@ -338,10 +342,21 @@ bool Database::migrateSchema(const QString& path)
         const char* definition;
     };
 
+    //
+    // 12.12.2026 — shares.market_price_symbol/_extra und
+    // daily_values_symbol/_extra: Kürzel und Zusatz je Verwendung für die
+    // zentralen API-URL-Vorlagen (v1.34.0). NULL bzw. leer bedeutet "eigene
+    // URL" — bestehende Aktien laufen also unverändert weiter; umgestellt
+    // wird nur von Hand im Dialog "Aktie bearbeiten" (Nessies Entscheidung
+    // 12.12.2026, keine automatische Umstellung).
     static const ColumnMigration migrations[] = {
-        { "share_splits", "document",     "TEXT" },
-        { "dividends",    "ex_date",      "TEXT" },
-        { "dividends",    "depot_number", "TEXT" },
+        { "share_splits", "document",            "TEXT" },
+        { "dividends",    "ex_date",             "TEXT" },
+        { "dividends",    "depot_number",        "TEXT" },
+        { "shares",       "market_price_symbol", "TEXT" },
+        { "shares",       "market_price_extra",  "TEXT" },
+        { "shares",       "daily_values_symbol", "TEXT" },
+        { "shares",       "daily_values_extra",  "TEXT" },
     };
 
     for (const ColumnMigration& migration : migrations) {

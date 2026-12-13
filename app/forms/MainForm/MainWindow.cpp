@@ -2699,13 +2699,17 @@ void MainWindow::startRefreshForShare(const ShareObject& share)
                    "\"%2\" bitte auf eine andere Kurs-Quelle umstellen")
                     .arg(source.displayName, share.name()),
                 /*isMarket=*/true);
+        } else if (const ShareApiUrl::Result market =
+                       ShareApiUrl::buildMarketPriceUrl(share, QDate::currentDate());
+                   !market.ok()) {
+            // Nur im Vorlagen-Modus (Kürzel gesetzt, v1.34.0) möglich; eine
+            // eigene URL wird wie bisher unverändert abgerufen.
+            failBeforeRequest(tr("Kurswert: %1 (\"%2\")").arg(market.error, share.name()),
+                              /*isMarket=*/true);
         } else {
-            const QString marketUrl =
-                ShareApiUrl::buildMarketPriceUrl(share.marketPriceUrl());
-
             m_parserMarketValues.setParsingValues(
                 ParserLib::ParsingValues(
-                    QUrl(marketUrl),
+                    QUrl(market.url),
                     source.apiKey,
                     share.marketPriceEncoding(),
                     source.marketPriceParsingType,
@@ -2724,14 +2728,16 @@ void MainWindow::startRefreshForShare(const ShareObject& share)
 
         DailyValuesRepository dvRepo;
         const QDate latestDate = dvRepo.latestDate(share.guid());
-        const QString url = ShareApiUrl::buildDailyValuesUrl(
-            share.dailyValuesUrl(),
-            latestDate,
-            share.dailyValuesParsingType(),
-            QDate::currentDate());
-        if (url.isEmpty()) {
+        const ShareApiUrl::Result daily =
+            ShareApiUrl::buildDailyValuesUrl(share, latestDate, QDate::currentDate());
+        const QString url = daily.url;
+        if (!daily.ok()) {
+            // Eigene URL: Wortlaut wie bis v1.33.1. Vorlage (Kürzel gesetzt,
+            // v1.34.0): der Grund aus ShareApiUrl, z. B. fehlender Zusatz.
             failBeforeRequest(
-                tr("Fehler: Ungültige Tageswerte-URL für \"%1\"").arg(share.name()),
+                share.dailyValuesSymbol().trimmed().isEmpty()
+                    ? tr("Fehler: Ungültige Tageswerte-URL für \"%1\"").arg(share.name())
+                    : tr("Tageswerte: %1 (\"%2\")").arg(daily.error, share.name()),
                 /*isMarket=*/false);
         } else if (source.requiresApiKey && source.apiKey.isEmpty()) {
             failBeforeRequest(

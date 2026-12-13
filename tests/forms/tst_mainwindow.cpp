@@ -2374,6 +2374,87 @@ private slots:
         QVERIFY2(!text.contains(key), qPrintable(text));
     }
 
+    // ── Zentrale URL-Vorlagen: Abruf mit Kürzel (v1.34.0) ─────────────────
+    //
+    // Gesetztes Kürzel = die URL entsteht aus der eingebauten Vorlage der
+    // Quelle; die gespeicherte (eigene) URL bleibt stehen, wird aber nicht
+    // benutzt. Fehler im Vorlagen-Modus brechen vor dem Abruf ab.
+
+    void test_onRefreshShare_eodhdWithSymbol_requestsTemplateUrl_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdTemplate.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        {
+            ShareRepository repo;
+            ShareObject share = repo.findByGuid(guids[0]);
+            share.setDailyValuesSymbol(QStringLiteral("EUNL.XETRA"));
+            QVERIFY(repo.update(share));
+        }
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
+
+        const QUrl expected(QStringLiteral(
+            "https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=%1&api_token=eodhd-test-key")
+                .arg(ShareApiUrl::eodhdEarliestStartDate().toString(QStringLiteral("yyyy-MM-dd"))));
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(expected, eodhdDailyJson());
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Einzel-Refresh (EODHD, Vorlage) hat nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 1);
+        QCOMPARE(fakeNam.lastRequestedUrl(), expected);
+        QCOMPARE(DailyValuesRepository().findByShare(guids[0]).size(), 2);
+    }
+
+    void test_onRefreshAll_symbolForSourceWithoutTemplate_abortsBeforeRequest_viaFakeNetwork()
+    {
+        // Kürzel bei einer Quelle ohne Vorlage (hier Regex) kann über die
+        // Dialoge nicht entstehen, wohl aber in einer von Hand geänderten
+        // Datenbank — der Abruf muss es melden statt still etwas abzurufen.
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshTemplateMismatch.db");
+        const QStringList guids = seedEodhdQueuePortfolio(2, dbPath);
+        {
+            ShareRepository repo;
+            ShareObject share = repo.findByGuid(guids[0]);
+            share.setDailyValuesParsingType(ShareParsingType::Regex);
+            share.setDailyValuesSymbol(QStringLiteral("XYZ"));
+            QVERIFY(repo.update(share));
+        }
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+
+        QAction* actionRefreshAll = findActionByStatusTip(window,
+            QStringLiteral("Kurse aller Aktien aktualisieren"));
+        QVERIFY(actionRefreshAll);
+
+        QMetaObject::invokeMethod(&window, "onRefreshAll", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefreshAll->isEnabled(); }, 2000),
+                 "\"Alle aktualisieren\" wurde nach dem Vorlagen-Fehler nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 0);
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(QStringLiteral(
+                     "Tageswerte: Die Quelle Regex arbeitet bei den Tageswerten nicht mit "
+                     "Vorlagen")),
+                 qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("(\"AAA Eodhd Share\")")), qPrintable(text));
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // MainWindow — Sound bei erfolgreicher Aktualisierung (Feature 21.07.2026)
     // ─────────────────────────────────────────────────────────────────────

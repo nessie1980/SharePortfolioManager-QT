@@ -36,6 +36,8 @@
 #include "../../app/forms/ShareEditForm/ModelShareEdit.h"
 #include "../../app/forms/ShareEditForm/PresenterShareEdit.h"
 #include "../../app/models/ShareSplitObject.h"
+#include "../../app/widgets/DataSourceEditor.h"
+#include <QCheckBox>
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Stub IViewShareEdit / IModelShareEdit — used by PresenterShareEdit tests.
@@ -74,12 +76,22 @@ public:
     QString   dividendInterval() const override { return QStringLiteral("keine"); }
     QString   countryInfo()      const override { return QStringLiteral("de-DE"); }
     QString   detailsWebsite()   const override { return QString(); }
+    // Datenquellen (v1.34.0): Vorgabe eigene URL; die Tests zum
+    // Vorlagen-Modus setzen die Felder selbst.
+    ShareParsingType dailyParsingToReturn = ShareParsingType::Regex;
+    bool             dailyOwnUrlToReturn  = true;
+    QString          dailySymbolToReturn;
     QString          marketPriceUrl()         const override { return QString(); }
     ShareParsingType marketPriceParsingType() const override { return ShareParsingType::Regex; }
-    QString          marketPriceApiKey()      const override { return QString(); }
+    bool             marketPriceUsesOwnUrl()  const override { return true; }
+    QString          marketPriceSymbol()      const override { return QString(); }
+    QString          marketPriceExtra()       const override { return QString(); }
     QString          dailyValuesUrl()         const override { return QString(); }
-    ShareParsingType dailyValuesParsingType() const override { return ShareParsingType::Regex; }
-    QString          dailyValuesApiKey()      const override { return QString(); }
+    ShareParsingType dailyValuesParsingType() const override { return dailyParsingToReturn; }
+    bool             dailyValuesUsesOwnUrl()  const override { return dailyOwnUrlToReturn; }
+    QString          dailyValuesSymbol()      const override
+        { return dailyOwnUrlToReturn ? QString() : dailySymbolToReturn; }
+    QString          dailyValuesExtra()       const override { return QString(); }
     ShareUpdateType  updateType()             const override { return updateTypeToReturn; }
 
     void loadShare(const ShareObject&)   override { loadShareCalled = true; }
@@ -120,8 +132,9 @@ public:
     bool saveShareCalled = false;
 
     ShareObject loadShare(const QString&)     const override { return shareToReturn; }
-    bool        saveShare(const ShareObject&)       override
-        { saveShareCalled = true; return saveResult; }
+    ShareObject savedShare;   ///< Zuletzt gespeicherte Aktie (v1.34.0)
+    bool        saveShare(const ShareObject& share)       override
+        { savedShare = share; saveShareCalled = true; return saveResult; }
     double totalBuyValue(const QString&)      const override { return 1000.0; }
     int    buyCount(const QString&)           const override { return 2; }
     double totalSaleValue(const QString&)     const override { return 500.0; }
@@ -558,9 +571,18 @@ private slots:
         QVERIFY(found);
     }
 
-    // ── API-Key-Felder ────────────────────────────────────────────────────────
+    // ── Datenquellen: Schlüssel-Stand, Kürzel, Umstellen (v1.34.0) ────────
+    //
+    // Bis v1.33.1 zeigte der Dialog den Schlüssel im Klartext. Seit v1.34.0
+    // nur "hinterlegt" / "fehlt" / "nicht nötig" (Nessies Entscheidung
+    // 12.12.2026), dazu Kürzel/eigene URL und der Umstell-Hinweis.
 
-    void test_viewShareEdit_marketApiKey_disabledForRegex()
+    static DataSourceEditor* sourceEditor(ViewShareEdit& dlg, const char* name)
+    {
+        return dlg.findChild<DataSourceEditor*>(QString::fromLatin1(name));
+    }
+
+    void test_viewShareEdit_keyState_regexNotNeeded()
     {
         openMemoryDb();
         const QString guid = insertTestShare();
@@ -568,11 +590,11 @@ private slots:
         ShareObject s = makeShare(guid);
         s.setMarketPriceParsingType(ShareParsingType::Regex);
         dlg.loadShare(s);
-        // API-Key field must be disabled (read-only) for Regex mode
-        QVERIFY(dlg.marketPriceApiKey().isEmpty());
+        QCOMPARE(sourceEditor(dlg, "marketPriceSource")->keyStateText(),
+                 QStringLiteral("nicht nötig"));
     }
 
-    void test_viewShareEdit_marketApiKey_setFromSettingsForYahoo()
+    void test_viewShareEdit_keyState_fromSettingsForYahoo()
     {
         openMemoryDb();
         AppSettings::instance().setApiKeyYahoo(QStringLiteral("yahoo-test-key"));
@@ -581,35 +603,162 @@ private slots:
         ShareObject s = makeShare(guid);
         s.setMarketPriceParsingType(ShareParsingType::ApiYahoo);
         dlg.loadShare(s);
-        QCOMPARE(dlg.marketPriceApiKey(), QStringLiteral("yahoo-test-key"));
+        QCOMPARE(sourceEditor(dlg, "marketPriceSource")->keyStateText(),
+                 QStringLiteral("hinterlegt ✓"));
+        // Der Schlüssel selbst steht in keinem Feld des Dialogs.
+        for (auto* le : dlg.findChildren<QLineEdit*>())
+            QVERIFY(!le->text().contains(QStringLiteral("yahoo-test-key")));
+        AppSettings::instance().setApiKeyYahoo(QString());
     }
 
-    void test_viewShareEdit_dailyApiKey_setFromSettingsForOnVista()
+    void test_viewShareEdit_keyState_onVistaOptional()
     {
         openMemoryDb();
-        AppSettings::instance().setApiKeyOnVista(QStringLiteral("onvista-test-key"));
+        AppSettings::instance().setApiKeyOnVista(QString());
         const QString guid = insertTestShare();
         ViewShareEdit dlg(guid, &m_docsConfig);
-        ShareObject s = makeShare(guid);
-        s.setDailyValuesParsingType(ShareParsingType::ApiOnVista);
-        dlg.loadShare(s);
-        QCOMPARE(dlg.dailyValuesApiKey(), QStringLiteral("onvista-test-key"));
+        dlg.loadShare(makeShare(guid));   // Tageswerte: OnVista
+        QCOMPARE(sourceEditor(dlg, "dailyValuesSource")->keyStateText(),
+                 QStringLiteral("nicht hinterlegt"));
     }
 
     // ── EODHD (ergänzt v1.33.0) ───────────────────────────────────────────────
 
-    void test_viewShareEdit_dailyApiKey_setFromSettingsForEodhd()
+    void test_viewShareEdit_keyState_eodhdWithAndWithoutKey()
     {
         openMemoryDb();
         AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
         const QString guid = insertTestShare();
+        {
+            ViewShareEdit dlg(guid, &m_docsConfig);
+            ShareObject s = makeShare(guid);
+            s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+            dlg.loadShare(s);
+            QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
+            QCOMPARE(sourceEditor(dlg, "dailyValuesSource")->keyStateText(),
+                     QStringLiteral("hinterlegt ✓"));
+        }
+        AppSettings::instance().setApiKeyEodhd(QString());
+        {
+            ViewShareEdit dlg(guid, &m_docsConfig);
+            ShareObject s = makeShare(guid);
+            s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+            dlg.loadShare(s);
+            QVERIFY(sourceEditor(dlg, "dailyValuesSource")->keyStateText()
+                        .startsWith(QStringLiteral("fehlt")));
+        }
+    }
+
+    // ── Kürzel und Umstellen (v1.34.0) ────────────────────────────────────
+
+    void test_viewShareEdit_loadShare_withSymbol_templateMode()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
         ViewShareEdit dlg(guid, &m_docsConfig);
         ShareObject s = makeShare(guid);
         s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        s.setDailyValuesSymbol(QStringLiteral("EUNL.XETRA"));
+        s.setDailyValuesUrl(QStringLiteral("https://example.com/old?from={0}"));
         dlg.loadShare(s);
-        QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
-        QCOMPARE(dlg.dailyValuesApiKey(), QStringLiteral("eodhd-test-key"));
-        AppSettings::instance().setApiKeyEodhd(QString());
+
+        QVERIFY(!dlg.dailyValuesUsesOwnUrl());
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
+        // Die eigene URL bleibt erhalten, auch wenn das Feld die Vorschau zeigt.
+        QCOMPARE(dlg.dailyValuesUrl(), QStringLiteral("https://example.com/old?from={0}"));
+        QVERIFY(sourceEditor(dlg, "dailyValuesSource")->urlEdit()->text()
+                    .startsWith(QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?")));
+    }
+
+    void test_viewShareEdit_loadShare_withoutSymbol_ownUrlMode()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        dlg.loadShare(makeShare(guid));   // Markt: Yahoo mit eigener URL
+        QVERIFY(dlg.marketPriceUsesOwnUrl());
+        QVERIFY(dlg.marketPriceSymbol().isEmpty());
+        QVERIFY(!sourceEditor(dlg, "marketPriceSource")->urlEdit()->isReadOnly());
+    }
+
+    void test_viewShareEdit_matchingOwnUrl_offersSwitch_keepsUrl()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        ShareObject s = makeShare(guid);
+        const QString ownUrl = QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}");
+        s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        s.setDailyValuesUrl(ownUrl);
+        dlg.loadShare(s);
+
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        QVERIFY(dlg.dailyValuesUsesOwnUrl());
+        QCOMPARE(daily->suggestedSymbol(), QStringLiteral("EUNL.XETRA"));
+        QVERIFY(!daily->suggestionRow()->isHidden());
+
+        auto* button = daily->suggestionRow()->findChild<QPushButton*>(QStringLiteral("suggestionButton"));
+        QVERIFY(button);
+        button->click();
+
+        QVERIFY(!dlg.dailyValuesUsesOwnUrl());
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
+        QCOMPARE(dlg.dailyValuesUrl(), ownUrl);
+        QVERIFY(daily->suggestionRow()->isHidden());
+
+        // Zurückstellen bringt die eigene URL unverändert zurück.
+        daily->setUsesOwnUrl(true);
+        QCOMPARE(daily->urlEdit()->text(), ownUrl);
+        QVERIFY(dlg.dailyValuesSymbol().isEmpty());
+    }
+
+    void test_viewShareEdit_nonMatchingOwnUrl_offersNoSwitch()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        ShareObject s = makeShare(guid);
+        s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        s.setDailyValuesUrl(QStringLiteral("https://eodhd.com/api/eod/MSF.XETRA?fmt=json&period=w&from={0}"));
+        dlg.loadShare(s);
+        QVERIFY(sourceEditor(dlg, "dailyValuesSource")->suggestedSymbol().isEmpty());
+        QVERIFY(sourceEditor(dlg, "dailyValuesSource")->suggestionRow()->isHidden());
+    }
+
+    void test_presenterShareEdit_onSave_templateMode_savesSymbolKeepsUrl()
+    {
+        openMemoryDb();
+        StubViewShareEdit  view;
+        view.dailyParsingToReturn = ShareParsingType::ApiEodhd;
+        view.dailyOwnUrlToReturn  = false;
+        view.dailySymbolToReturn  = QStringLiteral("EUNL.XETRA");
+        StubModelShareEdit model;
+        model.shareToReturn = ShareObject(QStringLiteral("guid-1"),
+                                          QStringLiteral("TST"), QString(),
+                                          QStringLiteral("Test AG"));
+        PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
+        p.onSave();
+
+        QVERIFY2(view.closedCalled, qPrintable(view.lastError));
+        QCOMPARE(model.savedShare.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
+        QCOMPARE(model.savedShare.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
+    }
+
+    void test_presenterShareEdit_onSave_templateModeWithoutSymbol_blocksSave()
+    {
+        openMemoryDb();
+        StubViewShareEdit  view;
+        view.dailyParsingToReturn = ShareParsingType::ApiEodhd;
+        view.dailyOwnUrlToReturn  = false;
+        StubModelShareEdit model;
+        model.shareToReturn = ShareObject(QStringLiteral("guid-1"),
+                                          QStringLiteral("TST"), QString(),
+                                          QStringLiteral("Test AG"));
+        PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
+        p.onSave();
+
+        QVERIFY(!model.saveShareCalled);
+        QCOMPARE(view.lastError, QStringLiteral("Tageswerte: Bitte das Kürzel eintragen."));
     }
 
     void test_viewShareEdit_eodhdOfferedForDailyValuesOnly()

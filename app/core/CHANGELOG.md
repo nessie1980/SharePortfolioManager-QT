@@ -8,6 +8,20 @@ ARCHITECTURE.md, Abschnitt "Versionierung".
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.5.0] - 2026-12-12
+
+### Hinzugefügt
+
+- Tabelle `shares`: Spalten `market_price_symbol`, `market_price_extra`,
+  `daily_values_symbol` und `daily_values_extra` (`TEXT`) für Kürzel und
+  Zusatz je Verwendung — Grundlage der zentralen API-URL-Vorlagen, siehe
+  CHANGELOG.md der Anwendung, `[1.34.0]`, sowie
+  `docs/architecture/ARCHITECTURE.md`, "Zentrale URL-Vorlagen und Kürzel je
+  Aktie (v1.34.0)". Neue Portfolios bekommen sie per `CREATE TABLE`,
+  bestehende über `migrateSchema()` (`ALTER TABLE … ADD COLUMN`, idempotent).
+  Keine Datenumstellung: NULL bzw. leer bedeutet "eigene URL", die
+  gespeicherten URLs bleiben unverändert.
+
 ## [1.4.0] - 2026-09-18
 
 ### Behoben

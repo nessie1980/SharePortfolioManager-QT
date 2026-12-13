@@ -2844,6 +2844,110 @@ Dieselbe `&amp;`-Normalisierung wendet `ShareApiUrl::buildMarketPriceUrl()`
 auf `ShareObject::marketPriceUrl()` an, bevor die URL an den
 MarketValues-Parser übergeben wird.
 
+#### Zentrale URL-Vorlagen und Kürzel je Aktie (v1.34.0)
+
+Zweiter Schritt der zentralen API-URL-Vorlagen (Nessies Freigabe
+12.12.2026, siehe "Offene Punkte"). Eine Aktie kann je Verwendung (Kurs,
+Tageswerte) statt einer eigenen URL ein Kürzel tragen; die URL entsteht dann
+beim Abruf aus der Vorlage der Quelle. In diesem Schritt sind die Vorlagen
+die Standardwerte im Code; änderbar werden sie im dritten Schritt.
+
+Regel ohne Flag-Spalte: Kürzel gesetzt = Vorlage, Kürzel leer = eigene URL
+(Verhalten wie bis v1.33.1). Die eigene URL bleibt beim Umstellen auf das
+Kürzel in `market_price_url`/`daily_values_url` stehen; ältere Versionen
+können das Portfolio damit weiter abrufen, und das Zurückstellen verliert
+nichts.
+
+Datenbank (Database 1.5.0): vier neue Spalten in `shares`, per
+`CREATE TABLE` für neue und per `migrateSchema()` für bestehende Portfolios:
+`market_price_symbol`, `market_price_extra`, `daily_values_symbol`,
+`daily_values_extra` (alle `TEXT`, NULL = leer). Keine Datenumstellung beim
+Öffnen.
+
+Abweichung vom Konzept: Die Vorlagen und Platzhalter-Regeln stehen in
+`ShareApiUrl.h`, nicht in `ShareApiSource::Source`. So bleibt `ShareApiUrl.h`
+ohne `AppSettings` und `tst_shareapiurl` ohne app-Quellen.
+`ShareApiSource::apiKeyFor()` ist entfallen, weil die Dialoge den Schlüssel
+nicht mehr anzeigen.
+
+Quellen mit Vorlage (Stand v1.34.0):
+
+| Quelle | Kurs | Tageswerte |
+| ------ | ------ | ------ |
+| Yahoo | `https://yfapi.net/v6/finance/quote?region=DE&lang=de&symbols={KUERZEL}` | `https://yfapi.net/v8/finance/chart/{KUERZEL}?range={ZEITRAUM}&region=DE&interval=1d&lang=de&events=div%2Csplit` |
+| EODHD | keine (Kurs folgt mit `EodhdRealTime`) | `https://eodhd.com/api/eod/{KUERZEL}?fmt=json&from={VON}` |
+| OnVista, Regex | keine | keine |
+
+@note Die Yahoo-Tageswerte-Vorlage ist aus der Yahoo-Dokumentation
+abgeleitet und nicht an echten Antworten geprüft (Yahoo-Tageswerte waren bei
+Nessie nie im Einsatz). Vor dem ersten echten Einsatz mit einer Aktie
+erproben; ab Schritt 3 lässt sie sich ohne Build anpassen.
+
+Platzhalter (fester Satz):
+
+| Platzhalter | Inhalt |
+| ------ | ------ |
+| `{KUERZEL}` | Kürzel der Aktie, Prozent-kodiert; in jeder Vorlage Pflicht |
+| `{ZUSATZ}` | Zusatz der Aktie; verlangt die Vorlage ihn, muss die Aktie einen haben |
+| `{ISIN}`, `{WKN}` | Stammdaten der Aktie |
+| `{VON}` | letzter gespeicherter Tageswert, ohne Tageswerte `eodhdEarliestStartDate()`; nur Tageswerte |
+| `{BIS}` | heutiges Datum |
+| `{ZEITRAUM}` | Code aus `periodWindow()` (Yahoo `1mo` … `20y`); nur Tageswerte, nicht bei EODHD |
+
+`validateTemplate()` prüft: `http(s)://`, nur bekannte Platzhalter (also auch
+kein `{0}`/`{1}`), die Pflicht-Platzhalter der Quelle (Yahoo-Tageswerte
+`{ZEITRAUM}`, EODHD-Tageswerte `{VON}`), `{VON}`/`{ZEITRAUM}` nicht beim
+Kurs, kein `{ZEITRAUM}` bei EODHD und keine Schlüssel-Parameter
+(`api_token`, `apikey`, `api_key`, `access_key`, `token`) — der Schlüssel
+wird wie bisher erst vom Parser angehängt bzw. als Header gesendet.
+
+Neue Funktionen in `ShareApiUrl.h`:
+
+| Funktion | Aufgabe |
+| ------ | ------ |
+| `buildMarketPriceUrl(share, today)`, `buildDailyValuesUrl(share, latest, today)` | Abruf-URL aus Aktie: ohne Kürzel die eigene URL wie bisher, mit Kürzel die Vorlage; liefern `Result` (URL oder Fehlertext) |
+| `fillTemplate()` | setzt die Platzhalter ein; EODHD bekommt weiter `fmt=json` (`withEodhdJsonFormat()`) |
+| `defaultTemplate()`, `effectiveTemplate()`, `supportsTemplate()`, `requiredPlaceholders()`, `symbolHint()` | Vorlagen-Tabelle; `effectiveTemplate()` ist die Stelle für Schritt 3 |
+| `checkTemplateInput()` | Eingabeprüfung der Dialoge im Vorlagen-Modus (Kürzel leer, Leerzeichen, sieht aus wie URL, Zusatz fehlt, Quelle ohne Vorlage) |
+| `extractSymbol()` | Kürzel aus einer gespeicherten eigenen URL, wenn sie zur Vorlage passt |
+
+`extractSymbol()` normalisiert beide Seiten (`&amp;`, alte Platzhalter je
+Quelle in `{VON}`/`{ZEITRAUM}`; `%1`/`%2` nur ohne folgende Hex-Ziffer, damit
+`%2C` ein Komma bleibt). Host und Pfad müssen bis auf `{KUERZEL}` gleich
+sein, die Abfrage-Parameter als Menge (Reihenfolge egal, fehlendes `fmt`
+zählt bei EODHD als `fmt=json`). Ein zusätzlicher oder fehlender Parameter
+heisst "passt nicht", damit beim Umstellen nichts verloren geht. Vorlagen mit
+`{ZUSATZ}` werden nie angeboten.
+
+Abruf: `startRefreshForShare()` baut beide URLs über die `Result`-Varianten.
+Ein Fehler im Vorlagen-Modus läuft wie die übrigen Konfigurationsfehler über
+`failBeforeRequest()` ("Kurswert: <Grund> ("<Aktie>")" bzw. "Tageswerte:
+…"); "Alle aktualisieren" bricht ab. Bei eigener URL bleibt der bisherige
+Wortlaut ("Fehler: Ungültige Tageswerte-URL für …").
+
+Dialoge: `app/widgets/DataSourceEditor.h/.cpp` kapselt eine Datenquelle
+(Kurs oder Tageswerte) für beide Aktien-Dialoge — Quelle, Kürzel, Zusatz
+(nur wenn die Vorlage ihn verlangt), Häkchen "eigene URL", URL-Feld
+(editierbar bei eigener URL, sonst nur lesend mit der Vorschau, Beispiel
+`{VON}` = heute − 1 Jahr), Schlüssel-Stand ("hinterlegt ✓" / "fehlt – …" /
+"nicht hinterlegt" / "nicht nötig"). Ein QObject statt QWidget: die Dialoge
+setzen die Zeilen mit ihrem eigenen `addRow()` ins Raster.
+
+- Quellen ohne Vorlage (Regex, OnVista): kein Kürzel, kein Häkchen, URL-Feld
+  wie bisher.
+- Vorbelegung: EODHD + Art "Fond" + ISIN + leeres Kürzel → `<ISIN>.EUFUND`,
+  nur beim Wechsel von Quelle, Häkchen oder Stammdaten.
+- Gleiche Quelle für Kurs und Tageswerte: ein eingetragenes Kürzel wird ins
+  noch leere andere Feld übernommen.
+- Nur "Aktie bearbeiten": passt eine eigene URL zur Vorlage, erscheint
+  "Diese URL passt zur Vorlage." mit Knopf "Auf Kürzel … umstellen".
+  Gespeichert wird erst mit "Speichern" (keine automatische Umstellung).
+- `IViewShareAdd`/`IViewShareEdit`: neu `*UsesOwnUrl()`, `*Symbol()`,
+  `*Extra()`; `*ApiKey()` entfallen.
+- Prüfung: "Aktie hinzufügen" verlangt wie bisher eine eigene URL bzw. jetzt
+  alternativ ein gültiges Kürzel; "Aktie bearbeiten" prüft nur den
+  Vorlagen-Modus — eine Altbestands-Aktie ohne URL bleibt bearbeitbar.
+
 #### Callback onMarketValuesUpdated()
 
 Bei `ParserErrorCode::Finished`:
@@ -5922,7 +6026,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Zentrale API-URL-Vorlagen und Kürzel je Aktie | Feature | Hoch | Schritt 1 (Refactor v1.33.1) erledigt; als Nächstes Schritt 2: Kürzel und Zusatz je Aktie |
+| Zentrale API-URL-Vorlagen und Kürzel je Aktie | Feature | Hoch | Schritte 1 und 2 erledigt (v1.33.1, v1.34.0); als Nächstes Schritt 3: Vorlagen in der settings.ini und Dialog "API-Einstellungen" |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
 | Kennzahl Gewinn seit Kauf auf Netto-Kapital | Feature | Niedrig | Vorher Kosten des Verkaufs vom 27.02.2020 am Beleg prüfen; dann entscheiden, ob die Kennzahl kommt |
@@ -5979,9 +6083,12 @@ Schritte:
    v1.33.1 (12.12.2026), siehe "URL-Bau für Kurs und Tageswerte
    (ShareApiUrl)".
 2. `Feature:` Kürzel und Zusatz je Aktie, DB-Spalten, Aktien-Dialoge mit
-   Umstell-Knopf; Vorlagen zunächst als Standardwerte aus dem Code.
+   Umstell-Knopf; Vorlagen zunächst als Standardwerte aus dem Code —
+   erledigt v1.34.0 (12.12.2026), siehe "Zentrale URL-Vorlagen und Kürzel je
+   Aktie (v1.34.0)" bei den MainWindow-Details.
 3. `Feature:` Vorlagen in der settings.ini, Dialog "API-Einstellungen" mit
-   Reitern Yahoo und EODHD.
+   Reitern Yahoo und EODHD. Ansatzpunkt ist `ShareApiUrl::effectiveTemplate()`,
+   die einzige Stelle, die heute die eingebaute Vorlage liefert.
 
 ### Kürzel je API statt je Verwendung (ruht, 12.12.2026)
 

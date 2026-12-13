@@ -11,7 +11,7 @@
 
 ShareObject ShareRepository::fromQuery(const QSqlQuery& sqlQuery) const
 {
-    return ShareObject(
+    ShareObject share(
         sqlQuery.value("guid").toString(),
         sqlQuery.value("wkn").toString(),
         sqlQuery.value("isin").toString(),
@@ -33,6 +33,14 @@ ShareObject ShareRepository::fromQuery(const QSqlQuery& sqlQuery) const
         sqlQuery.value("details_website_url").toString(),
         sqlQuery.value("image_path").toString()
     );
+    // Kürzel und Zusatz je Verwendung (v1.34.0). NULL in Portfolios, die die
+    // Spalten erst per Migration bekommen haben, ergibt hier einen leeren
+    // Text — also "eigene URL" wie bisher.
+    share.setMarketPriceSymbol(sqlQuery.value("market_price_symbol").toString());
+    share.setMarketPriceExtra(sqlQuery.value("market_price_extra").toString());
+    share.setDailyValuesSymbol(sqlQuery.value("daily_values_symbol").toString());
+    share.setDailyValuesExtra(sqlQuery.value("daily_values_extra").toString());
+    return share;
 }
 
 // ── Create ────────────────────────────────────────────────────────────────────
@@ -48,7 +56,9 @@ bool ShareRepository::insert(const ShareObject& share)
              update_type,
              market_price_parsing_type, market_price_url, market_price_encoding,
              daily_values_parsing_type, daily_values_url, daily_values_encoding,
-             details_website_url, image_path)
+             details_website_url, image_path,
+             market_price_symbol, market_price_extra,
+             daily_values_symbol, daily_values_extra)
         VALUES
             (:guid, :wkn, :isin, :name, :share_type, :currency,
              :add_datetime, :cur_price, :prev_day_price,
@@ -56,7 +66,9 @@ bool ShareRepository::insert(const ShareObject& share)
              :update_type,
              :market_price_parsing_type, :market_price_url, :market_price_encoding,
              :daily_values_parsing_type, :daily_values_url, :daily_values_encoding,
-             :details_website_url, :image_path)
+             :details_website_url, :image_path,
+             :market_price_symbol, :market_price_extra,
+             :daily_values_symbol, :daily_values_extra)
     )");
 
     sqlQuery.bindValue(":guid",                      share.guid());
@@ -79,6 +91,10 @@ bool ShareRepository::insert(const ShareObject& share)
     sqlQuery.bindValue(":daily_values_encoding",     share.dailyValuesEncoding());
     sqlQuery.bindValue(":details_website_url",       share.detailsWebSiteUrl());
     sqlQuery.bindValue(":image_path",                share.imagePath());
+    sqlQuery.bindValue(":market_price_symbol",       share.marketPriceSymbol());
+    sqlQuery.bindValue(":market_price_extra",        share.marketPriceExtra());
+    sqlQuery.bindValue(":daily_values_symbol",       share.dailyValuesSymbol());
+    sqlQuery.bindValue(":daily_values_extra",        share.dailyValuesExtra());
 
     if (!sqlQuery.exec()) {
         m_lastError = sqlQuery.lastError();
@@ -194,7 +210,11 @@ bool ShareRepository::update(const ShareObject& share)
             daily_values_url          = :daily_values_url,
             daily_values_encoding     = :daily_values_encoding,
             details_website_url       = :details_website_url,
-            image_path                = :image_path
+            image_path                = :image_path,
+            market_price_symbol       = :market_price_symbol,
+            market_price_extra        = :market_price_extra,
+            daily_values_symbol       = :daily_values_symbol,
+            daily_values_extra        = :daily_values_extra
         WHERE guid = :guid
     )");
 
@@ -217,6 +237,10 @@ bool ShareRepository::update(const ShareObject& share)
     sqlQuery.bindValue(":daily_values_encoding",     share.dailyValuesEncoding());
     sqlQuery.bindValue(":details_website_url",       share.detailsWebSiteUrl());
     sqlQuery.bindValue(":image_path",                share.imagePath());
+    sqlQuery.bindValue(":market_price_symbol",       share.marketPriceSymbol());
+    sqlQuery.bindValue(":market_price_extra",        share.marketPriceExtra());
+    sqlQuery.bindValue(":daily_values_symbol",       share.dailyValuesSymbol());
+    sqlQuery.bindValue(":daily_values_extra",        share.dailyValuesExtra());
 
     if (!sqlQuery.exec()) {
         m_lastError = sqlQuery.lastError();

@@ -8,6 +8,35 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-12
+
+### Added
+
+- Zentrale URL-Vorlagen, Schritt 2: Eine Aktie kann für Kurs und Tageswerte
+  statt einer eigenen URL ein Kürzel tragen (z. B. `EUNL.XETRA`,
+  `LU1508476725.EUFUND`, `AZHB.F`). Die URL entsteht dann beim Abruf aus der
+  Vorlage der Quelle; eine geänderte Vorlage wirkt für alle Aktien mit
+  Kürzel. Vorlagen gibt es für Yahoo (Kurs und Tageswerte) und EODHD
+  (Tageswerte); OnVista und Regex arbeiten weiter nur mit eigener URL. In
+  diesem Schritt sind die Vorlagen fest eingebaut, änderbar werden sie im
+  nächsten Schritt.
+- Aktien-Dialoge: je Datenquelle Kürzel, bei Bedarf Zusatz, Häkchen "eigene
+  URL" und eine Vorschau der entstehenden URL. Bei EODHD und einem Fonds mit
+  ISIN wird das Kürzel `<ISIN>.EUFUND` vorbelegt; bei gleicher Quelle für Kurs
+  und Tageswerte wird ein eingetragenes Kürzel übernommen.
+- "Aktie bearbeiten": Passt eine gespeicherte eigene URL zur Vorlage, bietet
+  ein Knopf an, auf das Kürzel umzustellen. Umgestellt wird nur von Hand und
+  erst mit "Speichern"; bestehende Aktien laufen unverändert weiter.
+
+### Changed
+
+- Die Aktien-Dialoge zeigen den API-Schlüssel nicht mehr im Klartext,
+  sondern nur, ob er hinterlegt ist ("hinterlegt ✓", "fehlt – …",
+  "nicht hinterlegt", "nicht nötig").
+- Datenbank 1.5.0: vier neue Spalten in `shares` für Kürzel und Zusatz;
+  bestehende Portfolios bekommen sie beim Öffnen, die gespeicherten URLs
+  bleiben unverändert.
+
 ## [1.33.1] - 2026-12-12
 
 ### Changed

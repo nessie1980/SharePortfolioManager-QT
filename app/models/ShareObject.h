@@ -52,7 +52,7 @@ enum class ShareParsingType {
  * |-------|--------|
  * | Identity | guid, wkn, isin, name, shareType |
  * | Pricing | curPrice, prevDayPrice, currency |
- * | Update config | updateType, parsingType, marketPriceUrl, dailyValuesUrl, websiteEncoding |
+ * | Update config | updateType, parsingType, marketPriceUrl, dailyValuesUrl, websiteEncoding, Kürzel/Zusatz je Verwendung |
  * | Dates | addDateTime, lastInternetUpdate, lastPriceUpdate |
  * | Display | imagePath, detailsWebSiteUrl |
  *
@@ -167,6 +167,24 @@ public:
     void setDailyValuesUrl(const QString& value)           { m_dailyValuesUrl          = value; }
     void setDailyValuesEncoding(const QString& value)      { m_dailyValuesEncoding     = value; }
 
+    // ── Kürzel und Zusatz je Verwendung (v1.34.0) ─────────────────────────
+    //
+    // Gesetztes Kürzel = die URL entsteht beim Abruf aus der zentralen
+    // Vorlage der Quelle (ShareApiUrl.h); leeres Kürzel = die gespeicherte
+    // URL wird benutzt ("eigene URL"). Keine eigene Flag-Spalte (Nessies
+    // Entscheidung 12.12.2026). Der Zusatz füllt {ZUSATZ}, falls eine
+    // Vorlage ihn verlangt. Die URL-Felder oben bleiben beim Umstellen
+    // unverändert stehen.
+    QString marketPriceSymbol() const { return m_marketPriceSymbol; } ///< Kürzel für den Kurs
+    QString marketPriceExtra()  const { return m_marketPriceExtra; }  ///< Zusatz für den Kurs
+    QString dailyValuesSymbol() const { return m_dailyValuesSymbol; } ///< Kürzel für die Tageswerte
+    QString dailyValuesExtra()  const { return m_dailyValuesExtra; }  ///< Zusatz für die Tageswerte
+
+    void setMarketPriceSymbol(const QString& value) { m_marketPriceSymbol = value; }
+    void setMarketPriceExtra(const QString& value)  { m_marketPriceExtra  = value; }
+    void setDailyValuesSymbol(const QString& value) { m_dailyValuesSymbol = value; }
+    void setDailyValuesExtra(const QString& value)  { m_dailyValuesExtra  = value; }
+
     // ── Display ───────────────────────────────────────────────────────────
     QString detailsWebSiteUrl() const { return m_detailsWebSiteUrl; } ///< URL for share details
     QString imagePath()         const { return m_imagePath; }         ///< Path to share logo
@@ -204,6 +222,10 @@ private:
     ShareParsingType m_dailyValuesParsingType = ShareParsingType::Regex;
     QString          m_dailyValuesUrl;
     QString          m_dailyValuesEncoding    = QStringLiteral("UTF-8");
+    QString          m_marketPriceSymbol;
+    QString          m_marketPriceExtra;
+    QString          m_dailyValuesSymbol;
+    QString          m_dailyValuesExtra;
 
     // Display
     QString m_detailsWebSiteUrl;

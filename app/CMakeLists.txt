@@ -116,6 +116,9 @@ set(APP_SOURCES
     widgets/OverviewTabFiller.cpp
     widgets/DocumentPreviewPanel.h
     widgets/DocumentPreviewPanel.cpp
+    # Datenquelle je Verwendung in den Aktien-Dialogen (v1.34.0).
+    widgets/DataSourceEditor.h
+    widgets/DataSourceEditor.cpp
 
     # ── Forms – Buys ──────────────────────────────────────────────────────
     forms/BuysForm/IViewBuyEdit.h

@@ -16,6 +16,7 @@
 #include <QButtonGroup>
 
 class PresenterShareEdit;
+class DataSourceEditor;
 
 /**
  * @brief Qt dialog implementing IViewShareEdit — "Aktie editieren".
@@ -77,10 +78,14 @@ public:
 
     QString          marketPriceUrl()         const override;
     ShareParsingType marketPriceParsingType() const override;
-    QString          marketPriceApiKey()      const override;
+    bool             marketPriceUsesOwnUrl()  const override;
+    QString          marketPriceSymbol()      const override;
+    QString          marketPriceExtra()       const override;
     QString          dailyValuesUrl()          const override;
     ShareParsingType dailyValuesParsingType() const override;
-    QString          dailyValuesApiKey()      const override;
+    bool             dailyValuesUsesOwnUrl()  const override;
+    QString          dailyValuesSymbol()      const override;
+    QString          dailyValuesExtra()       const override;
 
     ShareUpdateType  updateType()             const override;
 
@@ -107,9 +112,11 @@ public slots:
      */
     void refreshSummary();
 
+    /// ISIN, WKN und Art der Aktie an beide Datenquellen weitergeben
+    /// (Vorschau, Vorbelegung, Umstell-Hinweis; v1.34.0).
+    void updateDataSourceIdentity();
+
 private slots:
-    void onMarketParsingTypeChanged(int index);
-    void onDailyParsingTypeChanged(int index);
     void onEditBuys();
     void onEditSales();
     void onEditDividends();
@@ -152,12 +159,10 @@ private:
     QButtonGroup* m_updateGroup     = nullptr; ///< Beide / Markt-Preis / Tages-Werte / Keine
     QLabel*       m_updateHint      = nullptr; ///< Hinweis unter den Radios, siehe setDailyValuesRequired()
     QLineEdit*    m_detailsWebsite  = nullptr;
-    QLineEdit*    m_marketUrl       = nullptr;
-    QComboBox*    m_marketParsing   = nullptr;
-    QLineEdit*    m_marketApiKey    = nullptr;
-    QLineEdit*    m_dailyUrl        = nullptr;
-    QComboBox*    m_dailyParsing    = nullptr;
-    QLineEdit*    m_dailyApiKey     = nullptr;
+    /// Kurs- und Tageswerte-Quelle (v1.34.0, gemeinsam mit ViewShareAdd),
+    /// hier mit Umstell-Hinweis für eigene URLs, die zur Vorlage passen.
+    DataSourceEditor* m_marketSource = nullptr;
+    DataSourceEditor* m_dailySource  = nullptr;
     QComboBox*    m_countryInfo     = nullptr;
     QComboBox*    m_divInterval     = nullptr;
     QComboBox*    m_shareType       = nullptr;

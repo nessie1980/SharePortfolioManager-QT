@@ -517,6 +517,94 @@ private slots:
         QVERIFY(Database::instance().open(":memory:")); // Ausgangszustand wiederherstellen
     }
 
+    // ── Schema migration: shares.*_symbol / *_extra (12.12.2026, v1.34.0) ──
+    //
+    // Kürzel und Zusatz je Verwendung für die zentralen API-URL-Vorlagen.
+    // Gleiches Vorgehen wie bei den Dividenden-Spalten: neue Portfolios
+    // bekommen sie per CREATE TABLE, bestehende per ALTER TABLE beim Öffnen.
+
+    static QStringList shareSymbolColumns()
+    {
+        return { QStringLiteral("market_price_symbol"), QStringLiteral("market_price_extra"),
+                 QStringLiteral("daily_values_symbol"), QStringLiteral("daily_values_extra") };
+    }
+
+    static QStringList shareColumns()
+    {
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QStringList columns;
+        if (q.exec("PRAGMA table_info(shares)"))
+            while (q.next())
+                columns << q.value(1).toString();
+        return columns;
+    }
+
+    void test_shares_has_symbol_and_extra_columns()
+    {
+        const QStringList columns = shareColumns();
+        for (const QString& column : shareSymbolColumns())
+            QVERIFY2(columns.contains(column),
+                     qPrintable(QStringLiteral("Spalte '%1' fehlt in shares").arg(column)));
+    }
+
+    void test_migration_addsMissingShareSymbolColumns_keepsUrls()
+    {
+        // Zustand eines Portfolios bis v1.33.1: shares ohne die vier Spalten,
+        // mit einer Aktie samt eigener URL.
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString dbPath = tempDir.path() + QStringLiteral("/migration-shares.db");
+
+        QVERIFY(Database::instance().open(dbPath));
+        {
+            QSqlQuery q(QSqlDatabase::database("spm_main"));
+            QVERIFY(q.exec("PRAGMA foreign_keys = OFF"));
+            QVERIFY(q.exec("DROP TABLE shares"));
+            QVERIFY(q.exec("CREATE TABLE shares ("
+                           "guid TEXT PRIMARY KEY, wkn TEXT NOT NULL UNIQUE, isin TEXT, "
+                           "name TEXT NOT NULL, share_type INTEGER DEFAULT 0, "
+                           "currency TEXT DEFAULT 'EUR', add_datetime TEXT, "
+                           "cur_price REAL DEFAULT 0, prev_day_price REAL DEFAULT 0, "
+                           "last_internet_update TEXT, last_price_update TEXT, "
+                           "update_type INTEGER DEFAULT 3, "
+                           "market_price_parsing_type INTEGER DEFAULT 0, market_price_url TEXT, "
+                           "market_price_encoding TEXT DEFAULT 'UTF-8', "
+                           "daily_values_parsing_type INTEGER DEFAULT 0, daily_values_url TEXT, "
+                           "daily_values_encoding TEXT DEFAULT 'UTF-8', "
+                           "details_website_url TEXT, image_path TEXT)"));
+            QVERIFY(q.exec("INSERT INTO shares (guid, wkn, name, daily_values_parsing_type, "
+                           "daily_values_url) VALUES ('mig-sym', 'MIGS01', 'Migration Symbol AG', 3, "
+                           "'https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}')"));
+        }
+        Database::instance().close();
+
+        QVERIFY(Database::instance().open(dbPath));
+
+        const QStringList columns = shareColumns();
+        for (const QString& column : shareSymbolColumns())
+            QVERIFY2(columns.contains(column),
+                     qPrintable(QStringLiteral("Spalte '%1' wurde nicht nachgezogen").arg(column)));
+
+        // Keine automatische Umstellung (Entscheidung 12.12.2026): die URL
+        // bleibt, das Kürzel ist leer — die Aktie läuft wie bisher.
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QVERIFY(q.exec("SELECT daily_values_url, daily_values_symbol FROM shares WHERE guid = 'mig-sym'"));
+        QVERIFY(q.next());
+        QCOMPARE(q.value(0).toString(),
+                 QStringLiteral("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from={0}"));
+        QVERIFY(!q.value(1).isValid() || q.value(1).toString().isEmpty());
+
+        // Zweites Öffnen legt die Spalten nicht erneut an.
+        Database::instance().close();
+        QVERIFY(Database::instance().open(dbPath));
+        const QStringList again = shareColumns();
+        for (const QString& column : shareSymbolColumns())
+            QCOMPARE(again.count(column), 1);
+
+        Database::instance().close();
+        QVERIFY(Database::instance().open(":memory:")); // Ausgangszustand wiederherstellen
+    }
+
     void test_migration_dividendColumns_isIdempotent()
     {
         // Zweimaliges Öffnen nach der Migration darf die Spalten nicht

@@ -335,8 +335,10 @@ add_test(NAME tst_numberparser COMMAND tst_numberparser)
 # URL-Bau fuer Kurs und Tageswerte (Refactor v1.33.1, 12.12.2026, siehe
 # ARCHITECTURE.md, "URL-Bau fuer Kurs und Tageswerte (ShareApiUrl)"). Die
 # Tests zu buildDailyValuesUrl() standen vorher in tst_mainwindow.
-# Header-only und zustandslos, deshalb keine .cpp aus app/ im Ziel; nur die
-# Aufzaehlung ShareParsingType kommt aus models/ShareObject.h.
+# Header-only und zustandslos, deshalb keine .cpp aus app/ im Ziel; aus
+# models/ShareObject.h werden nur die Aufzaehlung ShareParsingType und die
+# inline-Zugriffe gebraucht (seit v1.34.0 auch Kuerzel/Zusatz fuer die
+# zentralen URL-Vorlagen).
 qt_add_executable(tst_shareapiurl tst_shareapiurl.cpp)
 
 target_include_directories(tst_shareapiurl

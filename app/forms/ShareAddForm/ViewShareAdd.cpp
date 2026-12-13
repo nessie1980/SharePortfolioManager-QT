@@ -8,7 +8,7 @@
 #include "../../utils/ValueFormatter.h"
 #include "../../utils/NumericFieldValidator.h"
 #include "../../config/AppSettings.h"
-#include "../../utils/ShareApiSource.h"
+#include "../../widgets/DataSourceEditor.h"
 #include "../../core/DocumentRootMigrator.h"
 #include "../../utils/DocumentFieldValue.h"
 #include "../UiConstants.h"
@@ -59,6 +59,18 @@ void ViewShareAdd::setupUi()
 
     mainLayout->addLayout(contentRow, 1);
     mainLayout->addWidget(createButtonBar());
+
+    // ISIN, WKN und Art der Aktie fliessen in Vorschau und Vorbelegung der
+    // Datenquellen ein (v1.34.0, z. B. EODHD-Fonds: <ISIN>.EUFUND).
+    const auto updateIdentity = [this]() {
+        for (DataSourceEditor* editor : { m_marketSource, m_dailySource })
+            editor->setShareIdentity(m_isin->text(), m_wkn->text(), shareType());
+    };
+    connect(m_isin, &QLineEdit::textChanged, this, updateIdentity);
+    connect(m_wkn,  &QLineEdit::textChanged, this, updateIdentity);
+    connect(m_shareType, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, updateIdentity);
+    updateIdentity();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -162,61 +174,51 @@ QGroupBox* ViewShareAdd::createDataSourcesGroup()
     grid->setContentsMargins(8, 8, 8, 10);
     int row = 0;
 
-    m_marketUrl = new QLineEdit; m_marketUrl->setPlaceholderText(tr("https://…"));
-    m_marketParsing = new QComboBox;
-    // Seit v1.33.0 mit hinterlegtem ShareParsingType-Wert wie in
-    // ViewShareEdit — vorher wurde die Auswahl über die Listenposition (0/1/2)
-    // zurückgerechnet, was bei jeder neuen Quelle stillschweigend verrutscht.
-    m_marketParsing->addItem(QStringLiteral("Regex"),      static_cast<int>(ShareParsingType::Regex));
-    m_marketParsing->addItem(QStringLiteral("ApiYahoo"),   static_cast<int>(ShareParsingType::ApiYahoo));
-    m_marketParsing->addItem(QStringLiteral("ApiOnVista"), static_cast<int>(ShareParsingType::ApiOnVista));
-    auto* mRow = new QWidget;
-    auto* mRowL = new QHBoxLayout(mRow);
-    mRowL->setContentsMargins(0,0,0,0); mRowL->setSpacing(4);
-    mRowL->addWidget(m_marketUrl, 1); mRowL->addWidget(m_marketParsing);
-    m_statusLabels["marketUrl"] = addRow(grid, row, tr("Markt-Werte-Webseite:"), mRow);
-    m_inputWidgets["marketUrl"]  = m_marketUrl;
+    // v1.34.0: Quelle, Kürzel/eigene URL, Vorschau und Schlüssel-Stand je
+    // Verwendung über DataSourceEditor — dieselbe Logik wie in ViewShareEdit.
+    // Seit v1.33.0 tragen die Listen-Einträge ihren ShareParsingType-Wert;
+    // EODHD vorerst nur bei den Tageswerten (siehe ShareApiSource.h).
+    m_marketSource = new DataSourceEditor(
+        ShareApiUrl::Usage::MarketPrice,
+        { ShareParsingType::Regex, ShareParsingType::ApiYahoo, ShareParsingType::ApiOnVista },
+        /*offerSuggestion=*/false, this);
+    m_marketSource->setObjectName(QStringLiteral("marketPriceSource"));
+    m_dailySource = new DataSourceEditor(
+        ShareApiUrl::Usage::DailyValues,
+        { ShareParsingType::Regex, ShareParsingType::ApiYahoo, ShareParsingType::ApiOnVista,
+          ShareParsingType::ApiEodhd },
+        /*offerSuggestion=*/false, this);
+    m_dailySource->setObjectName(QStringLiteral("dailyValuesSource"));
 
-    m_marketApiKey = new QLineEdit; m_marketApiKey->setPlaceholderText(tr("API-Schlüssel"));
-    // Nur Anzeige wie in ViewShareEdit: der Key kommt aus "API-Einstellung",
-    // eine Eingabe hier wurde nie übernommen (v1.33.0).
-    m_marketApiKey->setReadOnly(true);
-    m_marketApiKey->setEnabled(false);
-    auto* mkLabel = new QLabel(tr("API-Schlüssel:"));
-    mkLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    mkLabel->setStyleSheet("color: gray;");
-    grid->addWidget(mkLabel,        row, 0);
-    grid->addWidget(m_marketApiKey, row, 1, 1, 2);
-    ++row;
-    connect(m_marketParsing, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &ViewShareAdd::onMarketParsingTypeChanged);
+    auto addKeyRow = [&](DataSourceEditor* editor) {
+        // Nur Anzeige: hinterlegt / fehlt / nicht nötig (Nessies Entscheidung
+        // 12.12.2026) — der Schlüssel selbst wird unter "API-Einstellung" gepflegt.
+        auto* keyLabel = new QLabel(tr("API-Schlüssel:"));
+        keyLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        keyLabel->setStyleSheet("color: gray;");
+        grid->addWidget(keyLabel,                row, 0);
+        grid->addWidget(editor->keyStateLabel(), row, 1, 1, 2);
+        ++row;
+    };
 
-    m_dailyUrl = new QLineEdit; m_dailyUrl->setPlaceholderText(tr("https://…"));
-    m_dailyParsing = new QComboBox;
-    m_dailyParsing->addItem(QStringLiteral("Regex"),      static_cast<int>(ShareParsingType::Regex));
-    m_dailyParsing->addItem(QStringLiteral("ApiYahoo"),   static_cast<int>(ShareParsingType::ApiYahoo));
-    m_dailyParsing->addItem(QStringLiteral("ApiOnVista"), static_cast<int>(ShareParsingType::ApiOnVista));
-    // EODHD (ergänzt v1.33.0) vorerst nur für die Tageswerte, siehe
-    // ShareApiSource.h.
-    m_dailyParsing->addItem(QStringLiteral("ApiEodhd"),   static_cast<int>(ShareParsingType::ApiEodhd));
-    auto* dRow = new QWidget;
-    auto* dRowL = new QHBoxLayout(dRow);
-    dRowL->setContentsMargins(0,0,0,0); dRowL->setSpacing(4);
-    dRowL->addWidget(m_dailyUrl, 1); dRowL->addWidget(m_dailyParsing);
-    m_statusLabels["dailyUrl"] = addRow(grid, row, tr("Tages-Werte-Webseite:"), dRow);
-    m_inputWidgets["dailyUrl"]  = m_dailyUrl;
+    addRow(grid, row, tr("Markt-Werte-Quelle:"), m_marketSource->sourceRow());
+    m_statusLabels["marketUrl"] = addRow(grid, row, tr("Markt-Werte-Webseite:"),
+                                         m_marketSource->urlEdit());
+    m_inputWidgets["marketUrl"]  = m_marketSource->urlEdit();
+    addKeyRow(m_marketSource);
 
-    m_dailyApiKey = new QLineEdit; m_dailyApiKey->setPlaceholderText(tr("API-Schlüssel"));
-    m_dailyApiKey->setReadOnly(true);
-    m_dailyApiKey->setEnabled(false);
-    auto* dkLabel = new QLabel(tr("API-Schlüssel:"));
-    dkLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    dkLabel->setStyleSheet("color: gray;");
-    grid->addWidget(dkLabel,       row, 0);
-    grid->addWidget(m_dailyApiKey, row, 1, 1, 2);
-    ++row;
-    connect(m_dailyParsing, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &ViewShareAdd::onDailyParsingTypeChanged);
+    addRow(grid, row, tr("Tages-Werte-Quelle:"), m_dailySource->sourceRow());
+    m_statusLabels["dailyUrl"] = addRow(grid, row, tr("Tages-Werte-Webseite:"),
+                                        m_dailySource->urlEdit());
+    m_inputWidgets["dailyUrl"]  = m_dailySource->urlEdit();
+    addKeyRow(m_dailySource);
+
+    // Gleiche Quelle für Kurs und Tageswerte: ein eingetragenes Kürzel wird
+    // in das noch leere andere Feld übernommen (Konzept 12.12.2026).
+    connect(m_marketSource, &DataSourceEditor::symbolEditingFinished, this,
+            [this]() { m_dailySource->adoptSymbolFrom(*m_marketSource); });
+    connect(m_dailySource, &DataSourceEditor::symbolEditingFinished, this,
+            [this]() { m_marketSource->adoptSymbolFrom(*m_dailySource); });
 
     return gb;
 }
@@ -505,22 +507,6 @@ void ViewShareAdd::onBrowseDocument()
     m_presenter->onDocumentSelected(path);
 }
 
-void ViewShareAdd::onMarketParsingTypeChanged(int /*index*/)
-{
-    // Seit v1.33.0 wie in ViewShareEdit: Key aus den Einstellungen anzeigen
-    // (zentrale Tabelle ShareApiSource.h), leer und gesperrt bei Regex.
-    const ShareParsingType type = marketPriceParsingType();
-    m_marketApiKey->setEnabled(type != ShareParsingType::Regex);
-    m_marketApiKey->setText(ShareApiSource::apiKeyFor(type));
-}
-
-void ViewShareAdd::onDailyParsingTypeChanged(int /*index*/)
-{
-    const ShareParsingType type = dailyValuesParsingType();
-    m_dailyApiKey->setEnabled(type != ShareParsingType::Regex);
-    m_dailyApiKey->setText(ShareApiSource::apiKeyFor(type));
-}
-
 void ViewShareAdd::recalcDerivedValues()
 {
     // 06.09.2026: hier stand eine eigene Umwandlung, wortgleich zu
@@ -545,10 +531,14 @@ QString  ViewShareAdd::isin()             const { return m_isin->text(); }
 QString  ViewShareAdd::name()             const { return m_name->text(); }
 QDate    ViewShareAdd::listingDate()      const { return m_listingDate->date(); }
 QString  ViewShareAdd::detailsWebsite()   const { return m_detailsWebsite->text(); }
-QString  ViewShareAdd::marketPriceUrl()   const { return m_marketUrl->text(); }
-QString  ViewShareAdd::marketPriceApiKey()const { return m_marketApiKey->text(); }
-QString  ViewShareAdd::dailyValuesUrl()   const { return m_dailyUrl->text(); }
-QString  ViewShareAdd::dailyValuesApiKey()const { return m_dailyApiKey->text(); }
+QString  ViewShareAdd::marketPriceUrl()   const { return m_marketSource->url(); }
+bool     ViewShareAdd::marketPriceUsesOwnUrl() const { return m_marketSource->usesOwnUrl(); }
+QString  ViewShareAdd::marketPriceSymbol()const { return m_marketSource->symbol(); }
+QString  ViewShareAdd::marketPriceExtra() const { return m_marketSource->extra(); }
+QString  ViewShareAdd::dailyValuesUrl()   const { return m_dailySource->url(); }
+bool     ViewShareAdd::dailyValuesUsesOwnUrl() const { return m_dailySource->usesOwnUrl(); }
+QString  ViewShareAdd::dailyValuesSymbol()const { return m_dailySource->symbol(); }
+QString  ViewShareAdd::dailyValuesExtra() const { return m_dailySource->extra(); }
 QString  ViewShareAdd::orderNumber()      const { return m_orderNumber->text(); }
 QString  ViewShareAdd::documentPath()     const { return m_documentPath->text(); }
 QString  ViewShareAdd::dividendInterval() const { return m_divInterval->currentText(); }
@@ -588,12 +578,12 @@ ShareType ViewShareAdd::shareType() const
 
 ShareParsingType ViewShareAdd::marketPriceParsingType() const
 {
-    return static_cast<ShareParsingType>(m_marketParsing->currentData().toInt());
+    return m_marketSource->source();
 }
 
 ShareParsingType ViewShareAdd::dailyValuesParsingType() const
 {
-    return static_cast<ShareParsingType>(m_dailyParsing->currentData().toInt());
+    return m_dailySource->source();
 }
 
 QDateTime ViewShareAdd::buyDateTime() const
@@ -776,9 +766,6 @@ void ViewShareAdd::setUiBusy(bool busy)
     } else {
         QApplication::restoreOverrideCursor();
         m_parseProgress->setValue(100);
-        // Re-apply API key state (may have been wrongly re-enabled by parent enable)
-        m_marketApiKey->setDisabled(marketPriceParsingType() == ShareParsingType::Regex);
-        m_dailyApiKey->setDisabled(dailyValuesParsingType() == ShareParsingType::Regex);
         if (m_formPanel) m_formPanel->update();
         update();
     }
@@ -839,8 +826,9 @@ void ViewShareAdd::markMissingFieldsAsFailed()
         { QStringLiteral("name"),         lineOk(m_name)                                     },
         { QStringLiteral("listingDate"),  m_listingDate->date() < QDate::currentDate()       },
         { QStringLiteral("detailsWebsite"), lineOk(m_detailsWebsite)                         },
-        { QStringLiteral("marketUrl"),    lineOk(m_marketUrl)                                },
-        { QStringLiteral("dailyUrl"),     lineOk(m_dailyUrl)                                 },
+        // v1.34.0: eigene URL nicht leer bzw. Kürzel (und ggf. Zusatz) gesetzt.
+        { QStringLiteral("marketUrl"),    m_marketSource->isComplete()                       },
+        { QStringLiteral("dailyUrl"),     m_dailySource->isComplete()                        },
         { QStringLiteral("date"),         m_buyDate->date().isValid()                        },
         { QStringLiteral("depotNumber"),  !m_depotNumber->currentData().toString().isEmpty() },
         { QStringLiteral("orderNumber"),  lineOk(m_orderNumber)                              },
@@ -887,8 +875,8 @@ bool ViewShareAdd::hasMissingRequiredFields(QStringList& missingFields) const
     if (m_listingDate->date() >= QDate::currentDate())
                                      missingFields.append(tr("Börsennotierung"));
     if (lineEmpty(m_detailsWebsite)) missingFields.append(tr("Details-Webseite"));
-    if (lineEmpty(m_marketUrl))      missingFields.append(tr("Markt-Werte-Webseite"));
-    if (lineEmpty(m_dailyUrl))       missingFields.append(tr("Tages-Werte-Webseite"));
+    if (!m_marketSource->isComplete()) missingFields.append(tr("Markt-Werte-Webseite"));
+    if (!m_dailySource->isComplete())  missingFields.append(tr("Tages-Werte-Webseite"));
     if (!m_buyDate->date().isValid())missingFields.append(tr("Datum"));
     if (m_depotNumber->currentData().toString().isEmpty())
                                      missingFields.append(tr("Depotnummer"));

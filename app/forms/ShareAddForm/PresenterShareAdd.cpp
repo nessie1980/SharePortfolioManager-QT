@@ -5,6 +5,7 @@
 #include "../../utils/PdfTextExtractor.h"   // converterInfo()/converterMissingMessage()
 #include "../../config/DocumentFieldNames.h"
 #include "../../utils/DocumentClassifier.h"
+#include "../../utils/ShareApiUrl.h"
 
 #include <QTimer>
 #include <QUuid>
@@ -276,6 +277,11 @@ void PresenterShareAdd::onSave()
     share.setDailyValuesUrl(m_view->dailyValuesUrl().trimmed());
     share.setDailyValuesParsingType(m_view->dailyValuesParsingType());
     share.setDailyValuesEncoding(QStringLiteral("UTF-8"));
+    // v1.34.0: leer bei eigener URL — die View liefert dann kein Kürzel.
+    share.setMarketPriceSymbol(m_view->marketPriceSymbol());
+    share.setMarketPriceExtra(m_view->marketPriceExtra());
+    share.setDailyValuesSymbol(m_view->dailyValuesSymbol());
+    share.setDailyValuesExtra(m_view->dailyValuesExtra());
 
     // ── Build BuyObject ───────────────────────────────────────────────────
     const QString buyGuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -409,11 +415,27 @@ QString PresenterShareAdd::validateInput() const
     if (m_view->depotNumber().trimmed().isEmpty())
         return QObject::tr("Bitte eine Depotnummer aus der Liste wählen.");
 
-    if (m_view->marketPriceUrl().trimmed().isEmpty())
-        return QObject::tr("Bitte die Markt-Werte-Webseite eingeben.");
+    // Datenquellen (v1.34.0): eigene URL wie bisher Pflicht; im
+    // Vorlagen-Modus prüft ShareApiUrl Kürzel, Zusatz und Vorlage.
+    if (m_view->marketPriceUsesOwnUrl()) {
+        if (m_view->marketPriceUrl().trimmed().isEmpty())
+            return QObject::tr("Bitte die Markt-Werte-Webseite eingeben.");
+    } else if (const QString error = ShareApiUrl::checkTemplateInput(
+                   m_view->marketPriceParsingType(), ShareApiUrl::Usage::MarketPrice,
+                   m_view->marketPriceSymbol(), m_view->marketPriceExtra());
+               !error.isEmpty()) {
+        return error;
+    }
 
-    if (m_view->dailyValuesUrl().trimmed().isEmpty())
-        return QObject::tr("Bitte die Tages-Werte-Webseite eingeben.");
+    if (m_view->dailyValuesUsesOwnUrl()) {
+        if (m_view->dailyValuesUrl().trimmed().isEmpty())
+            return QObject::tr("Bitte die Tages-Werte-Webseite eingeben.");
+    } else if (const QString error = ShareApiUrl::checkTemplateInput(
+                   m_view->dailyValuesParsingType(), ShareApiUrl::Usage::DailyValues,
+                   m_view->dailyValuesSymbol(), m_view->dailyValuesExtra());
+               !error.isEmpty()) {
+        return error;
+    }
 
     if (m_view->volume() <= 0.0)
         return QObject::tr("Anteile müssen größer als 0 sein.");

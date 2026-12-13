@@ -6,7 +6,7 @@
 #include "ModelShareEdit.h"
 #include "../../IconProvider.h"
 #include "../../config/AppSettings.h"
-#include "../../utils/ShareApiSource.h"
+#include "../../widgets/DataSourceEditor.h"
 #include "../UiConstants.h"
 
 // ── BuysForm ──────────────────────────────────────────────────────────────────
@@ -236,47 +236,37 @@ QGroupBox* ViewShareEdit::createGeneralGroup()
     m_detailsWebsite->setPlaceholderText(tr("https://…"));
     addRow(grid, row, tr("Details-Webseite:"), m_detailsWebsite);
 
-    // Markt-Wert-Webseite + parsing combo
-    m_marketUrl     = new QLineEdit; m_marketUrl->setPlaceholderText(tr("https://…"));
-    m_marketParsing = new QComboBox;
-    m_marketParsing->addItem(QStringLiteral("Regex"),      static_cast<int>(ShareParsingType::Regex));
-    m_marketParsing->addItem(QStringLiteral("ApiYahoo"),   static_cast<int>(ShareParsingType::ApiYahoo));
-    m_marketParsing->addItem(QStringLiteral("ApiOnVista"), static_cast<int>(ShareParsingType::ApiOnVista));
-    auto* marketWidget = new QWidget;
-    auto* marketLayout = new QHBoxLayout(marketWidget);
-    marketLayout->setContentsMargins(0, 0, 0, 0);
-    marketLayout->setSpacing(4);
-    marketLayout->addWidget(m_marketUrl, 1);
-    marketLayout->addWidget(m_marketParsing, 0);
-    addRow(grid, row, tr("Markt-Wert-Webseite:"), marketWidget);
+    // Datenquellen (v1.34.0): Quelle, Kürzel/eigene URL, Vorschau,
+    // Schlüssel-Stand und — nur hier — der Hinweis "Auf Kürzel umstellen",
+    // wenn eine gespeicherte eigene URL zur Vorlage passt. Umgestellt wird
+    // nur von Hand und erst mit "Speichern" (Nessies Entscheidung
+    // 12.12.2026). EODHD vorerst nur bei den Tageswerten.
+    m_marketSource = new DataSourceEditor(
+        ShareApiUrl::Usage::MarketPrice,
+        { ShareParsingType::Regex, ShareParsingType::ApiYahoo, ShareParsingType::ApiOnVista },
+        /*offerSuggestion=*/true, this);
+    m_marketSource->setObjectName(QStringLiteral("marketPriceSource"));
+    m_dailySource = new DataSourceEditor(
+        ShareApiUrl::Usage::DailyValues,
+        { ShareParsingType::Regex, ShareParsingType::ApiYahoo, ShareParsingType::ApiOnVista,
+          ShareParsingType::ApiEodhd },
+        /*offerSuggestion=*/true, this);
+    m_dailySource->setObjectName(QStringLiteral("dailyValuesSource"));
 
-    m_marketApiKey = new QLineEdit;
-    m_marketApiKey->setReadOnly(true);
-    m_marketApiKey->setEnabled(false);
-    addRow(grid, row, tr("API Schlüssel:"), m_marketApiKey);
+    for (DataSourceEditor* editor : { m_marketSource, m_dailySource }) {
+        const bool market = (editor == m_marketSource);
+        addRow(grid, row, market ? tr("Markt-Wert-Quelle:") : tr("Tages-Werte-Quelle:"),
+               editor->sourceRow());
+        addRow(grid, row, market ? tr("Markt-Wert-Webseite:") : tr("Tages-Werte-Webseite:"),
+               editor->urlEdit());
+        grid->addWidget(editor->suggestionRow(), row++, 1);
+        addRow(grid, row, tr("API Schlüssel:"), editor->keyStateLabel());
+    }
 
-    // Tages-Werte-Webseite + parsing combo
-    m_dailyUrl     = new QLineEdit; m_dailyUrl->setPlaceholderText(tr("https://…"));
-    m_dailyParsing = new QComboBox;
-    m_dailyParsing->addItem(QStringLiteral("Regex"),      static_cast<int>(ShareParsingType::Regex));
-    m_dailyParsing->addItem(QStringLiteral("ApiYahoo"),   static_cast<int>(ShareParsingType::ApiYahoo));
-    m_dailyParsing->addItem(QStringLiteral("ApiOnVista"), static_cast<int>(ShareParsingType::ApiOnVista));
-    // EODHD (ergänzt v1.33.0) vorerst nur für die Tageswerte — die
-    // Kurs-Liste oben bekommt den Eintrag erst, wenn EODHD auch aktuelle
-    // Kurse liefert (eigener späterer Block, siehe ShareApiSource.h).
-    m_dailyParsing->addItem(QStringLiteral("ApiEodhd"),   static_cast<int>(ShareParsingType::ApiEodhd));
-    auto* dailyWidget = new QWidget;
-    auto* dailyLayout = new QHBoxLayout(dailyWidget);
-    dailyLayout->setContentsMargins(0, 0, 0, 0);
-    dailyLayout->setSpacing(4);
-    dailyLayout->addWidget(m_dailyUrl, 1);
-    dailyLayout->addWidget(m_dailyParsing, 0);
-    addRow(grid, row, tr("Tages-Werte-Webseite:"), dailyWidget);
-
-    m_dailyApiKey = new QLineEdit;
-    m_dailyApiKey->setReadOnly(true);
-    m_dailyApiKey->setEnabled(false);
-    addRow(grid, row, tr("API Schlüssel:"), m_dailyApiKey);
+    connect(m_marketSource, &DataSourceEditor::symbolEditingFinished, this,
+            [this]() { m_dailySource->adoptSymbolFrom(*m_marketSource); });
+    connect(m_dailySource, &DataSourceEditor::symbolEditingFinished, this,
+            [this]() { m_marketSource->adoptSymbolFrom(*m_dailySource); });
 
     // Länder-Info
     m_countryInfo = new QComboBox;
@@ -313,10 +303,10 @@ QGroupBox* ViewShareEdit::createGeneralGroup()
     btnLayout->addWidget(m_btnClose);
     grid->addWidget(btnRow, row++, 0, 1, 3);
 
-    connect(m_marketParsing, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &ViewShareEdit::onMarketParsingTypeChanged);
-    connect(m_dailyParsing,  QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &ViewShareEdit::onDailyParsingTypeChanged);
+    // Art der Aktie fliesst in Vorschau und Vorbelegung der Datenquellen ein
+    // (EODHD-Fonds: <ISIN>.EUFUND). WKN und ISIN sind hier nicht editierbar.
+    connect(m_shareType, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [this](int) { updateDataSourceIdentity(); });
 
     return gb;
 }
@@ -492,16 +482,12 @@ void ViewShareEdit::loadShare(const ShareObject& share)
         rb->setChecked(true);
 
     m_detailsWebsite->setText(share.detailsWebSiteUrl());
-    m_marketUrl->setText(share.marketPriceUrl());
-    m_dailyUrl->setText(share.dailyValuesUrl());
 
-    onMarketParsingTypeChanged(m_marketParsing->currentIndex());
-    onDailyParsingTypeChanged(m_dailyParsing->currentIndex());
-
-    const int mIdx = m_marketParsing->findData(static_cast<int>(share.marketPriceParsingType()));
-    if (mIdx >= 0) m_marketParsing->setCurrentIndex(mIdx);
-    const int dIdx = m_dailyParsing->findData(static_cast<int>(share.dailyValuesParsingType()));
-    if (dIdx >= 0) m_dailyParsing->setCurrentIndex(dIdx);
+    // v1.34.0: leeres Kürzel = eigene URL (Häkchen gesetzt), sonst Vorlage.
+    m_marketSource->load(share.marketPriceParsingType(), share.marketPriceSymbol(),
+                         share.marketPriceExtra(), share.marketPriceUrl());
+    m_dailySource->load(share.dailyValuesParsingType(), share.dailyValuesSymbol(),
+                        share.dailyValuesExtra(), share.dailyValuesUrl());
 
     const int ciIdx = m_countryInfo->findText(share.marketPriceEncoding().isEmpty()
                                               ? QStringLiteral("de-DE")
@@ -510,6 +496,14 @@ void ViewShareEdit::loadShare(const ShareObject& share)
 
     const int stIdx = m_shareType->findData(static_cast<int>(share.shareType()));
     if (stIdx >= 0) m_shareType->setCurrentIndex(stIdx);
+
+    updateDataSourceIdentity();
+}
+
+void ViewShareEdit::updateDataSourceIdentity()
+{
+    for (DataSourceEditor* editor : { m_marketSource, m_dailySource })
+        editor->setShareIdentity(m_isin->text(), m_wkn->text(), shareType());
 }
 
 // ── IViewShareEdit: aggregate setters ────────────────────────────────────────
@@ -646,19 +640,23 @@ QString ViewShareEdit::countryInfo() const
 }
 
 QString ViewShareEdit::detailsWebsite()    const { return m_detailsWebsite->text(); }
-QString ViewShareEdit::marketPriceUrl()    const { return m_marketUrl->text(); }
-QString ViewShareEdit::marketPriceApiKey() const { return m_marketApiKey->text(); }
-QString ViewShareEdit::dailyValuesUrl()    const { return m_dailyUrl->text(); }
-QString ViewShareEdit::dailyValuesApiKey() const { return m_dailyApiKey->text(); }
+QString ViewShareEdit::marketPriceUrl()        const { return m_marketSource->url(); }
+bool    ViewShareEdit::marketPriceUsesOwnUrl() const { return m_marketSource->usesOwnUrl(); }
+QString ViewShareEdit::marketPriceSymbol()     const { return m_marketSource->symbol(); }
+QString ViewShareEdit::marketPriceExtra()      const { return m_marketSource->extra(); }
+QString ViewShareEdit::dailyValuesUrl()        const { return m_dailySource->url(); }
+bool    ViewShareEdit::dailyValuesUsesOwnUrl() const { return m_dailySource->usesOwnUrl(); }
+QString ViewShareEdit::dailyValuesSymbol()     const { return m_dailySource->symbol(); }
+QString ViewShareEdit::dailyValuesExtra()      const { return m_dailySource->extra(); }
 
 ShareParsingType ViewShareEdit::marketPriceParsingType() const
 {
-    return static_cast<ShareParsingType>(m_marketParsing->currentData().toInt());
+    return m_marketSource->source();
 }
 
 ShareParsingType ViewShareEdit::dailyValuesParsingType() const
 {
-    return static_cast<ShareParsingType>(m_dailyParsing->currentData().toInt());
+    return m_dailySource->source();
 }
 
 ShareUpdateType ViewShareEdit::updateType() const
@@ -667,18 +665,6 @@ ShareUpdateType ViewShareEdit::updateType() const
 }
 
 // ── Slots ─────────────────────────────────────────────────────────────────────
-
-void ViewShareEdit::onMarketParsingTypeChanged(int /*index*/)
-{
-    // Seit v1.33.0 über die zentrale Tabelle in ShareApiSource.h statt einer
-    // eigenen switch-Weiche je Feld — leer für Regex.
-    m_marketApiKey->setText(ShareApiSource::apiKeyFor(marketPriceParsingType()));
-}
-
-void ViewShareEdit::onDailyParsingTypeChanged(int /*index*/)
-{
-    m_dailyApiKey->setText(ShareApiSource::apiKeyFor(dailyValuesParsingType()));
-}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

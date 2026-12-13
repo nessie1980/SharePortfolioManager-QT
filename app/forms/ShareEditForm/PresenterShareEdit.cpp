@@ -2,6 +2,7 @@
 // Copyright (c) 2017 nessie1980 (nessie1980@gmx.de)
 #include "PresenterShareEdit.h"
 #include "../../utils/ShareUpdateRules.h"
+#include "../../utils/ShareApiUrl.h"
 
 #include <QUuid>
 
@@ -52,6 +53,12 @@ void PresenterShareEdit::onSave()
     share.setMarketPriceUrl(m_view->marketPriceUrl().trimmed());
     share.setDailyValuesParsingType(m_view->dailyValuesParsingType());
     share.setDailyValuesUrl(m_view->dailyValuesUrl().trimmed());
+    // v1.34.0: Kürzel gesetzt = Vorlage, leer = eigene URL. Die URL-Felder
+    // oben bleiben dabei erhalten (Zurückstellen verliert nichts).
+    share.setMarketPriceSymbol(m_view->marketPriceSymbol());
+    share.setMarketPriceExtra(m_view->marketPriceExtra());
+    share.setDailyValuesSymbol(m_view->dailyValuesSymbol());
+    share.setDailyValuesExtra(m_view->dailyValuesExtra());
     share.setDetailsWebSiteUrl(m_view->detailsWebsite().trimmed());
 
     if (!m_model->saveShare(share)) {
@@ -192,6 +199,24 @@ QString PresenterShareEdit::validateInput() const
             "abrufen. Ohne Tageswert-Historie fehlt ihr die Kurshistorie und "
             "sie wird aus dem Depotwert-Chart ausgeschlossen.\n\n"
             "Bitte \"Beide\" oder \"Tages-Werte\" wählen.");
+    }
+
+    // Datenquellen (v1.34.0): geprüft wird nur der Vorlagen-Modus. Eine
+    // eigene URL wurde hier nie verlangt — eine Aktie mit leerer Altbestands-
+    // URL bleibt bearbeitbar, wie bisher.
+    if (!m_view->marketPriceUsesOwnUrl()) {
+        const QString error = ShareApiUrl::checkTemplateInput(
+            m_view->marketPriceParsingType(), ShareApiUrl::Usage::MarketPrice,
+            m_view->marketPriceSymbol(), m_view->marketPriceExtra());
+        if (!error.isEmpty())
+            return error;
+    }
+    if (!m_view->dailyValuesUsesOwnUrl()) {
+        const QString error = ShareApiUrl::checkTemplateInput(
+            m_view->dailyValuesParsingType(), ShareApiUrl::Usage::DailyValues,
+            m_view->dailyValuesSymbol(), m_view->dailyValuesExtra());
+        if (!error.isEmpty())
+            return error;
     }
 
     return QString();

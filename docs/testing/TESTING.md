@@ -273,6 +273,14 @@ Aktualisierung" ab:
 | `test_maxLastInternetUpdate_returnsLatestAcrossShares` | Zwei Aktien mit unterschiedlichen Zeitstempeln → jüngerer Wert wird geliefert (ISO-8601-String-Vergleich) |
 | `test_maxLastInternetUpdate_ignoresSharesNeverUpdated` | Eine aktualisierte + eine nie aktualisierte Aktie → Ergebnis ist der Wert der aktualisierten Aktie, nicht leer |
 
+Kürzel und Zusatz je Verwendung (ergänzt 12.12.2026, v1.34.0,
+`tst_sharerepository.cpp`):
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_symbolAndExtra_roundTripInsertAndUpdate` | Kürzel/Zusatz über `insert()` und `update()` gespeichert und gelesen; Zurückstellen auf leer bleibt leer |
+| `test_symbolColumns_nullReadsAsEmpty` | NULL in den Spalten (Portfolios nach der Migration) ergibt leeres Kürzel, also eigene URL |
+
 Regressionstest `test_totalPayoutWithTaxes_matchesDoubleRoundedDividendObjectSum`
 (tst_dividendrepository.cpp): Verifiziert, dass `DividendRepository::totalPayoutWithTaxes()`
 bei Fremdwährungs-Dividenden dieselbe zweistufige Rundung anwendet wie
@@ -374,6 +382,14 @@ häufigsten eintritt: jedes weitere Öffnen eines bereits migrierten Portfolios.
 Ein zweites `ALTER TABLE` mit demselben Spaltennamen wäre ein SQL-Fehler und
 liesse `open()` scheitern — die Anwendung würde also ab dem zweiten Start nicht
 mehr hochkommen.
+
+Kürzel- und Zusatz-Spalten in `shares` (ergänzt 12.12.2026, v1.34.0, siehe
+ARCHITECTURE.md, "Zentrale URL-Vorlagen und Kuerzel je Aktie"):
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_shares_has_symbol_and_extra_columns` | Die vier Spalten sind nach `open()` vorhanden |
+| `test_migration_addsMissingShareSymbolColumns_keepsUrls` | Alte `shares`-Tabelle ohne die Spalten → nachgezogen, URL unverändert, Kürzel leer (keine automatische Umstellung); zweites Öffnen legt nichts doppelt an |
 
 Depotnummer-Migration (ergänzt 18.09.2026, siehe ARCHITECTURE.md,
 "Depotnummern im alten Format (Nummer - Bank)"):
@@ -1008,10 +1024,19 @@ ViewShareAdd:
 | `test_viewShareAdd_recalc_kurswert` | Kurswert = Anteile × Kurs via textChanged | `volume()` × `price()` = Kurswert |
 | `test_viewShareAdd_recalc_gesGebuehren` | Ges. Gebühren = Provision + Courtage + Handelsplatz | Summe korrekt |
 | `test_viewShareAdd_recalc_endbetrag` | Endbetrag = Kurswert + Ges. Gebühren − Rabatt | Korrekte Endformel |
-| `test_viewShareAdd_marketApiKey_disabledForRegex` | API-Key-Feld deaktiviert im Regex-Modus | `isEnabled()` = false |
-| `test_viewShareAdd_dailyApiKey_enabledForApiYahoo` | Tages-API-Key aktiv bei Yahoo-Modus | `isEnabled()` = true |
-| `test_viewShareAdd_dailyParsing_eodhdSelectable_keyFromSettings` (**11.12.2026**) | Tageswerte-Liste auf "ApiEodhd" (über `findData()`) | `dailyValuesParsingType()` = `ApiEodhd`, Key aus `AppSettings` |
-| `test_viewShareAdd_marketParsing_offersNoEodhd_mapsByValue` (**11.12.2026**) | Kurs-Liste ohne "ApiEodhd"; Auswahl Yahoo, dann Regex | Typ wird über den hinterlegten Wert gelesen, nicht die Position; Key bei Yahoo gesetzt, bei Regex leer |
+| `test_viewShareAdd_keyState_regexNotNeeded` (**12.12.2026**, ersetzt die beiden API-Key-Feld-Tests) | Regex (Vorgabe) | Schlüssel-Stand "nicht nötig" |
+| `test_viewShareAdd_dailyParsing_eodhdSelectable_keyStateFromSettings` (**11.12.2026**, angepasst 12.12.2026) | Tageswerte-Liste auf "ApiEodhd" (über `findData()`), Schlüssel gesetzt | `dailyValuesParsingType()` = `ApiEodhd`, Schlüssel-Stand "hinterlegt ✓" |
+| `test_viewShareAdd_dailyParsing_eodhdWithoutKey_reportsMissing` (**12.12.2026**) | EODHD ohne Schlüssel | Schlüssel-Stand beginnt mit "fehlt" |
+| `test_viewShareAdd_marketParsing_offersNoEodhd_mapsByValue` (**11.12.2026**, angepasst 12.12.2026) | Kurs-Liste ohne "ApiEodhd"; Auswahl Yahoo, dann Regex | Typ über den hinterlegten Wert; Schlüssel-Stand "hinterlegt ✓" bzw. "nicht nötig" |
+| `test_viewShareAdd_regex_usesOwnUrlWithoutSymbolField` (**12.12.2026**) | Regex | eigene URL, Kürzel-Feld und Häkchen ausgeblendet, URL editierbar |
+| `test_viewShareAdd_eodhd_templateModeShowsPreview` (**12.12.2026**) | EODHD gewählt, Kürzel `EUNL.XETRA` | Vorlagen-Modus, vorher unvollständig; URL-Feld nur lesend mit `…/EUNL.XETRA?fmt=json&from=<heute − 1 Jahr>` |
+| `test_viewShareAdd_ownUrlCheck_keepsTypedUrl` (**12.12.2026**) | eigene URL getippt, EODHD + Kürzel, dann "eigene URL" angehakt | getippte URL wieder im Feld, Kürzel leer |
+| `test_viewShareAdd_eodhdFund_prefillsIsinEufund` (**12.12.2026**) | Art "Fond", ISIN gesetzt, Quelle EODHD | Kürzel `<ISIN>.EUFUND` |
+| `test_viewShareAdd_sameSource_adoptsSymbol` (**12.12.2026**) | Kurs und Tageswerte Yahoo, Kurs-Kürzel eingetragen | Tageswerte-Kürzel übernommen |
+| `test_viewShareAdd_templateModeWithoutSymbol_isMissing` (**12.12.2026**) | EODHD ohne Kürzel | "Tages-Werte-Webseite" fehlt |
+| `test_presenterShareAdd_onSave_templateMode_savesSymbol` (**12.12.2026**) | Stub: Tageswerte EODHD im Vorlagen-Modus | Aktie mit Kürzel gespeichert, eigene URL bleibt |
+| `test_presenterShareAdd_onSave_templateMode_invalidSymbol_showsError` (**12.12.2026**) | Kurs-Kürzel mit Leerzeichen | Meldung "Kurs: … Leerzeichen", kein Speichern |
+| `test_presenterShareAdd_onSave_ownUrlEmpty_showsError` (**12.12.2026**) | eigene Tageswerte-URL leer | bisheriger Wortlaut "Bitte die Tages-Werte-Webseite eingeben." |
 | `test_viewShareAdd_hasMissingRequiredFields_initiallyTrue` | Direkt nach Konstruktion fehlen Pflichtfelder | `hasMissingRequiredFields()` = true |
 | `test_viewShareAdd_hasMissingRequiredFields_falseAfterAllOk` | Nach Setzen aller Pflichtfelder | `hasMissingRequiredFields()` = false |
 | `test_viewShareAdd_onParseFinished_setsInfoOnUntouched` | Parse-Ergebnis befüllt unberührte Felder | Felder enthalten geparste Werte |
@@ -1352,10 +1377,16 @@ ViewShareEdit:
 | `test_viewShareEdit_setTotalProfitLoss_zeroNoColor` | Wechsel zu 0 → kein StyleSheet | Kein "red"/"green" nach Reset auf 0 |
 | `test_viewShareEdit_setTotalDividends_setsField` | Dividenden-Feld gesetzt | Formatierter Wert gefunden |
 | `test_viewShareEdit_setTotalBrokerages_setsField` | Kosten-Feld gesetzt | Formatierter Wert gefunden |
-| `test_viewShareEdit_marketApiKey_disabledForRegex` | Regex-Modus → API-Key-Feld leer | `marketPriceApiKey()` leer |
-| `test_viewShareEdit_marketApiKey_setFromSettingsForYahoo` | Yahoo-Modus → Key aus AppSettings | `marketPriceApiKey()` = gesetzter Key |
-| `test_viewShareEdit_dailyApiKey_setFromSettingsForOnVista` | OnVista-Modus → Key aus AppSettings | `dailyValuesApiKey()` = gesetzter Key |
-| `test_viewShareEdit_dailyApiKey_setFromSettingsForEodhd` (**11.12.2026**) | EODHD-Modus → Key aus AppSettings | `dailyValuesParsingType()` = `ApiEodhd`, `dailyValuesApiKey()` = gesetzter Key |
+| `test_viewShareEdit_keyState_regexNotNeeded` (**12.12.2026**, ersetzt die vier API-Key-Feld-Tests) | Regex-Modus | Schlüssel-Stand "nicht nötig" |
+| `test_viewShareEdit_keyState_fromSettingsForYahoo` (**12.12.2026**) | Yahoo, Schlüssel gesetzt | "hinterlegt ✓"; der Schlüssel steht in keinem Feld |
+| `test_viewShareEdit_keyState_onVistaOptional` (**12.12.2026**) | OnVista ohne Schlüssel | "nicht hinterlegt" |
+| `test_viewShareEdit_keyState_eodhdWithAndWithoutKey` (**11.12.2026**, angepasst 12.12.2026) | EODHD mit und ohne Schlüssel | "hinterlegt ✓" bzw. "fehlt …" |
+| `test_viewShareEdit_loadShare_withSymbol_templateMode` (**12.12.2026**) | Aktie mit Tageswerte-Kürzel | Vorlagen-Modus, Vorschau aus der EODHD-Vorlage, eigene URL bleibt erhalten |
+| `test_viewShareEdit_loadShare_withoutSymbol_ownUrlMode` (**12.12.2026**) | Aktie ohne Kürzel | eigene URL, Feld editierbar |
+| `test_viewShareEdit_matchingOwnUrl_offersSwitch_keepsUrl` (**12.12.2026**) | eigene EODHD-URL, die zur Vorlage passt | Hinweis mit Kürzel `EUNL.XETRA`; Knopf stellt um, eigene URL bleibt; Zurückstellen bringt sie ins Feld zurück |
+| `test_viewShareEdit_nonMatchingOwnUrl_offersNoSwitch` (**12.12.2026**) | eigene URL mit zusätzlichem Parameter | kein Hinweis |
+| `test_presenterShareEdit_onSave_templateMode_savesSymbolKeepsUrl` (**12.12.2026**) | Stub: Vorlagen-Modus mit Kürzel | gespeicherte Aktie trägt Kürzel und Quelle |
+| `test_presenterShareEdit_onSave_templateModeWithoutSymbol_blocksSave` (**12.12.2026**) | Stub: Vorlagen-Modus ohne Kürzel | kein Speichern, Meldung "Tageswerte: Bitte das Kürzel eintragen." |
 | `test_viewShareEdit_eodhdOfferedForDailyValuesOnly` (**11.12.2026**) | Beide Quellen-Listen | Genau eine (Tageswerte) bietet "ApiEodhd" an |
 | `test_viewShareEdit_refreshSummary_doesNotCrash` | `refreshSummary()` ohne Absturz | Kein Absturz |
 
@@ -3581,6 +3612,21 @@ Aufzaehlung `ShareParsingType` gebraucht.
 | `test_buildDailyValuesUrl_eodhd_xmlEscapedAmpersand_isNormalised` | `&amp;` in der Vorlage | Zu `&` aufgelöst |
 | `test_buildDailyValuesUrl_eodhd_templateWithoutPlaceholder_keptAsIs` | Vorlage ohne `{0}` | Unverändert benutzt |
 | `test_buildDailyValuesUrl_eodhd_emptyTemplate_returnsEmpty` | Leere Vorlage | Leerer String |
+| `test_supportsTemplate_matrix` (**v1.34.0**) | Alle Quellen × Kurs/Tageswerte | Vorlagen nur bei Yahoo (beide) und EODHD (Tageswerte) |
+| `test_defaultTemplates_areValid` (**v1.34.0**) | Eingebaute Vorlagen | `validateTemplate()` ohne Fehler |
+| `test_placeholdersIn_and_templateUsesExtra` (**v1.34.0**) | Vorlage mit drei Platzhaltern | Namen in Reihenfolge, `{ZUSATZ}` erkannt |
+| `test_validateTemplate_rejects` (11 Datenzeilen, **v1.34.0**) | leer, kein http, unbekannter Platzhalter, `{0}`, `{VON}` beim Kurs, `{ZEITRAUM}` bei EODHD, fehlende Pflicht-Platzhalter, `api_token`, Quelle ohne Vorlage | passender Fehlertext |
+| `test_validateTemplate_acceptsOptionalPlaceholders` (**v1.34.0**) | EODHD mit allen optionalen Platzhaltern | gültig |
+| `test_buildDailyValuesUrl_share_eodhdTemplate_noData_maximumHistory` / `…_startsAtLatestDate` (**v1.34.0**) | Kürzel bei EODHD | `from=1900-01-01` bzw. letzter Tag |
+| `test_buildDailyValuesUrl_share_ownUrlIgnoredInTemplateMode` (**v1.34.0**) | Kürzel und eigene URL | Vorlage gilt |
+| `test_buildDailyValuesUrl_share_yahooTemplate_periodCodes` (**v1.34.0**) | Yahoo-Vorlage | `range=20y` bzw. `3mo` |
+| `test_buildMarketPriceUrl_share_yahooTemplate` / `…_symbolIsPercentEncoded` (**v1.34.0**) | Yahoo-Kurs | `symbols=AZHB.F`; `^GDAXI` → `%5EGDAXI` |
+| `test_buildUrls_share_withoutSymbol_useOwnUrlAsBefore` (**v1.34.0**) | ohne Kürzel | Verhalten wie bis v1.33.1, leere Kurs-URL kein Fehler |
+| `test_buildDailyValuesUrl_share_emptyOwnUrl_isReported` (**v1.34.0**) | leere eigene Tageswerte-URL | Fehler "Ungültige Tageswerte-URL" |
+| `test_buildUrls_share_symbolForSourceWithoutTemplate_isError` (**v1.34.0**) | Kürzel bei Regex | Fehler "nicht mit Vorlagen" |
+| `test_fillTemplate_allPlaceholders` / `…_missingExtra_isError` (**v1.34.0**) | eigene Vorlage mit allen Platzhaltern | exakte URL; ohne Zusatz Fehler |
+| `test_checkTemplateInput` (**v1.34.0**) | gültig, leer, Leerzeichen, URL statt Kürzel, Quelle ohne Vorlage | Meldungen mit "Kurs: " bzw. "Tageswerte: " vorn |
+| `test_extractSymbol` (12 Datenzeilen, **v1.34.0**) | gespeicherte URLs (EODHD mit/ohne `fmt`, `&amp;`, zusätzlicher Parameter, ohne Startdatum, anderer Host, Yahoo-Kurs auch umsortiert, Yahoo-Tageswerte mit `%1` und `%2C`, OnVista, EODHD-Kurs, leer) | Kürzel bzw. leer |
 
 ### ValueFormatter (tests/utils/tst_valueformatter.cpp)
 
@@ -4389,6 +4435,8 @@ jedem Test zurueck.
 | `test_onRefreshShare_eodhdDailyValues_upsertsAndKeepsKeyOutOfStatus_viaFakeNetwork` | Einzel-Aktie mit Quelle EODHD und Key | Genau eine Anfrage an `...from=1900-01-01&api_token=<key>`, kein Header; 2 Tageswerte gespeichert (130.52 / 127.59); Erfolgsmeldung, Key nicht im Status-Log |
 | `test_onRefreshAll_eodhdWithoutApiKey_abortsBeforeAnyRequest_viaFakeNetwork` | 2 Aktien, kein Key hinterlegt | Keine einzige Anfrage, Meldung "Kein API-Schlüssel für EODHD hinterlegt", die zweite Aktie wird nicht begonnen, der Lauf endet sauber |
 | `test_onRefreshAll_eodhdHttp401_abortsQueueWithClearMessage_viaFakeNetwork` | 4 Aktien, Aktie B bekommt HTTP 401 "Unauthenticated" | Genau 2 Anfragen (C und D nie), A gespeichert, Meldung "API-Schlüssel ungültig oder abgelaufen ... — Anbieter: Unauthenticated", Key nicht im Status-Log |
+| `test_onRefreshShare_eodhdWithSymbol_requestsTemplateUrl_viaFakeNetwork` (**12.12.2026**, v1.34.0) | Aktie mit Tageswerte-Kürzel `EUNL.XETRA` (eigene URL bleibt gespeichert) | Genau eine Anfrage an `https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=1900-01-01&api_token=<key>`, 2 Tageswerte gespeichert |
+| `test_onRefreshAll_symbolForSourceWithoutTemplate_abortsBeforeRequest_viaFakeNetwork` (**12.12.2026**, v1.34.0) | Kürzel bei Quelle Regex (nur per Hand in der DB möglich) | Keine Anfrage, Meldung "Tageswerte: Die Quelle Regex arbeitet bei den Tageswerten nicht mit Vorlagen …", Lauf endet |
 
 ### Grid-Selektion während "Alle aktualisieren" — erledigt (07.07.2026)
 

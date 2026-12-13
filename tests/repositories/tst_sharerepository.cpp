@@ -2,6 +2,7 @@
 // Copyright (c) 2017 nessie1980 (nessie1980@gmx.de)
 #include <QtTest>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QUuid>
 
 #include "../../app/models/ShareObject.h"
@@ -150,6 +151,49 @@ private slots:
         const auto found = repo.findByGuid(guid);
         QCOMPARE(found.name(),     QString("BASF SE (updated)"));
         QCOMPARE(found.curPrice(), 45.00);
+    }
+
+    // ── Kürzel und Zusatz je Verwendung (v1.34.0) ─────────────────────────
+
+    void test_symbolAndExtra_roundTripInsertAndUpdate()
+    {
+        ShareRepository repo;
+        const QString guid = newGuid();
+        auto share = makeShare(guid, "EUNL01", "iShares Core MSCI World");
+        share.setDailyValuesSymbol("EUNL.XETRA");
+        share.setDailyValuesExtra("x1");
+        QVERIFY(repo.insert(share));
+
+        auto found = repo.findByGuid(guid);
+        QCOMPARE(found.dailyValuesSymbol(), QString("EUNL.XETRA"));
+        QCOMPARE(found.dailyValuesExtra(),  QString("x1"));
+        QVERIFY(found.marketPriceSymbol().isEmpty());
+        QVERIFY(found.marketPriceExtra().isEmpty());
+
+        found.setMarketPriceSymbol("EUN2.DE");
+        found.setMarketPriceExtra("x2");
+        found.setDailyValuesSymbol(QString());   // zurück auf eigene URL
+        QVERIFY(repo.update(found));
+
+        const auto updated = repo.findByGuid(guid);
+        QCOMPARE(updated.marketPriceSymbol(), QString("EUN2.DE"));
+        QCOMPARE(updated.marketPriceExtra(),  QString("x2"));
+        QVERIFY(updated.dailyValuesSymbol().isEmpty());
+    }
+
+    void test_symbolColumns_nullReadsAsEmpty()
+    {
+        // Portfolios, die die Spalten erst per Migration bekommen haben,
+        // tragen dort NULL — das muss "eigene URL" (leer) ergeben.
+        ShareRepository repo;
+        const QString guid = newGuid();
+        QVERIFY(repo.insert(makeShare(guid, "NULL01", "Null AG")));
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QVERIFY(q.exec(QStringLiteral("UPDATE shares SET market_price_symbol = NULL, "
+                                      "daily_values_symbol = NULL WHERE guid = '%1'").arg(guid)));
+        const auto found = repo.findByGuid(guid);
+        QVERIFY(found.marketPriceSymbol().isEmpty());
+        QVERIFY(found.dailyValuesSymbol().isEmpty());
     }
 
     void test_updatePrice()

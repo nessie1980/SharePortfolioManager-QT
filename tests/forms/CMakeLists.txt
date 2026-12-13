@@ -27,6 +27,8 @@ qt_add_executable(tst_mainwindow tst_mainwindow.cpp
     ../../app/forms/ShareAddForm/ModelShareAdd.cpp
     ../../app/forms/ShareAddForm/PresenterShareAdd.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp
+    ../../app/widgets/DataSourceEditor.h
+    ../../app/widgets/DataSourceEditor.cpp
     ../../app/forms/ShareEditForm/IViewShareEdit.h
     ../../app/forms/ShareEditForm/IModelShareEdit.h
     ../../app/forms/ShareEditForm/ModelShareEdit.h
@@ -411,6 +413,8 @@ qt_add_executable(tst_shareaddform tst_shareaddform.cpp
     ../../app/forms/ShareAddForm/ModelShareAdd.cpp
     ../../app/forms/ShareAddForm/PresenterShareAdd.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp
+    ../../app/widgets/DataSourceEditor.h
+    ../../app/widgets/DataSourceEditor.cpp
     ../../app/config/WebSitesConfig.cpp
     ../../app/widgets/OverviewTabWidget.h
     ../../app/widgets/OverviewTabWidget.cpp
@@ -499,6 +503,8 @@ qt_add_executable(tst_shareeditform tst_shareeditform.cpp
     ../../app/forms/ShareEditForm/PresenterShareEdit.cpp
     ../../app/forms/ShareEditForm/ViewShareEdit.h
     ../../app/forms/ShareEditForm/ViewShareEdit.cpp
+    ../../app/widgets/DataSourceEditor.h
+    ../../app/widgets/DataSourceEditor.cpp
     ../../app/forms/ShareSplitsForm/IViewShareSplitEdit.h
     ../../app/forms/ShareSplitsForm/IModelShareSplitEdit.h
     ../../app/forms/ShareSplitsForm/ModelShareSplitEdit.h
@@ -1354,6 +1360,8 @@ qt_add_executable(tst_backupform tst_backupform.cpp
     ../../app/forms/ShareAddForm/ModelShareAdd.cpp
     ../../app/forms/ShareAddForm/PresenterShareAdd.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp
+    ../../app/widgets/DataSourceEditor.h
+    ../../app/widgets/DataSourceEditor.cpp
     ../../app/forms/ShareEditForm/IViewShareEdit.h
     ../../app/forms/ShareEditForm/IModelShareEdit.h
     ../../app/forms/ShareEditForm/ModelShareEdit.h

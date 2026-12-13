@@ -34,12 +34,24 @@ public:
     virtual QString   countryInfo()      const = 0;
     virtual QString   detailsWebsite()   const = 0;
 
-    virtual QString          marketPriceUrl()         const = 0;
-    virtual ShareParsingType marketPriceParsingType() const = 0;
-    virtual QString          marketPriceApiKey()      const = 0;
+    // Datenquellen
+    //
+    // v1.34.0 (zentrale API-URL-Vorlagen): je Verwendung Quelle, eigene URL
+    // ODER Kürzel/Zusatz. *UsesOwnUrl() sagt, welcher Weg gilt; *Symbol()
+    // und *Extra() sind bei eigener URL leer. *Url() liefert immer die
+    // eigene URL (bleibt beim Umstellen auf das Kürzel erhalten). Die
+    // früheren *ApiKey()-Zugriffe sind entfallen: die Dialoge zeigen den
+    // Schlüssel nicht mehr, nur ob er hinterlegt ist.
+    virtual QString          marketPriceUrl()          const = 0;
+    virtual ShareParsingType marketPriceParsingType()  const = 0;
+    virtual bool             marketPriceUsesOwnUrl()   const = 0;
+    virtual QString          marketPriceSymbol()       const = 0;
+    virtual QString          marketPriceExtra()        const = 0;
     virtual QString          dailyValuesUrl()          const = 0;
-    virtual ShareParsingType dailyValuesParsingType() const = 0;
-    virtual QString          dailyValuesApiKey()      const = 0;
+    virtual ShareParsingType dailyValuesParsingType()  const = 0;
+    virtual bool             dailyValuesUsesOwnUrl()   const = 0;
+    virtual QString          dailyValuesSymbol()       const = 0;
+    virtual QString          dailyValuesExtra()        const = 0;
 
     virtual ShareUpdateType  updateType()             const = 0;
 

@@ -96,14 +96,9 @@ inline Source sourceFor(ShareParsingType type)
     return source;
 }
 
-/**
- * @brief API key shown (read-only) in the share dialogs for @p type.
- *
- * Empty for Regex — there is no key for web scraping, the field is cleared.
- */
-inline QString apiKeyFor(ShareParsingType type)
-{
-    return type == ShareParsingType::Regex ? QString() : sourceFor(type).apiKey;
-}
+// apiKeyFor() (bis v1.33.1: Schlüssel im Klartext für die Aktien-Dialoge)
+// ist mit v1.34.0 entfallen. Die Dialoge zeigen nur noch "hinterlegt" /
+// "fehlt" (DataSourceEditor::keyStateText(), Nessies Entscheidung
+// 12.12.2026).
 
 } // namespace ShareApiSource
