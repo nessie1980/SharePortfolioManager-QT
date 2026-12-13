@@ -6071,7 +6071,7 @@ nach einem Reset unbelegt ist.
 
 ## Offene Punkte
 
-### Übersicht und Priorität (Stand 12.12.2026)
+### Übersicht und Priorität (Stand 13.12.2026)
 
 Diese Tabelle ist die einzige Liste der offenen Punkte des Projekts.
 Notizen ausserhalb des Repositorys (Claude-Projekt, Claude Docs) verweisen
@@ -6086,6 +6086,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
+| Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
 | Kennzahl Gewinn seit Kauf auf Netto-Kapital | Feature | Niedrig | Vorher Kosten des Verkaufs vom 27.02.2020 am Beleg prüfen; dann entscheiden, ob die Kennzahl kommt |
@@ -6105,6 +6106,72 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
+
+### Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen (offen, 24.11.2026)
+
+Nachgetragen am 13.12.2026 aus dem Chat vom 24.11.2026; das Thema stand bis
+dahin nur dort und im Claude-Dokument "spm-qt: Eine Rechnung für alles
+Angezeigte" (Projekt-Notizen), das die Entscheidungen ausführlich enthält.
+
+Ziel (Nessie, 24.11.2026): Im Dialog der Aktiendetails soll der Tab
+"Komplette Depotbewertung" unter den drei Kästen aufklappbare
+Herleitungsgruppen bekommen, im Stil des Tabs "Depot- vs. Marktwert"
+(`CollapsibleSection`), damit sich jeder angezeigte Wert nachvollziehen
+lässt. Eine kompakte "Aufschlüsselung" hat Nessie als zu dünn verworfen.
+Geplante Gruppen je Kastenwert: Anteile und Bestandswert, Alle Einzahlungen,
+Verkäufe, Dividenden, Einzahlungen (Bestand), Gewinn/Verlust, Vortag. Im
+Marktwert-Modus gelten dieselben Gruppen nach den Marktwert-Regeln; die
+Gruppe "Dividenden" entfällt dort.
+
+Grundsatz: eine Rechnung für Kasten und Herleitung. `ShareCalculator`
+bekommt dafür ein optionales Protokoll; ist es gesetzt, schreibt der Rechner
+in denselben Schleifen je Beleg die Zahlen mit, die er addiert. So ist die
+Summe der Zeilen einer Gruppe immer der Wert im Kasten. Ohne Protokoll
+(Tabellen, Charts, Footer) läuft alles wie bisher.
+
+Geplante Schritte (Versionen beim jeweiligen Commit vergeben; die damals
+genannten 1.32.1, 1.32.2 und 1.33.0 sind inzwischen belegt):
+
+1. `Refactor:` eine zentrale Regel "Kosten je Kauf" (PATCH).
+2. `Refactor:` `ShareCalculator::calculate()` bekommt den optionalen
+   Protokoll-Parameter (PATCH).
+3. `Feature:` die aufklappbaren Gruppen (MINOR).
+
+Entscheidungen (24.11.2026):
+
+- Je Kauf gibt es nur einen Kosteneintrag (Nessies Bestätigung).
+- Variante a: Der Rechner lädt Dividenden und Kosteneinträge als Liste und
+  summiert selbst, statt der SQL-Summen
+  `DividendRepository::totalPayoutWithTaxes()` und
+  `BrokerageRepository::totalBrokerage()`. Folge: im Extremfall eine
+  Abweichung um einen Cent (Rundung je Eintrag); Prüfung per `diff` des
+  Berechnungsberichts vorher/nachher, eine Abweichung wird im Commit
+  benannt. Gehört zu Schritt 2.
+- Ohne Widerspruch angenommen: Haben die beiden SQL-Summen danach keine
+  Aufrufer mehr, entfallen sie in Schritt 2. Das Protokoll speichert die
+  gerundeten Einzelwerte, so dass die Summe der Zeilen ohne Cent-Differenz
+  den Wert der Kopfzeile ergibt.
+
+Offene Fragen an Nessie (vor Schritt 1 zu beantworten):
+
+1. Kosten je Verkauf hängen anders am Beleg als Kosten je Kauf. Bei Käufen
+   zeigt der Kosteneintrag auf den Kauf (`brokerage.buy_guid`), bei
+   Verkäufen der Verkauf auf den Kosteneintrag (`sale.brokerage_guid`).
+   Ob ein Eintrag als "freistehend" gilt, entscheidet aber
+   `brokerage.sale_guid`. Ist nur `sale.brokerage_guid` gesetzt, zählt der
+   Eintrag zweimal: im Verkaufserlös und als freistehender Kostenposten.
+   a) In Schritt 1 eine zentrale Regel "welcher Kosteneintrag gehört zu
+   welchem Kauf oder Verkauf"; b) nur Käufe vereinheitlichen, den
+   Verkaufsfall als eigenen offenen Punkt eintragen.
+2. Eine dritte Kopie der Regel "Kosten je Kauf" steht in
+   `ModelPortfolioChart::loadPortfolioInput()`. Vorschlag: in Schritt 1 auf
+   den zentralen Helfer umstellen, damit Depotwert-Chart und Dialog dieselbe
+   Regel nutzen.
+3. Was zeigt die Gruppe "Kosten"? Die Anzeige nutzt heute
+   `totalBrokerage()` (Gebühren ohne Rabatt), in den Depotwert geht
+   "Gebühren minus Rabatt" ein. a) Je Eintrag Gebühr, Rabatt und netto, die
+   Kopfzeile bleibt ohne Rabattabzug; b) Kopfzeile und Einträge nur netto,
+   der angezeigte Wert ändert sich.
 
 ### Kürzel je API statt je Verwendung (ruht, 12.12.2026)
 
@@ -6139,7 +6206,11 @@ folgt deshalb in einem eigenen späteren Block (Entscheidung 11.12.2026).
 Umfang: ein Parser-Typ `EodhdRealTime` für den Endpunkt `/api/real-time/`
 (um etwa 15 Minuten verzögert), `supportsMarketPrice` in
 `ShareApiSource.h` auf `true`, "ApiEodhd" in den Kurs-Listen der beiden
-Dialoge, Tests. Vorher an echten Antworten prüfen, was der Endpunkt für
+Dialoge, Tests. Seit den zentralen URL-Vorlagen (v1.33.1 bis v1.35.0)
+gehört dazu eine Standard-Kurs-Vorlage in `ShareApiUrl::defaultTemplate()`,
+etwa `https://eodhd.com/api/real-time/{KUERZEL}?fmt=json`; damit wird der
+EODHD-Kurs im Dialog "API-Einstellungen" automatisch bearbeitbar
+(Ergänzung 13.12.2026). Vorher an echten Antworten prüfen, was der Endpunkt für
 Fonds liefert (ein Fonds hat nur einen Preis pro Tag).
 
 ### marketstack als weitere Tageswerte-Quelle (ruht, 11.12.2026)

@@ -8,6 +8,15 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Changed
+
+- Doku: In ARCHITECTURE.md, "Offene Punkte", ist der Punkt "Komplette
+  Depotbewertung: Herleitung in aufklappbaren Gruppen" nachgetragen, mit
+  Ziel, geplanten Schritten, Entscheidungen vom 24.11.2026 und den drei
+  offenen Fragen. Er stand bisher nur im Chat vom 24.11.2026. Der Abschnitt
+  "EODHD auch für den aktuellen Kurs" nennt jetzt die nötige
+  Standard-Kurs-Vorlage in `ShareApiUrl::defaultTemplate()`.
+
 ## [1.35.0] - 2026-12-12
 
 ### Added
