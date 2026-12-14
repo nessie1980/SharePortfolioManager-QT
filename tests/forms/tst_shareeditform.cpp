@@ -38,6 +38,8 @@
 #include "../../app/models/ShareSplitObject.h"
 #include "../../app/widgets/DataSourceEditor.h"
 #include <QCheckBox>
+#include <QClipboard>
+#include <QGuiApplication>
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Stub IViewShareEdit / IModelShareEdit — used by PresenterShareEdit tests.
@@ -323,8 +325,12 @@ private slots:
         // Fünf Stift-Buttons: Käufe, Verkäufe, Dividenden, Kosten (alle in
         // "Einnahmen / Ausgabe") und Splits (in "Allgemein", seit 08.08.2026).
         // Sie haben ein Icon und keine sichtbare Beschriftung (pencilIcon + QString()).
+        // Die Kopier-Knöpfe (13.12.2026) sehen genauso aus und werden über
+        // ihren objectName ausgenommen.
         int pencilCount = 0;
         for (auto* b : btns) {
+            if (b->objectName().startsWith(QStringLiteral("copyButton_")))
+                continue;
             if (b->text().isEmpty() && !b->icon().isNull())
                 ++pencilCount;
         }
@@ -429,6 +435,86 @@ private slots:
         ViewShareEdit dlg(guid, &m_docsConfig);
         dlg.loadShare(makeShare(guid));
         QCOMPARE(dlg.detailsWebsite(), QStringLiteral("https://example.com/details"));
+    }
+
+    // ── Kopier-Knöpfe (13.12.2026) ────────────────────────────────────────────
+
+    static QPushButton* copyButton(ViewShareEdit& dlg, const QString& name)
+    {
+        return dlg.findChild<QPushButton*>(QStringLiteral("copyButton_") + name);
+    }
+
+    void test_viewShareEdit_copyButtons_presentWithIcon()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        for (const QString& name : { QStringLiteral("wkn"), QStringLiteral("isin"),
+                                     QStringLiteral("detailsWebsite"),
+                                     QStringLiteral("marketUrl"), QStringLiteral("dailyUrl") }) {
+            QPushButton* button = copyButton(dlg, name);
+            QVERIFY2(button, qPrintable(name));
+            QVERIFY2(!button->icon().isNull(), qPrintable(name));
+        }
+    }
+
+    void test_viewShareEdit_copyWkn_setsClipboardAndEmitsValue()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        dlg.loadShare(makeShare(guid));
+        QSignalSpy spy(&dlg, &ViewShareEdit::valueCopied);
+        copyButton(dlg, QStringLiteral("wkn"))->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("840400"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("840400"));
+    }
+
+    void test_viewShareEdit_copyOwnUrl_copiesAsShown()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        dlg.loadShare(makeShare(guid));   // Markt: Yahoo mit eigener URL
+        QSignalSpy spy(&dlg, &ViewShareEdit::valueCopied);
+        copyButton(dlg, QStringLiteral("marketUrl"))->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("https://example.com/market"));
+    }
+
+    void test_viewShareEdit_copyTemplateUrl_keyStaysMasked()
+    {
+        openMemoryDb();
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-secret-key"));
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        ShareObject s = makeShare(guid);
+        s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        s.setDailyValuesSymbol(QStringLiteral("EUNL.XETRA"));
+        dlg.loadShare(s);
+        QSignalSpy spy(&dlg, &ViewShareEdit::valueCopied);
+        copyButton(dlg, QStringLiteral("dailyUrl"))->click();
+        AppSettings::instance().setApiKeyEodhd(QString());
+
+        QCOMPARE(spy.count(), 1);
+        const QString copied = spy.at(0).at(0).toString();
+        QCOMPARE(copied, sourceEditor(dlg, "dailyValuesSource")->urlEdit()->text());
+        QVERIFY(copied.contains(QStringLiteral("***")));
+        QVERIFY(!copied.contains(QStringLiteral("eodhd-secret-key")));
+    }
+
+    void test_viewShareEdit_copyEmptyField_emitsNothing()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        ShareObject s = makeShare(guid);
+        s.setDetailsWebSiteUrl(QString());
+        dlg.loadShare(s);
+        QSignalSpy spy(&dlg, &ViewShareEdit::valueCopied);
+        copyButton(dlg, QStringLiteral("detailsWebsite"))->click();
+        QCOMPARE(spy.count(), 0);
     }
 
     // ── Aggregate setters ─────────────────────────────────────────────────────
@@ -604,7 +690,7 @@ private slots:
         s.setMarketPriceParsingType(ShareParsingType::ApiYahoo);
         dlg.loadShare(s);
         QCOMPARE(sourceEditor(dlg, "marketPriceSource")->keyStateText(),
-                 QStringLiteral("hinterlegt ✓"));
+                 QStringLiteral("hinterlegt"));
         // Der Schlüssel selbst steht in keinem Feld des Dialogs.
         for (auto* le : dlg.findChildren<QLineEdit*>())
             QVERIFY(!le->text().contains(QStringLiteral("yahoo-test-key")));
@@ -636,7 +722,7 @@ private slots:
             dlg.loadShare(s);
             QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
             QCOMPARE(sourceEditor(dlg, "dailyValuesSource")->keyStateText(),
-                     QStringLiteral("hinterlegt ✓"));
+                     QStringLiteral("hinterlegt"));
         }
         AppSettings::instance().setApiKeyEodhd(QString());
         {

@@ -725,7 +725,7 @@ private slots:
 
         QCOMPARE(dlg.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
         QCOMPARE(sourceEditor(dlg, "dailyValuesSource")->keyStateText(),
-                 QStringLiteral("hinterlegt ✓"));
+                 QStringLiteral("hinterlegt"));
         AppSettings::instance().setApiKeyEodhd(QString());
     }
 
@@ -755,7 +755,7 @@ private slots:
 
         QCOMPARE(dlg.marketPriceParsingType(), ShareParsingType::ApiYahoo);
         QCOMPARE(sourceEditor(dlg, "marketPriceSource")->keyStateText(),
-                 QStringLiteral("hinterlegt ✓"));
+                 QStringLiteral("hinterlegt"));
 
         market->setCurrentIndex(market->findData(static_cast<int>(ShareParsingType::Regex)));
         QCOMPARE(dlg.marketPriceParsingType(), ShareParsingType::Regex);

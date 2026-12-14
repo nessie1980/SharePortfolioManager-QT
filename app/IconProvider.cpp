@@ -85,6 +85,7 @@ QString IconProvider::fileName(IconName name)
     case PositivNormal:     return QStringLiteral("positiv_normal_development_24.png");
     case PositivStrong:     return QStringLiteral("positiv_strong_development_24.png");
     case Positiv16:         return QStringLiteral("positiv_development_16.png");
+    case EditInfo:          return QStringLiteral("edit_info_24.png");
     case SearchFailed:      return QStringLiteral("search_failed_24.png");
     case SearchFailed2:     return QStringLiteral("search_failed_2_24.png");
     case SearchInfo:        return QStringLiteral("search_info_24.png");

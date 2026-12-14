@@ -2067,6 +2067,12 @@ void MainWindow::onEditShare()
         return;
 
     ViewShareEdit dlg(shareGuid, &m_documentsConfig, this);
+    // Kopier-Knöpfe im Dialog (13.12.2026): jeder kopierte Wert landet als
+    // Eintrag im Status-Log (Nessies Vorgabe).
+    connect(&dlg, &ViewShareEdit::valueCopied, this, [this](const QString& value) {
+        addStatusMessage(tr("Wert in die Zwischenablage kopiert: %1").arg(value),
+                         MessageType::Info);
+    });
     if (dlg.exec() == QDialog::Accepted) {
         addStatusMessage(tr("Aktie wurde gespeichert."), MessageType::Success);
         populatePortfolioTables();

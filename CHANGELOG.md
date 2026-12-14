@@ -8,8 +8,45 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-12-14
+
+### Added
+
+- Dialog "Aktie editieren": Kopier-Knöpfe hinter WKN, ISIN,
+  Details-Webseite und den beiden Datenquellen-URLs. Kopiert wird der Text
+  wie angezeigt (Schlüssel bleibt maskiert); jedes Kopieren erscheint im
+  Status-Log.
+- Neues Icon `edit_info_24.png` (IconProvider und resources.qrc).
+
 ### Changed
 
+- Dialog "Aktie hinzufügen": Die Starthöhe richtet sich nach dem Formular,
+  begrenzt auf den Bildschirm, damit ohne Scrollbar alles sichtbar ist. Die
+  Datenquellen stehen in zwei Gruppen "Datenquelle Markt-Werte" und
+  "Datenquelle Tages-Werte" mit kurzen Beschriftungen.
+- Dialog "Aktie editieren": GroupBoxen so breit wie in "Aktie hinzufügen"
+  (700 px); die Datenquellen stehen wie dort in zwei eigenen Gruppen
+  "Datenquelle Markt-Werte" und "Datenquelle Tages-Werte" statt in
+  "Allgemein". Speichern/Schließen stehen jetzt unter allen Gruppen. Fällt
+  der Umstell-Hinweis weg (oder kommt hinzu), passt sich die Höhe des
+  Dialogs an.
+- Dialog "API-Einstellungen": Je Reiter eine Gruppe "Markt-Werte" und
+  "Tages-Werte", jeweils mit Vorlage, Hinweis und Vorschau; Schlüssel und
+  Beispiel-Kürzel stehen oben. Der Dialog ist breiter (Start 1200 px) und
+  ohne leeren Platz unter "Genutzt von". Unter jeder Vorschau zeigt eine
+  Statuszeile "Vorlage in Ordnung." oder den Fehler, in den Farben der
+  positiven bzw. negativen Zahlen der Übersicht (auch der Fehler-Rahmen des
+  Felds). Beide Reiter sehen gleich aus; beim EODHD-Kurs ist nur
+  alles gesperrt und als "noch nicht unterstützt" beschriftet.
+- Aktien-Dialoge: Der Schlüssel-Stand lautet nur noch "hinterlegt", ohne
+  Haken-Zeichen.
+- Dialog "Aktie editieren": Der Hinweis "Diese URL passt zur Vorlage." hat
+  hinter dem Knopf ein Info-Icon (`edit_info_24.png`) statt des Zeichens "ℹ"
+  vor dem Text.
+- Doku: Neuer offener Punkt "Farben zentral und benannt" in ARCHITECTURE.md
+  (Ist-Zustand aller Farbstellen, Probleme, Lösungsidee, offene Fragen).
+- Doku: Neuer offener Punkt "Ticker-Kürzel ermitteln und Datenquellen
+  prüfen" in ARCHITECTURE.md.
 - Doku: In ARCHITECTURE.md, "Offene Punkte", ist der Punkt "Komplette
   Depotbewertung: Herleitung in aufklappbaren Gruppen" nachgetragen, mit
   Ziel, geplanten Schritten, Entscheidungen vom 24.11.2026 und den drei

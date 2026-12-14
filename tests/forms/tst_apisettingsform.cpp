@@ -108,6 +108,17 @@ private slots:
         QVERIFY(!edit->isEnabled());
         QVERIFY(dialog.templateText(ShareParsingType::ApiEodhd, Usage::MarketPrice).isEmpty());
         QVERIFY(dialog.templateError(ShareParsingType::ApiEodhd, Usage::MarketPrice).isEmpty());
+
+        // Seit 14.12.2026 sieht die Box aus wie bei unterstützten
+        // Verwendungen: alle Zeilen da, nur gesperrt bzw. mit Hinweistext.
+        auto* button = child<QPushButton>(dialog, QStringLiteral("defaultButtonMarket_Eodhd"));
+        auto* status = child<QLabel>(dialog, QStringLiteral("statusMarket_Eodhd"));
+        QVERIFY(button && status);
+        QVERIFY(!button->isHidden());
+        QVERIFY(!button->isEnabled());
+        QVERIFY(!status->isHidden());
+        QVERIFY2(status->text().contains(QStringLiteral("noch nicht unterstützt")),
+                 qPrintable(status->text()));
     }
 
     // ── Prüfung ───────────────────────────────────────────────────────────
@@ -116,19 +127,28 @@ private slots:
     {
         ApiSettingsForm dialog(ShareParsingType::ApiEodhd);
         auto* edit  = child<QLineEdit>(dialog, QStringLiteral("urlEditDaily_Eodhd"));
-        auto* error = child<QLabel>(dialog, QStringLiteral("errorDaily_Eodhd"));
-        auto* save  = child<QPushButton>(dialog, QStringLiteral("btnSave"));
-        QVERIFY(edit && error && save);
+        // Seit 14.12.2026 eine Statuszeile statt der Fehlerzeile: rot mit
+        // Fehler, grün mit "Vorlage in Ordnung."
+        auto* status = child<QLabel>(dialog, QStringLiteral("statusDaily_Eodhd"));
+        auto* save   = child<QPushButton>(dialog, QStringLiteral("btnSave"));
+        QVERIFY(edit && status && save);
 
         edit->setText(QStringLiteral("https://eodhd.com/api/eod/{KUERZEL}?fmt=json"));
         QVERIFY(!dialog.isInputValid());
         QVERIFY(!save->isEnabled());
-        QVERIFY2(error->text().contains(QStringLiteral("{VON}")), qPrintable(error->text()));
+        QVERIFY2(status->text().contains(QStringLiteral("{VON}")), qPrintable(status->text()));
+        // Dunkleres Rot der negativen Zahlen im Übersichts-Grid (14.12.2026).
+        QVERIFY2(status->styleSheet().contains(AppSettings::instance().logColorAt(3).name()),
+                 qPrintable(status->styleSheet()));
+        QVERIFY2(edit->styleSheet().contains(AppSettings::instance().logColorAt(3).name()),
+                 qPrintable(edit->styleSheet()));
 
         edit->setText(ShareApiUrl::defaultTemplate(ShareParsingType::ApiEodhd, Usage::DailyValues));
         QVERIFY(dialog.isInputValid());
         QVERIFY(save->isEnabled());
-        QVERIFY(error->text().isEmpty());
+        QCOMPARE(status->text(), QStringLiteral("Vorlage in Ordnung."));
+        QVERIFY2(status->styleSheet().contains(AppSettings::instance().logColorAt(5).name()),
+                 qPrintable(status->styleSheet()));
     }
 
     void test_errorOnOtherTab_alsoDisablesSave()

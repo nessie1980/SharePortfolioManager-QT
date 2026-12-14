@@ -115,6 +115,19 @@ public slots:
     /// ISIN, WKN und Art der Aktie an beide Datenquellen weitergeben
     /// (Vorschau, Vorbelegung, Umstell-Hinweis; v1.34.0).
     void updateDataSourceIdentity();
+    /// Höhe des Dialogs an den Inhalt anpassen, wenn Zeilen erscheinen oder
+    /// verschwinden (z. B. Umstell-Hinweis), siehe setupUi().
+    void fitHeightToContent();
+
+signals:
+    /**
+     * @brief Ein Wert wurde über einen Kopier-Knopf in die Zwischenablage
+     * gelegt (13.12.2026). MainWindow schreibt dazu einen Eintrag ins
+     * Status-Log; der Dialog selbst kennt das Log nicht.
+     * @param value Der kopierte Text, genau wie angezeigt (bei Vorlagen mit
+     *              api_token=***).
+     */
+    void valueCopied(const QString& value);
 
 private slots:
     void onEditBuys();
@@ -126,7 +139,14 @@ private slots:
 private:
     void       setupUi();
     QGroupBox* createGeneralGroup();
+    void       createDataSourceEditors();
+    QGroupBox* createDataSourceGroup(const QString& title, DataSourceEditor* editor);
     QGroupBox* createSummaryGroup();
+    QWidget*   createButtonBar();
+    /// Feld plus Kopier-Knopf in einer Zeile; @p name ergibt den
+    /// objectName "copyButton_<name>" des Knopfs.
+    QWidget*   withCopyButton(QLineEdit* field, const QString& name);
+    QPushButton* createCopyButton(QLineEdit* field, const QString& name);
 
     /** Helper: add a label/field row to a QGridLayout, returns the label. */
     static QLabel* addRow(QGridLayout* grid, int& row,
@@ -163,6 +183,7 @@ private:
     /// hier mit Umstell-Hinweis für eigene URLs, die zur Vorlage passen.
     DataSourceEditor* m_marketSource = nullptr;
     DataSourceEditor* m_dailySource  = nullptr;
+    int               m_lastContentHeight = -1;  ///< zuletzt gemessene sizeHint()-Höhe
     QComboBox*    m_countryInfo     = nullptr;
     QComboBox*    m_divInterval     = nullptr;
     QComboBox*    m_shareType       = nullptr;

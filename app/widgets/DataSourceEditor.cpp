@@ -3,6 +3,7 @@
 #include "DataSourceEditor.h"
 
 #include "../utils/ShareApiSource.h"
+#include "../IconProvider.h"
 
 #include <QCheckBox>
 #include <QColor>
@@ -87,11 +88,21 @@ DataSourceEditor::DataSourceEditor(ShareApiUrl::Usage usage,
     auto* hintLayout = new QHBoxLayout(m_suggestionRow);
     hintLayout->setContentsMargins(0, 0, 0, 0);
     hintLayout->setSpacing(6);
+    // Info-Icon edit_info_24.png (14.12.2026, vorher search_info) hinter dem
+    // Knopf (13.12.2026, Nessies Wahl) statt des
+    // früheren Unicode-Zeichens "ℹ" vor dem Text, das je nach Schrift nur
+    // als "i" erschien. Position und Größe (16 px) wie die Status-Icons
+    // hinter den Feldern in den Dialogen mit Beleg-Einlesen.
+    auto* hintIcon = new QLabel(m_suggestionRow);
+    hintIcon->setObjectName(QStringLiteral("suggestionIcon"));
+    hintIcon->setPixmap(IconProvider::icon(IconProvider::EditInfo).pixmap(16, 16));
+    hintIcon->setFixedSize(16, 16);
     m_suggestionText   = new QLabel(m_suggestionRow);
     m_suggestionButton = new QPushButton(m_suggestionRow);
     m_suggestionButton->setObjectName(QStringLiteral("suggestionButton"));
     hintLayout->addWidget(m_suggestionText, 0);
     hintLayout->addWidget(m_suggestionButton, 0);
+    hintLayout->addWidget(hintIcon, 0);
     hintLayout->addStretch(1);
     m_suggestionRow->setVisible(false);
 
@@ -206,7 +217,7 @@ QString DataSourceEditor::keyStateText() const
 
     const ShareApiSource::Source src = ShareApiSource::sourceFor(type);
     if (!src.apiKey.isEmpty())
-        return tr("hinterlegt ✓");
+        return tr("hinterlegt");
     if (src.requiresApiKey)
         return tr("fehlt – bitte unter \"API-Einstellung\" eintragen");
     return tr("nicht hinterlegt");
@@ -326,7 +337,7 @@ void DataSourceEditor::refresh(bool prefill)
     }
     const bool showSuggestion = !m_suggestedSymbol.isEmpty();
     if (showSuggestion) {
-        m_suggestionText->setText(tr("ℹ Diese URL passt zur Vorlage."));
+        m_suggestionText->setText(tr("Diese URL passt zur Vorlage."));
         m_suggestionButton->setText(tr("Auf Kürzel „%1“ umstellen").arg(m_suggestedSymbol));
     }
     m_suggestionRow->setVisible(showSuggestion);

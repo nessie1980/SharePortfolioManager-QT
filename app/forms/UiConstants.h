@@ -27,4 +27,9 @@ namespace UiConstants
 
     /** Fixed height for all action QPushButtons. */
     constexpr int kButtonHeight = 24;
+
+    /** Zusätzlicher senkrechter Abstand zwischen zwei Abschnitten innerhalb
+     *  einer GroupBox (z. B. Markt-Werte / Tages-Werte unter "Datenquellen").
+     *  Kommt zum normalen Zeilenabstand des Rasters hinzu (13.12.2026). */
+    constexpr int kSectionSpacing = 12;
 }

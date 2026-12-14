@@ -10,6 +10,7 @@
 #include <QMap>
 
 class QGridLayout;
+class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -100,7 +101,7 @@ private:
         QLineEdit*   edit          = nullptr;
         QPushButton* defaultButton = nullptr;
         QLabel*      info          = nullptr;
-        QLabel*      error         = nullptr;
+        QLabel*      status        = nullptr;  ///< grün "in Ordnung" bzw. roter Fehler (14.12.2026)
         QLabel*      preview       = nullptr;
     };
 
@@ -115,8 +116,8 @@ private:
     };
 
     QWidget* buildPage(Page& page, bool usageKnown, const SourceUsage& usage);
-    void     buildUrlRow(QWidget* parent, QGridLayout* grid, int& row, Page& page,
-                         ShareApiUrl::Usage usage, UrlRow& out);
+    QGroupBox* buildUsageGroup(QWidget* parent, Page& page, ShareApiUrl::Usage usage,
+                               UrlRow& out);
     const Page* pageFor(ShareParsingType source) const;
     const UrlRow& rowFor(const Page& page, ShareApiUrl::Usage usage) const;
 

@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QFileInfo>
 #include <QDoubleValidator>
+#include <QScreen>
 #include <QDebug>          // qWarning() in setFieldOk()/setFieldError()
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -32,7 +33,6 @@ ViewShareAdd::ViewShareAdd(DocumentsConfig* config, QWidget* parent)
 {
     setWindowTitle(tr("Aktie hinzufügen"));
     setMinimumWidth(1100);
-    resize(1400, 946);
 
     auto* model = new ModelShareAdd();
     m_presenter = new PresenterShareAdd(this, model, config, this);
@@ -58,7 +58,28 @@ void ViewShareAdd::setupUi()
     contentRow->addWidget(createPreviewPanel(), 1);
 
     mainLayout->addLayout(contentRow, 1);
-    mainLayout->addWidget(createButtonBar());
+    QWidget* buttonBar = createButtonBar();
+    mainLayout->addWidget(buttonBar);
+
+    // Starthöhe nach dem Inhalt des Formulars (13.12.2026): vorher fest
+    // 1400×946 — seit den Datenquellen-Zeilen aus v1.34.0 reichte das nicht
+    // mehr und die Scrollbar erschien. Jetzt so hoch, dass das ganze
+    // Formular ohne Scrollen passt, begrenzt auf den freien Platz des
+    // Bildschirms (abzüglich Fensterrahmen). Die QScrollArea bleibt nur als
+    // Absicherung für kleine Bildschirme.
+    int height = 946;
+    if (auto* scroll = qobject_cast<QScrollArea*>(m_formPanel); scroll && scroll->widget()) {
+        scroll->widget()->ensurePolished();
+        const QMargins m = mainLayout->contentsMargins();
+        height = scroll->widget()->sizeHint().height()
+               + buttonBar->sizeHint().height()
+               + mainLayout->spacing() + m.top() + m.bottom();
+    }
+    if (const QScreen* s = screen()) {
+        constexpr int kFrameAllowance = 40;   // Titelleiste und Rahmen
+        height = qMin(height, s->availableGeometry().height() - kFrameAllowance);
+    }
+    resize(1400, height);
 
     // ISIN, WKN und Art der Aktie fliessen in Vorschau und Vorbelegung der
     // Datenquellen ein (v1.34.0, z. B. EODHD-Fonds: <ISIN>.EUFUND).
@@ -82,7 +103,13 @@ QWidget* ViewShareAdd::createFormPanel()
     layout->setSpacing(6);
 
     layout->addWidget(createGeneralGroup());
-    layout->addWidget(createDataSourcesGroup());
+    // Seit 13.12.2026 je Verwendung eine eigene GroupBox (Nessies Vorgabe;
+    // vorher eine Box "Datenquellen" für beide).
+    createDataSourceEditors();
+    layout->addWidget(createDataSourceGroup(tr("  Datenquelle Markt-Werte"),
+                                            m_marketSource, QStringLiteral("marketUrl")));
+    layout->addWidget(createDataSourceGroup(tr("  Datenquelle Tages-Werte"),
+                                            m_dailySource, QStringLiteral("dailyUrl")));
     layout->addWidget(createBuyDataGroup());
     layout->addWidget(createDocumentGroup());
 
@@ -163,17 +190,8 @@ QGroupBox* ViewShareAdd::createGeneralGroup()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-QGroupBox* ViewShareAdd::createDataSourcesGroup()
+void ViewShareAdd::createDataSourceEditors()
 {
-    auto* gb   = new QGroupBox(tr("  Datenquellen"));
-    gb->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::MinimumExpanding);
-    auto* grid = new QGridLayout(gb);
-    grid->setColumnStretch(1, 1);
-    grid->setVerticalSpacing(4);
-    grid->setHorizontalSpacing(8);
-    grid->setContentsMargins(8, 8, 8, 10);
-    int row = 0;
-
     // v1.34.0: Quelle, Kürzel/eigene URL, Vorschau und Schlüssel-Stand je
     // Verwendung über DataSourceEditor — dieselbe Logik wie in ViewShareEdit.
     // Seit v1.33.0 tragen die Listen-Einträge ihren ShareParsingType-Wert;
@@ -190,35 +208,42 @@ QGroupBox* ViewShareAdd::createDataSourcesGroup()
         /*offerSuggestion=*/false, this);
     m_dailySource->setObjectName(QStringLiteral("dailyValuesSource"));
 
-    auto addKeyRow = [&](DataSourceEditor* editor) {
-        // Nur Anzeige: hinterlegt / fehlt / nicht nötig (Nessies Entscheidung
-        // 12.12.2026) — der Schlüssel selbst wird unter "API-Einstellung" gepflegt.
-        auto* keyLabel = new QLabel(tr("API-Schlüssel:"));
-        keyLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        keyLabel->setStyleSheet("color: gray;");
-        grid->addWidget(keyLabel,                row, 0);
-        grid->addWidget(editor->keyStateLabel(), row, 1, 1, 2);
-        ++row;
-    };
-
-    addRow(grid, row, tr("Markt-Werte-Quelle:"), m_marketSource->sourceRow());
-    m_statusLabels["marketUrl"] = addRow(grid, row, tr("Markt-Werte-Webseite:"),
-                                         m_marketSource->urlEdit());
-    m_inputWidgets["marketUrl"]  = m_marketSource->urlEdit();
-    addKeyRow(m_marketSource);
-
-    addRow(grid, row, tr("Tages-Werte-Quelle:"), m_dailySource->sourceRow());
-    m_statusLabels["dailyUrl"] = addRow(grid, row, tr("Tages-Werte-Webseite:"),
-                                        m_dailySource->urlEdit());
-    m_inputWidgets["dailyUrl"]  = m_dailySource->urlEdit();
-    addKeyRow(m_dailySource);
-
     // Gleiche Quelle für Kurs und Tageswerte: ein eingetragenes Kürzel wird
     // in das noch leere andere Feld übernommen (Konzept 12.12.2026).
     connect(m_marketSource, &DataSourceEditor::symbolEditingFinished, this,
             [this]() { m_dailySource->adoptSymbolFrom(*m_marketSource); });
     connect(m_dailySource, &DataSourceEditor::symbolEditingFinished, this,
             [this]() { m_marketSource->adoptSymbolFrom(*m_dailySource); });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+QGroupBox* ViewShareAdd::createDataSourceGroup(const QString& title,
+                                               DataSourceEditor* editor,
+                                               const QString& urlKey)
+{
+    auto* gb   = new QGroupBox(title);
+    gb->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::MinimumExpanding);
+    auto* grid = new QGridLayout(gb);
+    grid->setColumnStretch(1, 1);
+    grid->setVerticalSpacing(4);
+    grid->setHorizontalSpacing(8);
+    grid->setContentsMargins(8, 8, 8, 10);
+    int row = 0;
+
+    // Kurze Beschriftungen — die Verwendung steht im Titel der Box
+    // (Nessies Vorgabe 13.12.2026).
+    addRow(grid, row, tr("Quelle:"), editor->sourceRow());
+    m_statusLabels[urlKey] = addRow(grid, row, tr("Webseite:"), editor->urlEdit());
+    m_inputWidgets[urlKey] = editor->urlEdit();
+
+    // Nur Anzeige: hinterlegt / fehlt / nicht nötig (Nessies Entscheidung
+    // 12.12.2026) — der Schlüssel selbst wird unter "API-Einstellung" gepflegt.
+    auto* keyLabel = new QLabel(tr("API-Schlüssel:"));
+    keyLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    keyLabel->setStyleSheet("color: gray;");
+    grid->addWidget(keyLabel,                row, 0);
+    grid->addWidget(editor->keyStateLabel(), row, 1, 1, 2);
+    ++row;
 
     return gb;
 }
@@ -400,6 +425,10 @@ QGroupBox* ViewShareAdd::createDocumentGroup()
     m_parseStatus->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     auto* statusRow = new QWidget;
+    // Platz für die Statuszeile von Anfang an freihalten (13.12.2026): sonst
+    // wächst das Formular beim Einlesen eines Dokuments um diese Zeile, und
+    // die Scrollbar erschiene trotz passender Starthöhe doch wieder.
+    statusRow->setMinimumHeight(20);
     auto* statusLayout = new QHBoxLayout(statusRow);
     statusLayout->setContentsMargins(0, 2, 0, 0);
     statusLayout->setSpacing(6);

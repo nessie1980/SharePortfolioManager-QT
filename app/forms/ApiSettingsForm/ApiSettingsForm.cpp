@@ -8,6 +8,7 @@
 #include <QDate>
 #include <QDebug>
 #include <QGridLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -64,7 +65,9 @@ ApiSettingsForm::ApiSettingsForm(ShareParsingType initialSource,
     : QDialog(parent)
 {
     setWindowTitle(tr("API-Einstellungen"));
-    setMinimumWidth(720);
+    // Breiter als früher (720), damit die langen Vorlagen und Vorschauen
+    // ohne Scrollen im Feld lesbar sind (Nessies Wunsch 14.12.2026).
+    setMinimumWidth(900);
     setModal(true);
 
     auto* mainLayout = new QVBoxLayout(this);
@@ -104,6 +107,15 @@ ApiSettingsForm::ApiSettingsForm(ShareParsingType initialSource,
     m_tabs->setCurrentIndex(index >= 0 ? index : 0);
 
     revalidate();
+
+    // Startbreite 1200 (Nessies Wunsch 14.12.2026), Höhe nach dem Inhalt.
+    // Die Vorschau- und Nutzungszeilen brechen um; sizeHint() rechnet sie
+    // für eine schmale Breite und wird dadurch zu hoch — unter "Genutzt von"
+    // blieb viel Platz (Nessies Rückmeldung 14.12.2026). Deshalb die Höhe
+    // für die tatsächliche Breite.
+    constexpr int kStartWidth = 1200;
+    const int fittedHeight = heightForWidth(kStartWidth);
+    resize(kStartWidth, fittedHeight > 0 ? fittedHeight : sizeHint().height());
 }
 
 QList<ShareParsingType> ApiSettingsForm::sources()
@@ -115,20 +127,26 @@ QList<ShareParsingType> ApiSettingsForm::sources()
 
 QWidget* ApiSettingsForm::buildPage(Page& page, bool usageKnown, const SourceUsage& usage)
 {
+    // Aufbau seit 14.12.2026 (Nessies Wunsch): oben Schlüssel und
+    // Beispiel-Kürzel (gelten für beide Verwendungen), darunter je eine
+    // GroupBox für Markt-Werte und Tages-Werte mit Vorlage, Hinweis, Fehler
+    // und — vorher ganz unten — der Vorschau. "Genutzt von" bleibt unten.
     auto* widget = new QWidget(m_tabs);
-    auto* grid   = new QGridLayout(widget);
-    grid->setColumnStretch(1, 1);
-    int row = 0;
+    auto* pageLayout = new QVBoxLayout(widget);
+    pageLayout->setSpacing(6);
 
+    auto* top  = new QGridLayout;
+    top->setColumnStretch(1, 1);
+    int row = 0;
     auto addLabel = [&](const QString& text) {
         auto* label = new QLabel(text, widget);
         label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        grid->addWidget(label, row, 0);
+        top->addWidget(label, row, 0);
     };
 
     const QString suffix = objectSuffix(page.source);
 
-    // ── Schlüssel ─────────────────────────────────────────────────────────
+    // ── Schlüssel ───────────────────────────────────────────────
     addLabel(tr("API-Schlüssel:"));
     page.keyEdit = new QLineEdit(storedKey(page.source), widget);
     page.keyEdit->setObjectName(QStringLiteral("keyEdit_") + suffix);
@@ -136,32 +154,24 @@ QWidget* ApiSettingsForm::buildPage(Page& page, bool usageKnown, const SourceUsa
         tr("API-Schlüssel für %1 eingeben...").arg(ShareApiUrl::sourceName(page.source)));
     // Klartext wie bisher — der Schlüssel wird hier gepflegt und kopiert.
     page.keyEdit->setEchoMode(QLineEdit::Normal);
-    grid->addWidget(page.keyEdit, row++, 1, 1, 2);
+    top->addWidget(page.keyEdit, row++, 1);
     connect(page.keyEdit, &QLineEdit::textChanged, this, &ApiSettingsForm::revalidate);
 
-    // ── Vorlagen ──────────────────────────────────────────────────────────
-    buildUrlRow(widget, grid, row, page, ShareApiUrl::Usage::MarketPrice, page.market);
-    buildUrlRow(widget, grid, row, page, ShareApiUrl::Usage::DailyValues, page.daily);
-
-    // ── Vorschau ──────────────────────────────────────────────────────────
+    // ── Beispiel-Kürzel für beide Vorschauen ─────────────────────────────
     addLabel(tr("Beispiel-Kürzel:"));
     page.sampleSymbol = new QLineEdit(sampleSymbolFor(page.source), widget);
     page.sampleSymbol->setObjectName(QStringLiteral("sampleSymbol_") + suffix);
     page.sampleSymbol->setToolTip(tr("Nur für die Vorschau — wird nicht gespeichert."));
-    grid->addWidget(page.sampleSymbol, row++, 1, 1, 2);
-    connect(page.sampleSymbol, &QLineEdit::textChanged, this, &ApiSettingsForm::revalidate);
+    top->addWidget(page.sampleSymbol, row++, 1);
+    pageLayout->addLayout(top);
 
-    for (UrlRow* urlRow : { &page.market, &page.daily }) {
-        const bool market = (urlRow == &page.market);
-        addLabel(market ? tr("Vorschau Kurs:") : tr("Vorschau Tageswerte:"));
-        urlRow->preview = new QLabel(widget);
-        urlRow->preview->setObjectName(QStringLiteral("preview") +
-                                       (market ? QStringLiteral("Market_") : QStringLiteral("Daily_")) +
-                                       suffix);
-        urlRow->preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        urlRow->preview->setWordWrap(true);
-        grid->addWidget(urlRow->preview, row++, 1, 1, 2);
-    }
+    // ── Vorlagen je Verwendung ───────────────────────────────────────────
+    pageLayout->addWidget(buildUsageGroup(widget, page, ShareApiUrl::Usage::MarketPrice,
+                                          page.market));
+    pageLayout->addWidget(buildUsageGroup(widget, page, ShareApiUrl::Usage::DailyValues,
+                                          page.daily));
+    // Erst nach beiden Boxen verbinden: revalidate() braucht alle Vorschau-Felder.
+    connect(page.sampleSymbol, &QLineEdit::textChanged, this, &ApiSettingsForm::revalidate);
 
     // ── Nutzung im geöffneten Portfolio ───────────────────────────────────
     page.usageLabel = new QLabel(widget);
@@ -182,51 +192,74 @@ QWidget* ApiSettingsForm::buildPage(Page& page, bool usageKnown, const SourceUsa
             tr("Aktien mit eigener URL erreicht eine geänderte Vorlage nicht. Sie lassen "
                "sich im Dialog \"Aktie bearbeiten\" auf ein Kürzel umstellen."));
     }
-    grid->addWidget(page.usageLabel, row++, 0, 1, 3);
-
-    grid->setRowStretch(row, 1);
+    pageLayout->addWidget(page.usageLabel);
+    pageLayout->addStretch(1);
     return widget;
 }
 
-void ApiSettingsForm::buildUrlRow(QWidget* parent, QGridLayout* grid, int& row, Page& page,
-                                  ShareApiUrl::Usage usage, UrlRow& out)
+QGroupBox* ApiSettingsForm::buildUsageGroup(QWidget* parent, Page& page,
+                                            ShareApiUrl::Usage usage, UrlRow& out)
 {
     const bool    market    = (usage == ShareApiUrl::Usage::MarketPrice);
     const bool    supported = ShareApiUrl::supportsTemplate(page.source, usage);
     const QString name      = usageSuffix(usage) + QLatin1Char('_') + objectSuffix(page.source);
 
-    auto* label = new QLabel(market ? tr("Kurs-URL:") : tr("Tageswerte-URL:"), parent);
-    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    grid->addWidget(label, row, 0);
+    // Titel wie in den Aktien-Dialogen ("Datenquelle Markt-Werte" usw.); die
+    // Beschriftungen sind kurz, die Verwendung steht im Titel.
+    auto* box = new QGroupBox(market ? tr("  Markt-Werte") : tr("  Tages-Werte"), parent);
+    box->setObjectName(QStringLiteral("group") + name);
+    auto* grid = new QGridLayout(box);
+    grid->setColumnStretch(1, 1);
+    int row = 0;
+    auto addLabel = [&](const QString& text) {
+        auto* label = new QLabel(text, box);
+        label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        grid->addWidget(label, row, 0);
+    };
 
-    out.edit = new QLineEdit(parent);
+    addLabel(tr("URL-Vorlage:"));
+    out.edit = new QLineEdit(box);
     out.edit->setObjectName(QStringLiteral("urlEdit") + name);
-    out.defaultButton = new QPushButton(tr("Standard"), parent);
+    out.defaultButton = new QPushButton(tr("Standard"), box);
     out.defaultButton->setObjectName(QStringLiteral("defaultButton") + name);
     out.defaultButton->setToolTip(tr("Vorlage auf den eingebauten Standard zurücksetzen"));
     grid->addWidget(out.edit,          row,   1);
     grid->addWidget(out.defaultButton, row++, 2);
 
-    out.info = new QLabel(parent);
+    out.info = new QLabel(box);
     out.info->setObjectName(QStringLiteral("info") + name);
     out.info->setStyleSheet(QStringLiteral("color: gray;"));
     grid->addWidget(out.info, row++, 1, 1, 2);
 
-    out.error = new QLabel(parent);
-    out.error->setObjectName(QStringLiteral("error") + name);
-    out.error->setStyleSheet(QStringLiteral("color: red;"));
-    out.error->setWordWrap(true);
-    grid->addWidget(out.error, row++, 1, 1, 2);
+    addLabel(tr("Vorschau:"));
+    out.preview = new QLabel(box);
+    out.preview->setObjectName(QStringLiteral("preview") +
+                               (market ? QStringLiteral("Market_") : QStringLiteral("Daily_")) +
+                               objectSuffix(page.source));
+    out.preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    out.preview->setWordWrap(true);
+    grid->addWidget(out.preview, row++, 1, 1, 2);
+
+    // Statuszeile (Nessies Wunsch 14.12.2026): immer belegt, unter der
+    // Vorschau — grün, wenn die Vorlage in Ordnung ist, sonst der Fehler in
+    // Rot. Text und Farbe setzt revalidate(). Ein Icon hinter der Vorschau
+    // war kurz eingebaut und wurde wieder verworfen, weil die Statuszeile
+    // dasselbe sagt.
+    out.status = new QLabel(box);
+    out.status->setObjectName(QStringLiteral("status") + name);
+    out.status->setWordWrap(true);
+    grid->addWidget(out.status, row++, 1, 1, 2);
 
     if (!supported) {
         // Z. B. EODHD-Kurs: kommt erst mit EodhdRealTime (eigener Block).
+        // Seit 14.12.2026 bleiben alle Zeilen sichtbar, damit beide Reiter
+        // gleich aussehen (Nessies Vorgabe); nur Inhalt und Sperre ändern
+        // sich. Texte und Icon setzt revalidate().
         out.edit->setEnabled(false);
         out.edit->setPlaceholderText(
             tr("(von %1 noch nicht unterstützt)").arg(ShareApiUrl::sourceName(page.source)));
-        out.defaultButton->setVisible(false);
-        out.info->setVisible(false);
-        out.error->setVisible(false);
-        return;
+        out.defaultButton->setEnabled(false);
+        return box;
     }
 
     out.edit->setText(ShareApiUrl::effectiveTemplate(page.source, usage));
@@ -238,6 +271,7 @@ void ApiSettingsForm::buildUrlRow(QWidget* parent, QGridLayout* grid, int& row, 
         if (p)
             rowFor(*p, usage).edit->setText(ShareApiUrl::defaultTemplate(source, usage));
     });
+    return box;
 }
 
 // ── Zugriff ───────────────────────────────────────────────────────────────────
@@ -312,8 +346,15 @@ void ApiSettingsForm::revalidate()
                 continue;
 
             if (!ShareApiUrl::supportsTemplate(page.source, usage)) {
-                if (row.preview)
-                    row.preview->setText(QStringLiteral("—"));
+                // Gleicher Aufbau wie bei unterstützten Verwendungen, nur
+                // angepasste Ausgabe (14.12.2026).
+                const QString notSupported =
+                    tr("Von %1 noch nicht unterstützt.").arg(ShareApiUrl::sourceName(page.source));
+                row.info->setText(tr("Keine Vorlage für diese Verwendung."));
+                row.preview->setText(QStringLiteral("—"));
+                row.preview->setToolTip(QString());
+                row.status->setText(notSupported);
+                row.status->setStyleSheet(QStringLiteral("color: gray;"));
                 continue;
             }
 
@@ -345,13 +386,23 @@ void ApiSettingsForm::revalidate()
                                        isDefault ? tr("Standard") : tr("angepasst")));
             row.defaultButton->setEnabled(!isDefault);
 
-            row.error->setText(error);
-            row.edit->setStyleSheet(error.isEmpty() ? QString()
-                                                    : QStringLiteral("border: 1px solid red;"));
+            // Farben wie positive/negative Zahlen im Übersichts-Grid
+            // (AppSettings::logColorAt(5) bzw. (3), Nessies Vorgabe
+            // 14.12.2026) statt der grellen festen "green"/"red" — für
+            // Statuszeile und Feldrahmen.
+            const QString okColor  = AppSettings::instance().logColorAt(5).name();
+            const QString errColor = AppSettings::instance().logColorAt(3).name();
+            row.status->setText(error.isEmpty() ? tr("Vorlage in Ordnung.") : error);
+            row.status->setStyleSheet(QStringLiteral("color: %1;")
+                                          .arg(error.isEmpty() ? okColor : errColor));
+            row.edit->setStyleSheet(error.isEmpty()
+                                        ? QString()
+                                        : QStringLiteral("border: 1px solid %1;").arg(errColor));
 
             // Vorschau mit Beispiel-Kürzel (letzter Tageswert vor einem Jahr).
             if (!error.isEmpty()) {
                 row.preview->setText(QStringLiteral("—"));
+                row.preview->setToolTip(QString());
                 continue;
             }
             ShareObject share;

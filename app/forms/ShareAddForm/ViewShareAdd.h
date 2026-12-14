@@ -116,7 +116,9 @@ private:
     void       setupUi();
     QWidget*   createFormPanel();
     QGroupBox* createGeneralGroup();
-    QGroupBox* createDataSourcesGroup();
+    void       createDataSourceEditors();
+    QGroupBox* createDataSourceGroup(const QString& title, DataSourceEditor* editor,
+                                     const QString& urlKey);
     QGroupBox* createBuyDataGroup();
     QGroupBox* createDocumentGroup();
     QWidget*   createButtonBar();

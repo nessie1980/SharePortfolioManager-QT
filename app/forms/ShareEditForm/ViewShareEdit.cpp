@@ -36,6 +36,9 @@
 #include <QLocale>
 #include <QSizePolicy>
 #include <QStringList>
+#include <QTimer>
+#include <QClipboard>
+#include <QGuiApplication>
 
 // ── Constructor ───────────────────────────────────────────────────────────────
 
@@ -47,7 +50,6 @@ ViewShareEdit::ViewShareEdit(const QString& shareGuid,
     , m_config(config)
 {
     setWindowTitle(tr("Aktie editieren"));
-    setMinimumWidth(640);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Minimum);
 
     // Build all widgets first — presenter calls loadAndPopulate() in its
@@ -92,9 +94,63 @@ void ViewShareEdit::setupUi()
     mainLayout->setContentsMargins(8, 8, 8, 8);
     mainLayout->setSpacing(6);
 
-    mainLayout->addWidget(createGeneralGroup());
-    mainLayout->addWidget(createSummaryGroup());
+    // Alle GroupBoxen so breit wie in "Aktie hinzufügen" (dort steckt das
+    // Formular in einer 700 px breiten Spalte) — beide Dialoge sollen gleich
+    // aussehen (Nessies Vorgabe 13.12.2026; vorher nur Mindestbreite 640).
+    constexpr int kGroupWidth = 700;
+    auto* groups = new QWidget;
+    groups->setFixedWidth(kGroupWidth);
+    auto* groupsLayout = new QVBoxLayout(groups);
+    groupsLayout->setContentsMargins(0, 0, 0, 0);
+    groupsLayout->setSpacing(6);
+
+    groupsLayout->addWidget(createGeneralGroup());
+    // Datenquellen seit 13.12.2026 wie in "Aktie hinzufügen" je Verwendung
+    // in einer eigenen GroupBox (vorher mitten in "Allgemein").
+    createDataSourceEditors();
+    groupsLayout->addWidget(createDataSourceGroup(tr("  Datenquelle Markt-Werte"),
+                                                  m_marketSource));
+    groupsLayout->addWidget(createDataSourceGroup(tr("  Datenquelle Tages-Werte"),
+                                                  m_dailySource));
+    groupsLayout->addWidget(createSummaryGroup());
+
+    mainLayout->addWidget(groups);
     mainLayout->addStretch(1);
+    // Knöpfe unter allen GroupBoxen wie in "Aktie hinzufügen" (vorher die
+    // letzte Zeile von "Allgemein", jetzt stünden sie sonst mitten im Dialog).
+    mainLayout->addWidget(createButtonBar());
+
+    // Art der Aktie fliesst in Vorschau und Vorbelegung der Datenquellen ein
+    // (EODHD-Fonds: <ISIN>.EUFUND). WKN und ISIN sind hier nicht editierbar.
+    connect(m_shareType, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [this](int) { updateDataSourceIdentity(); });
+
+    // Erscheint oder verschwindet eine Zeile (z. B. nach "Auf Kürzel …
+    // umstellen" der Umstell-Hinweis), passt sich der Dialog in der Höhe an
+    // — vorher rückte nur der Inhalt nach oben und unten blieb eine Lücke
+    // (Nessies Rückmeldung 13.12.2026). DataSourceEditor::changed() kommt
+    // nach jeder Sichtbarkeits-Änderung.
+    for (DataSourceEditor* editor : { m_marketSource, m_dailySource })
+        connect(editor, &DataSourceEditor::changed, this, &ViewShareEdit::fitHeightToContent);
+}
+
+// ── fitHeightToContent ────────────────────────────────────────────────────────
+
+void ViewShareEdit::fitHeightToContent()
+{
+    // Erst nach dem Durchlauf der Ereignisschleife messen, damit das Layout
+    // die geänderte Sichtbarkeit schon kennt. Nur bei geänderter Inhaltshöhe
+    // anpassen: eine Eingabe ins Kürzel-Feld soll eine von Hand vergrößerte
+    // Höhe nicht jedes Mal zurücksetzen.
+    QTimer::singleShot(0, this, [this]() {
+        const int contentHeight = sizeHint().height();
+        if (contentHeight == m_lastContentHeight)
+            return;
+        const bool first = (m_lastContentHeight < 0);
+        m_lastContentHeight = contentHeight;
+        if (!first && isVisible())
+            resize(width(), contentHeight);
+    });
 }
 
 // ── createGeneralGroup ────────────────────────────────────────────────────────
@@ -123,10 +179,13 @@ QGroupBox* ViewShareEdit::createGeneralGroup()
     auto* wknIsinLayout = new QHBoxLayout(wknIsinWidget);
     wknIsinLayout->setContentsMargins(0, 0, 0, 0);
     wknIsinLayout->setSpacing(4);
+    // Je ein Kopier-Knopf hinter WKN und ISIN (13.12.2026).
     wknIsinLayout->addWidget(m_wkn, 1);
+    wknIsinLayout->addWidget(createCopyButton(m_wkn, QStringLiteral("wkn")));
     wknIsinLayout->addWidget(new QLabel(QStringLiteral("(")));
     wknIsinLayout->addWidget(m_isin, 2);
     wknIsinLayout->addWidget(new QLabel(QStringLiteral(")")));
+    wknIsinLayout->addWidget(createCopyButton(m_isin, QStringLiteral("isin")));
     addRow(grid, row, tr("WKN (ISIN):"), wknIsinWidget);
 
     // Datum (read-only — date of first buy, set later via setFirstBuyDate)
@@ -234,39 +293,8 @@ QGroupBox* ViewShareEdit::createGeneralGroup()
     // Details-Webseite
     m_detailsWebsite = new QLineEdit;
     m_detailsWebsite->setPlaceholderText(tr("https://…"));
-    addRow(grid, row, tr("Details-Webseite:"), m_detailsWebsite);
-
-    // Datenquellen (v1.34.0): Quelle, Kürzel/eigene URL, Vorschau,
-    // Schlüssel-Stand und — nur hier — der Hinweis "Auf Kürzel umstellen",
-    // wenn eine gespeicherte eigene URL zur Vorlage passt. Umgestellt wird
-    // nur von Hand und erst mit "Speichern" (Nessies Entscheidung
-    // 12.12.2026). EODHD vorerst nur bei den Tageswerten.
-    m_marketSource = new DataSourceEditor(
-        ShareApiUrl::Usage::MarketPrice,
-        { ShareParsingType::Regex, ShareParsingType::ApiYahoo, ShareParsingType::ApiOnVista },
-        /*offerSuggestion=*/true, this);
-    m_marketSource->setObjectName(QStringLiteral("marketPriceSource"));
-    m_dailySource = new DataSourceEditor(
-        ShareApiUrl::Usage::DailyValues,
-        { ShareParsingType::Regex, ShareParsingType::ApiYahoo, ShareParsingType::ApiOnVista,
-          ShareParsingType::ApiEodhd },
-        /*offerSuggestion=*/true, this);
-    m_dailySource->setObjectName(QStringLiteral("dailyValuesSource"));
-
-    for (DataSourceEditor* editor : { m_marketSource, m_dailySource }) {
-        const bool market = (editor == m_marketSource);
-        addRow(grid, row, market ? tr("Markt-Wert-Quelle:") : tr("Tages-Werte-Quelle:"),
-               editor->sourceRow());
-        addRow(grid, row, market ? tr("Markt-Wert-Webseite:") : tr("Tages-Werte-Webseite:"),
-               editor->urlEdit());
-        grid->addWidget(editor->suggestionRow(), row++, 1);
-        addRow(grid, row, tr("API Schlüssel:"), editor->keyStateLabel());
-    }
-
-    connect(m_marketSource, &DataSourceEditor::symbolEditingFinished, this,
-            [this]() { m_dailySource->adoptSymbolFrom(*m_marketSource); });
-    connect(m_dailySource, &DataSourceEditor::symbolEditingFinished, this,
-            [this]() { m_marketSource->adoptSymbolFrom(*m_dailySource); });
+    addRow(grid, row, tr("Details-Webseite:"),
+           withCopyButton(m_detailsWebsite, QStringLiteral("detailsWebsite")));
 
     // Länder-Info
     m_countryInfo = new QComboBox;
@@ -287,7 +315,73 @@ QGroupBox* ViewShareEdit::createGeneralGroup()
     m_shareType->addItem(tr("ETF"),   static_cast<int>(ShareType::Etf));
     addRow(grid, row, tr("Typ:"), m_shareType);
 
-    // Button row
+    return gb;
+}
+
+// ── Datenquellen ──────────────────────────────────────────────────────────────
+
+void ViewShareEdit::createDataSourceEditors()
+{
+    // Datenquellen (v1.34.0): Quelle, Kürzel/eigene URL, Vorschau,
+    // Schlüssel-Stand und — nur hier — der Hinweis "Auf Kürzel umstellen",
+    // wenn eine gespeicherte eigene URL zur Vorlage passt. Umgestellt wird
+    // nur von Hand und erst mit "Speichern" (Nessies Entscheidung
+    // 12.12.2026). EODHD vorerst nur bei den Tageswerten.
+    m_marketSource = new DataSourceEditor(
+        ShareApiUrl::Usage::MarketPrice,
+        { ShareParsingType::Regex, ShareParsingType::ApiYahoo, ShareParsingType::ApiOnVista },
+        /*offerSuggestion=*/true, this);
+    m_marketSource->setObjectName(QStringLiteral("marketPriceSource"));
+    m_dailySource = new DataSourceEditor(
+        ShareApiUrl::Usage::DailyValues,
+        { ShareParsingType::Regex, ShareParsingType::ApiYahoo, ShareParsingType::ApiOnVista,
+          ShareParsingType::ApiEodhd },
+        /*offerSuggestion=*/true, this);
+    m_dailySource->setObjectName(QStringLiteral("dailyValuesSource"));
+
+    connect(m_marketSource, &DataSourceEditor::symbolEditingFinished, this,
+            [this]() { m_dailySource->adoptSymbolFrom(*m_marketSource); });
+    connect(m_dailySource, &DataSourceEditor::symbolEditingFinished, this,
+            [this]() { m_marketSource->adoptSymbolFrom(*m_dailySource); });
+}
+
+QGroupBox* ViewShareEdit::createDataSourceGroup(const QString& title,
+                                                DataSourceEditor* editor)
+{
+    auto* gb   = new QGroupBox(title);
+    gb->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::MinimumExpanding);
+    auto* grid = new QGridLayout(gb);
+    grid->setColumnStretch(1, 1);
+    grid->setVerticalSpacing(4);
+    grid->setHorizontalSpacing(8);
+    grid->setContentsMargins(8, 8, 8, 10);
+    int row = 0;
+
+    // Kurze Beschriftungen wie in "Aktie hinzufügen" — die Verwendung steht
+    // im Titel der Box (13.12.2026).
+    addRow(grid, row, tr("Quelle:"), editor->sourceRow());
+    addRow(grid, row, tr("Webseite:"),
+           withCopyButton(editor->urlEdit(),
+                          editor == m_marketSource ? QStringLiteral("marketUrl")
+                                                   : QStringLiteral("dailyUrl")));
+    grid->addWidget(editor->suggestionRow(), row++, 1);
+
+    // Schlüssel-Stand grau beschriftet wie in "Aktie hinzufügen"; nicht über
+    // addRow(), weil der Helfer dem Feld kFieldHeight als feste Höhe gibt.
+    auto* keyLabel = new QLabel(tr("API-Schlüssel:"));
+    keyLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    keyLabel->setStyleSheet("color: gray;");
+    grid->addWidget(keyLabel,                row, 0);
+    grid->addWidget(editor->keyStateLabel(), row, 1);
+    ++row;
+
+    return gb;
+}
+
+// ── createButtonBar ───────────────────────────────────────────────────────────
+
+QWidget* ViewShareEdit::createButtonBar()
+{
     m_btnSave  = new QPushButton(IconProvider::icon(IconProvider::ButtonSave),
                                  tr("Speichern"));
     m_btnSave->setFixedHeight(UiConstants::kButtonHeight);
@@ -301,14 +395,45 @@ QGroupBox* ViewShareEdit::createGeneralGroup()
     btnLayout->addStretch(1);
     btnLayout->addWidget(m_btnSave);
     btnLayout->addWidget(m_btnClose);
-    grid->addWidget(btnRow, row++, 0, 1, 3);
+    return btnRow;
+}
 
-    // Art der Aktie fliesst in Vorschau und Vorbelegung der Datenquellen ein
-    // (EODHD-Fonds: <ISIN>.EUFUND). WKN und ISIN sind hier nicht editierbar.
-    connect(m_shareType, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            [this](int) { updateDataSourceIdentity(); });
+// ── Kopier-Knöpfe ─────────────────────────────────────────────────────────────
 
-    return gb;
+QPushButton* ViewShareEdit::createCopyButton(QLineEdit* field, const QString& name)
+{
+    // Offener Punkt "Kopier-Knöpfe" (Nessies Vorgaben 13.12.2026): nur in
+    // diesem Dialog, kopiert wird der Text wie angezeigt — bei Vorlagen also
+    // die Vorschau mit api_token=***, der Schlüssel landet nie in der
+    // Zwischenablage. Größe wie die Stift-Knöpfe.
+    auto* button = new QPushButton;
+    button->setObjectName(QStringLiteral("copyButton_") + name);
+    button->setIcon(IconProvider::icon(IconProvider::ButtonClipboard));
+    button->setToolTip(tr("In die Zwischenablage kopieren"));
+    button->setFixedSize(28, UiConstants::kButtonHeight);
+    button->setFocusPolicy(Qt::NoFocus);
+    connect(button, &QPushButton::clicked, this, [this, field]() {
+        const QString value = field->text();
+        if (value.isEmpty())
+            return;
+        QGuiApplication::clipboard()->setText(value);
+        emit valueCopied(value);
+    });
+    return button;
+}
+
+QWidget* ViewShareEdit::withCopyButton(QLineEdit* field, const QString& name)
+{
+    // addRow() setzt dem Zeilen-Widget kFieldHeight; das Feld selbst
+    // braucht sie hier ausdrücklich, weil es nicht mehr direkt im Raster steht.
+    field->setFixedHeight(UiConstants::kFieldHeight);
+    auto* rowWidget = new QWidget;
+    auto* layout    = new QHBoxLayout(rowWidget);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+    layout->addWidget(field, 1);
+    layout->addWidget(createCopyButton(field, name));
+    return rowWidget;
 }
 
 // ── createSummaryGroup ────────────────────────────────────────────────────────

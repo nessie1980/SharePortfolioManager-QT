@@ -2932,7 +2932,7 @@ Dialoge: `app/widgets/DataSourceEditor.h/.cpp` kapselt eine Datenquelle
 (Kurs oder Tageswerte) für beide Aktien-Dialoge — Quelle, Kürzel, Zusatz
 (nur wenn die Vorlage ihn verlangt), Häkchen "eigene URL", URL-Feld
 (editierbar bei eigener URL, sonst nur lesend mit der Vorschau, Beispiel
-`{VON}` = heute − 1 Jahr), Schlüssel-Stand ("hinterlegt ✓" / "fehlt – …" /
+`{VON}` = heute − 1 Jahr), Schlüssel-Stand ("hinterlegt" / "fehlt – …" /
 "nicht hinterlegt" / "nicht nötig"). Ein QObject statt QWidget: die Dialoge
 setzen die Zeilen mit ihrem eigenen `addRow()` ins Raster.
 
@@ -2943,7 +2943,11 @@ setzen die Zeilen mit ihrem eigenen `addRow()` ins Raster.
 - Gleiche Quelle für Kurs und Tageswerte: ein eingetragenes Kürzel wird ins
   noch leere andere Feld übernommen.
 - Nur "Aktie bearbeiten": passt eine eigene URL zur Vorlage, erscheint
-  "Diese URL passt zur Vorlage." mit Knopf "Auf Kürzel … umstellen".
+  "Diese URL passt zur Vorlage." mit Knopf "Auf Kürzel … umstellen". Hinter
+  dem Knopf steht seit 13.12.2026 ein Info-Icon (16 px; seit 14.12.2026
+  `edit_info_24.png`, vorher `search_info_24.png`), wie
+  die Status-Icons hinter den Feldern beim Beleg-Einlesen; es ersetzt das
+  Unicode-Zeichen "ℹ" vor dem Text.
   Gespeichert wird erst mit "Speichern" (keine automatische Umstellung).
 - `IViewShareAdd`/`IViewShareEdit`: neu `*UsesOwnUrl()`, `*Symbol()`,
   `*Extra()`; `*ApiKey()` entfallen.
@@ -2974,17 +2978,35 @@ Singleton auf eine INI im `QTemporaryDir`.
 
 Dialog `forms/ApiSettingsForm/ApiSettingsForm.h/.cpp` (bis v1.34.0 nur ein
 Schlüssel-Feld je Aufruf): je Quelle mit Vorlagen ein Reiter (Yahoo, EODHD;
-OnVista bewusst nicht). Je Reiter:
+OnVista bewusst nicht). Je Reiter (Aufbau seit 14.12.2026):
 
-- API-Schlüssel (Klartext, wie bisher)
-- Kurs-URL und Tageswerte-URL, je mit Knopf "Standard"; eine Verwendung
-  ohne Vorlage (EODHD-Kurs) ist gesperrt
-- Hinweis "Pflicht: … · Weitere: … · Standard/angepasst"
-- Fehlertext je Vorlage aus `validateTemplate()`, die seit v1.35.0 auch den
-  Schlüssel-Text selbst ablehnt; ein Fehler auf irgendeinem Reiter sperrt
-  "Speichern"
-- Vorschau mit Beispiel-Kürzel (`AZHB.F` bzw. `EUNL.XETRA`, nicht
-  gespeichert)
+- oben API-Schlüssel (Klartext, wie bisher) und Beispiel-Kürzel für beide
+  Vorschauen (`AZHB.F` bzw. `EUNL.XETRA`, nicht gespeichert)
+- je eine GroupBox "Markt-Werte" und "Tages-Werte" (`buildUsageGroup()`,
+  objectName `groupMarket_<Quelle>` bzw. `groupDaily_<Quelle>`) mit:
+  - URL-Vorlage mit Knopf "Standard"
+  - Hinweis "Pflicht: … · Weitere: … · Standard/angepasst"
+  - Vorschau mit dem Beispiel-Kürzel (vorher ganz unten unter beiden
+    Vorlagen); ein Icon dahinter war kurz eingebaut und wurde verworfen
+    (14.12.2026), weil die Statuszeile dasselbe sagt
+  - Statuszeile unter der Vorschau (seit 14.12.2026, ersetzt die vorher
+    meist leere Fehlerzeile): "Vorlage in Ordnung." im Grün der positiven
+    Zahlen im Übersichts-Grid (`AppSettings::logColorAt(5)`) oder der Fehler
+    im dunkleren Rot der negativen Zahlen (`logColorAt(3)`; ebenso der
+    Rahmen des URL-Felds) aus `validateTemplate()`, die seit v1.35.0 auch den Schlüssel-Text selbst
+    ablehnt; ein Fehler auf irgendeinem Reiter sperrt "Speichern"
+- eine Verwendung ohne Vorlage (EODHD-Kurs) sieht seit 14.12.2026 genauso
+  aus (Nessies Vorgabe: beide Reiter gleich), nur gesperrt und mit
+  angepasster Ausgabe: Feld und "Standard" gesperrt, Hinweis "Keine Vorlage
+  für diese Verwendung.", Vorschau "—", Statuszeile grau
+  "Von EODHD noch nicht unterstützt."
+- unten "Genutzt von"
+
+Breite seit 14.12.2026: Mindestbreite 900 (vorher 720), Startbreite 1200,
+damit lange Vorlagen und Vorschauen lesbar sind. Die Starthöhe kommt aus
+`heightForWidth(1200)`: Vorschau und "Genutzt von" brechen um, und
+`sizeHint()` rechnet sie für eine schmale Breite, was unten viel leeren
+Platz ließ.
 
 Vorschau mit maskiertem Schlüssel (Nessies Wunsch 13.12.2026): Beide
 Vorschauen — Aktien-Dialoge (`DataSourceEditor`) und dieser Dialog — laufen
@@ -3261,7 +3283,24 @@ Sperre der Update-Typ-Auswahl (`setDailyValuesRequired()`) und blockiert in
 "Erledigt / Archiv", "Tageswert-Historie bei Bestand > 0 erzwingen".
 
 `ViewShareEdit` — Nimmt `DocumentsConfig*` (wird an `ViewBuyEdit` / `ViewSaleEdit`
-weitergereicht). Zwei GroupBox-Bereiche: Allgemein + Einnahmen/Ausgabe.
+weitergereicht). Vier GroupBox-Bereiche (seit 13.12.2026): Allgemein,
+"Datenquelle Markt-Werte", "Datenquelle Tages-Werte", Einnahmen/Ausgabe.
+Alle Boxen sind wie in "Aktie hinzufügen" 700 px breit (vorher nur
+Mindestbreite 640), die Datenquellen nutzen dieselben kurzen Beschriftungen
+("Quelle:", "Webseite:", "API-Schlüssel:" in Grau) und darunter den
+Umstell-Hinweis. Speichern/Schließen stehen nicht mehr als letzte Zeile in
+"Allgemein", sondern unter allen Boxen wie in "Aktie hinzufügen".
+Verschwindet oder erscheint eine Zeile (z. B. der Umstell-Hinweis nach "Auf
+Kürzel … umstellen"), passt `fitHeightToContent()` die Höhe des Dialogs an
+(`DataSourceEditor::changed()` → `sizeHint().height()` nach einem
+`QTimer::singleShot(0)`). Angepasst wird nur, wenn sich die Inhaltshöhe
+geändert hat, damit eine von Hand vergrößerte Höhe beim Tippen bleibt.
+Die Beschriftungs-Spalte richtet jede GroupBox nach ihren eigenen
+Beschriftungen aus; zwischen den Boxen stehen sie deshalb unterschiedlich weit
+rechts. Das ist gewollt (Nessies Entscheidung 13.12.2026, gilt auch für
+"Aktie hinzufügen"): Boxen mit kurzen Beschriftungen behalten mehr Platz für
+die Felder. Eine gemeinsame Spaltenbreite über alle Boxen wurde ausprobiert
+und verworfen.
 
 #### Pencil-Buttons (Einnahmen / Ausgabe):
 
@@ -3294,6 +3333,18 @@ Update-Typ-Auswahl, und eine neu angelegte Aktie hat wegen `volume() > 0` in
 "Tageswert-Historie bei Bestand > 0 erzwingen".
 
 `ViewShareAdd` — Linkes Formular in `QScrollArea` (700px) + rechte PDF-Vorschau.
+Starthöhe (13.12.2026): nicht mehr fest 946 px, sondern nach dem Inhalt des
+Formulars (`sizeHint()` des Formulars + Knopfleiste + Ränder), begrenzt auf
+`screen()->availableGeometry()` abzüglich 40 px für den Fensterrahmen. So
+erscheint auf normalen Bildschirmen keine Scrollbar; die `QScrollArea` bleibt
+als Absicherung für kleine Bildschirme. Die Statuszeile des Dokuments hält
+dafür von Anfang an 20 px frei, sonst würde das Formular beim Einlesen
+wachsen. Die Datenquellen stehen seit 13.12.2026 in zwei GroupBoxen
+"Datenquelle Markt-Werte" und "Datenquelle Tages-Werte" mit kurzen
+Beschriftungen ("Quelle:", "Webseite:", "API-Schlüssel:"); beide baut
+`createDataSourceGroup()` aus dem jeweiligen `DataSourceEditor`. Die
+Fehlertexte für fehlende Angaben nennen weiter "Markt-Werte-Webseite" bzw.
+"Tages-Werte-Webseite", weil sie ohne die Box verständlich sein müssen.
 Numerische Felder: `QLineEdit` mit `QDoubleValidator`.
 Abgeleitete Werte via `textChanged` → `recalcDerivedValues()`.
 
@@ -6086,6 +6137,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
+| Ticker-Kürzel ermitteln und Datenquellen prüfen in "Aktie hinzufügen" und "Aktie editieren" | Feature | Hoch | Als Nächstes nach dem Umbau des Dialogs "API-Einstellungen" (Nessies Vorgabe 14.12.2026); vorher die offenen Fragen im Abschnitt klären |
 | Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
@@ -6100,12 +6152,161 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 | Aktien ohne verfügbare Tageswert-Quelle dauerhaft ausnehmen | Feature | Ruht | Der Fall tritt in einem realen Depot auf |
 | Übersetzung ist vollständig offen | Feature | Ruht | Entscheidung, ob Englisch ein Ziel ist |
 | Spin-offs und Kapitalmaßnahmen mit Barkomponente | Feature | Ruht | Bewusst nicht abgedeckt; erst bei einem realen Fall |
+| Farben zentral und benannt: positive/negative Werte, Hinweise, Fehler | Refactor | Niedrig | Angelegt 14.12.2026; Einstufung von Nessie bestätigt; vorher die Grundsatzfrage "Log-Farben oder eigene Anzeigefarben" klären (siehe Abschnitt) |
 | Manuelles Theme, GitHub-Release-Automatisierung, konfigurierbare Locale | Backlog-Idee | Ruht | Keine konkrete Anfrage |
 
 @note Ohne eigenen Abschnitt, weil es eine Entscheidung und kein offener
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
+
+### Ticker-Kürzel ermitteln und Datenquellen prüfen (offen, 14.12.2026)
+
+Wunsch (Nessie, 14.12.2026): In den Dialogen "Aktie hinzufügen" und "Aktie
+editieren" soll es eine Möglichkeit geben,
+
+1. das Ticker-Kürzel einer Aktie für die gewählte Quelle zu ermitteln (statt
+   es selbst herauszusuchen, z. B. `ALV.DE` für Yahoo oder `EUNL.XETRA` bzw.
+   `<ISIN>.EUFUND` für EODHD), und
+2. die eingegebenen Daten der Datenquellen zu prüfen, also ob Kürzel bzw.
+   URL bei der Quelle tatsächlich Kurse bzw. Tageswerte liefern.
+
+Reihenfolge (Nessie, 14.12.2026): wird als Nächstes nach dem Umbau des
+Dialogs "API-Einstellungen" angegangen. Sonst noch nichts entschieden oder
+umgesetzt.
+
+Offene Fragen vor der Umsetzung:
+
+- Ermitteln: Woraus wird gesucht (ISIN, WKN oder Name)? Welche Such-
+  Schnittstellen der Anbieter kommen in Frage (Yahoo, EODHD) — ist vor dem
+  Entwurf zu prüfen, auch, ob sie im gebuchten Tarif enthalten sind und wie
+  viele Abrufe sie kosten.
+- Ermitteln bei mehreren Treffern (z. B. mehrere Börsenplätze): Auswahlliste,
+  oder automatisch einen bevorzugten Börsenplatz nehmen?
+- Prüfen: nur auf Knopfdruck oder automatisch nach Eingabe? Was gilt als
+  "in Ordnung" — Antwort ohne Fehler, oder zusätzlich ein plausibler Kurs bzw.
+  mindestens ein Tageswert? Wird das Ergebnis mit den Status-Icons hinter dem
+  Feld angezeigt (wie beim Beleg-Einlesen) und ins Status-Log geschrieben?
+- Gilt das Prüfen auch für Regex-Quellen und eigene URLs oder nur für
+  Vorlagen mit Kürzel?
+- Verhalten ohne hinterlegten API-Schlüssel und bei fehlendem Netz.
+- Darf ein fehlgeschlagener Test das Speichern verhindern, oder ist es nur
+  ein Hinweis?
+
+Umsetzung voraussichtlich gemeinsam in `DataSourceEditor` (beide Dialoge
+nutzen ihn), Abrufe über die vorhandene Parser-Infrastruktur, damit die Tests
+mit `FakeNetworkAccessManager` laufen.
+
+### Farben zentral und benannt (offen, 14.12.2026)
+
+Anlass (Nessie, 14.12.2026): Beim Umbau des Dialogs "API-Einstellungen"
+kam die Frage auf, ob die Farben zentral einstellbar sind. Antwort: nur
+teilweise. Ein Teil der Oberfläche holt seine Farben aus den
+Log-Level-Farben, ein anderer Teil hat feste Farben im Code, teils
+dieselben Werte, teils andere.
+
+#### Ist-Zustand: Log-Level-Farben
+
+`AppSettings::logColors()` hält sechs Farben, einstellbar im Dialog
+"Logger-Einstellungen", Gruppe "Log-Level-Farben", gespeichert in der
+settings.ini. Abgefragt werden sie über eine Nummer:
+`AppSettings::logColorAt(int)`.
+
+| Nummer | Name im Dialog | Standardwert |
+| --- | --- | --- |
+| 0 | Start | #808080 |
+| 1 | Info | #808080 |
+| 2 | Warnung | #b36b00 |
+| 3 | Fehler | #d32f2f |
+| 4 | Fataler Fehler | #b71c1c |
+| 5 | Erfolg | #388e3c |
+
+Verwendet werden sie heute nicht nur fürs Log:
+
+| Stelle | Zweck | Nummern |
+| --- | --- | --- |
+| `MainWindow::addStatusMessage()` | Status-Log je `MessageType` | 1 bis 5 |
+| `MainWindow` (3 Lambdas `perfColor`: Grid-Zeilen, Footer, zweite Tabelle) | positive/negative Werte im Übersichts-Grid | 5 / 3 |
+| `ViewCalculationOverview` (`CalculationOverviewTone`) | Abweichung / Hinweis / in Ordnung | 3 / 2 / 5 |
+| `ApiSettingsForm::revalidate()` (seit 14.12.2026) | Statuszeile und Fehler-Rahmen der Vorlage | 5 / 3 |
+
+#### Ist-Zustand: feste Farben im Code
+
+Stand 14.12.2026, aus den Quellen unter `app/forms` und `app/widgets`
+gesucht (bei der Umsetzung noch einmal über das ganze Repository suchen):
+
+| Stelle | Zweck | Farbe |
+| --- | --- | --- |
+| `ViewShareEdit` (Summe Gewinn/Verlust) | negativ / positiv | `red` / `green` |
+| `ViewShareEdit` (`m_updateHint`), `ViewShareDetails` (Warnzeile) | Warnung | `Qt::red` über die Palette |
+| `DataSourceEditor` (Schlüssel-Stand "fehlt") | Fehler | `Qt::red` über die Palette |
+| `DocumentPreviewPanel` ("nicht gefunden") | Fehler | #ff4444 (alter Dark-Theme-Wert) |
+| `ViewShareSplitEdit` (`kPriceJumpAdoptedColor`/`ManualColor`) | Ergebnis übernommen / von Hand | #388e3c / #d32f2f |
+| Endbetrag-Felder in `ViewBuyEdit`, `ViewSaleEdit`, `ViewDividendEdit`, `ViewBrokerageEdit`, `ViewShareAdd` | Summe in Ordnung / nicht | Hintergrund #d4edda mit Text #155724 bzw. #f8d7da mit #721c24 |
+| `ViewBuyEdit`, `ViewSaleEdit` | Hinweis (orange) | #C77400 |
+| `ViewSaleEdit` | Hinweis (dunkelgelb) / ausgegraut | #856404 / #888888 |
+| `ApiSettingsForm` (Hinweis, "noch nicht unterstützt"), `ViewShareAdd`/`ViewShareEdit` (Beschriftung "API-Schlüssel:") | gedämpfter Text | `gray` |
+| `BackupSettingsForm`, `TraySettingsForm` | gedämpfter Hinweis (kursiv) | #a0a0a0 |
+| `PortfolioChartTypes.h` | Chart-Kurven Gewinn/Verlust, Null-Linie, weitere Kurven | feste `QColor`-Konstanten |
+
+Nicht betroffen, weil keine Bedeutungsfarben: `GridStyle` (Auswahlfarben
+#1c3f8f/#ffd400) und die weißen Hintergründe der PDF-Vorschau.
+
+#### Probleme
+
+- Die Gruppe heißt "Log-Level-Farben". Dass sie auch das Übersichts-Grid,
+  die Berechnungsübersicht und den Dialog "API-Einstellungen" färbt, sieht
+  man im Einstellungsdialog nicht.
+- Abfrage über Nummern (`logColorAt(3)`, `logColorAt(5)`): die Bedeutung
+  steht nicht im Code, ein Zahlendreher fällt nicht auf.
+- Widersprüchliche Grundsätze: `ViewShareSplitEdit` nimmt bewusst eigene
+  Konstanten mit den Standardwerten, weil die Log-Farben frei änderbar sind
+  und das Ergebnisfeld "mit dem Log-Fenster nichts zu tun hat". Grid,
+  Berechnungsübersicht und jetzt der Dialog "API-Einstellungen" hängen
+  dagegen an den Log-Farben.
+- Dieselbe Bedeutung hat verschiedene Farben: "negativ" ist im Grid #d32f2f
+  (änderbar), im Bearbeiten-Dialog `red`; "Fehler" ist mal #d32f2f, mal
+  `Qt::red`, mal #ff4444.
+- Die festen hellen Hintergründe der Endbetrag-Felder (#d4edda/#f8d7da)
+  stammen aus einem hellen Farbschema und sind nicht auf das dunkle Theme
+  abgestimmt.
+
+#### Lösungsidee
+
+Benannte Zugriffe statt Nummern, an einer Stelle definiert, zum Beispiel in
+`AppSettings` oder als kleiner Header-Helfer `UiColors` (analog
+`GridStyle`/`UiConstants`):
+
+- `positiveColor()` / `negativeColor()`: Werte im Grid, Gewinn/Verlust,
+  Chart-Kurven
+- `okColor()` / `errorColor()` / `warningColor()`: Status- und
+  Fehlermeldungen in Dialogen
+- `mutedColor()`: gedämpfte Beschriftungen und Hinweise
+- gegebenenfalls ein Paar für die Endbetrag-Felder (Hintergrund und Text)
+
+Danach alle Stellen aus den beiden Tabellen schrittweise umstellen. Die
+festen Werte verschwinden, `logColorAt()` bleibt nur noch fürs Status-Log.
+
+#### Offene Fragen vor der Umsetzung
+
+1. Grundsatz: Sollen die Anzeigefarben weiter an den Log-Level-Farben
+   hängen (dann einstellbar, aber unter falschem Namen), eigene Einträge in
+   den Einstellungen bekommen (eigene Gruppe, z. B. "Anzeigefarben") oder
+   feste Werte im Code sein (nur zentral, nicht einstellbar)?
+2. Falls einstellbar: in welchem Dialog, und mit welchen Standardwerten?
+   Vorschlag: die heutigen Log-Standardwerte (#388e3c, #d32f2f, #b36b00),
+   weil sie laut AppSettings.h auf hellem und dunklem Hintergrund lesbar sind.
+3. Umfang: Gehören die Chart-Farben und die Endbetrag-Felder mit dazu, oder
+   zunächst nur Text-Farben?
+4. Was passiert mit `ViewShareSplitEdit`: auf die neuen benannten Farben
+   umstellen (dann gibt es keinen Sonderweg mehr)?
+5. Theme: Sollen die Endbetrag-Felder dunkle Varianten bekommen?
+
+Umsetzung als `Refactor:`-Commit mit PATCH-Sprung; sichtbare Änderungen
+gibt es nur dort, wo heute abweichende Farben stehen (`red`/`green`,
+#ff4444, `Qt::red`). Tests: die Formular-Tests, die heute auf
+`logColorAt(...)` bzw. feste Farben prüfen, auf die benannten Zugriffe
+umstellen.
 
 ### Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen (offen, 24.11.2026)
 
@@ -6596,6 +6797,32 @@ Vorschlagsregel) gelten fuer den Code weiter, auch wenn die Arbeit erledigt
 ist. Was von der Aktiensplit-Behandlung bewusst NICHT abgedeckt ist, steht
 weiterhin unter "Offene Punkte" — Spin-offs, Kapitalmassnahmen mit
 Barkomponente und das Parsing der Split-Mitteilungen.
+
+### Kopier-Knöpfe für WKN, ISIN und URLs in "Aktie editieren" (13.12.2026, erledigt 13.12.2026)
+
+Wunsch (Nessie, 13.12.2026): WKN, ISIN, die Details-Webseite und die URLs
+der beiden Datenquellen lassen sich per Knopf in die Zwischenablage kopieren.
+Am selben Tag als offener Punkt angelegt und auf Nessies Wunsch gleich
+umgesetzt.
+
+Entscheidungen (Nessie, 13.12.2026):
+
+- Nur im Dialog "Aktie editieren", nicht in "Aktie hinzufügen".
+- Kopiert wird der Text wie angezeigt, bei Vorlagen also die Vorschau mit
+  maskiertem Schlüssel (`***`). Der Schlüssel landet so nie in der
+  Zwischenablage.
+- Auch die Details-Webseite bekommt einen Knopf.
+- Symbol: `button_clipboard_24.png` (`IconProvider::ButtonClipboard`).
+- Jedes Kopieren erscheint im Status-Log: "Wert in die Zwischenablage
+  kopiert: <Wert>".
+
+Umsetzung: `ViewShareEdit::createCopyButton()` baut den Knopf (28 × 24 wie
+die Stift-Knöpfe, objectName `copyButton_<feld>`, ohne Fokus);
+`withCopyButton()` setzt Feld und Knopf in eine Zeile. WKN und ISIN haben je
+einen Knopf hinter dem Feld. Ein leeres Feld kopiert nichts. Der Dialog kennt
+das Status-Log nicht: er sendet `valueCopied(QString)`, und
+`MainWindow::onEditShare()` schreibt den Eintrag mit `addStatusMessage()`
+(`MessageType::Info`).
 
 ### Zentrale API-URL-Vorlagen und Kürzel je Aktie (12.12.2026, erledigt 12.12.2026)
 

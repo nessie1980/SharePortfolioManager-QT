@@ -51,6 +51,7 @@
         <file alias="neutral_development_24.png">icons/neutral_development_24.png</file>
         <file alias="positiv_normal_development_24.png">icons/positiv_normal_development_24.png</file>
         <file alias="positiv_strong_development_24.png">icons/positiv_strong_development_24.png</file>
+        <file alias="edit_info_24.png">icons/edit_info_24.png</file>
         <file alias="search_failed_24.png">icons/search_failed_24.png</file>
         <file alias="search_failed_2_24.png">icons/search_failed_2_24.png</file>
         <file alias="search_info_24.png">icons/search_info_24.png</file>

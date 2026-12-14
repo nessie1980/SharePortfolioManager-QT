@@ -1034,9 +1034,9 @@ ViewShareAdd:
 | `test_viewShareAdd_recalc_gesGebuehren` | Ges. Gebühren = Provision + Courtage + Handelsplatz | Summe korrekt |
 | `test_viewShareAdd_recalc_endbetrag` | Endbetrag = Kurswert + Ges. Gebühren − Rabatt | Korrekte Endformel |
 | `test_viewShareAdd_keyState_regexNotNeeded` (**12.12.2026**, ersetzt die beiden API-Key-Feld-Tests) | Regex (Vorgabe) | Schlüssel-Stand "nicht nötig" |
-| `test_viewShareAdd_dailyParsing_eodhdSelectable_keyStateFromSettings` (**11.12.2026**, angepasst 12.12.2026) | Tageswerte-Liste auf "ApiEodhd" (über `findData()`), Schlüssel gesetzt | `dailyValuesParsingType()` = `ApiEodhd`, Schlüssel-Stand "hinterlegt ✓" |
+| `test_viewShareAdd_dailyParsing_eodhdSelectable_keyStateFromSettings` (**11.12.2026**, angepasst 12.12.2026) | Tageswerte-Liste auf "ApiEodhd" (über `findData()`), Schlüssel gesetzt | `dailyValuesParsingType()` = `ApiEodhd`, Schlüssel-Stand "hinterlegt" |
 | `test_viewShareAdd_dailyParsing_eodhdWithoutKey_reportsMissing` (**12.12.2026**) | EODHD ohne Schlüssel | Schlüssel-Stand beginnt mit "fehlt" |
-| `test_viewShareAdd_marketParsing_offersNoEodhd_mapsByValue` (**11.12.2026**, angepasst 12.12.2026) | Kurs-Liste ohne "ApiEodhd"; Auswahl Yahoo, dann Regex | Typ über den hinterlegten Wert; Schlüssel-Stand "hinterlegt ✓" bzw. "nicht nötig" |
+| `test_viewShareAdd_marketParsing_offersNoEodhd_mapsByValue` (**11.12.2026**, angepasst 12.12.2026) | Kurs-Liste ohne "ApiEodhd"; Auswahl Yahoo, dann Regex | Typ über den hinterlegten Wert; Schlüssel-Stand "hinterlegt" bzw. "nicht nötig" |
 | `test_viewShareAdd_regex_usesOwnUrlWithoutSymbolField` (**12.12.2026**) | Regex | eigene URL, Kürzel-Feld und Häkchen ausgeblendet, URL editierbar |
 | `test_viewShareAdd_eodhd_templateModeShowsPreview` (**12.12.2026**, angepasst 13.12.2026) | EODHD gewählt, Kürzel `EUNL.XETRA` | Vorlagen-Modus, vorher unvollständig; URL-Feld nur lesend mit `…/EUNL.XETRA?fmt=json&from=<heute − 1 Jahr>&api_token=***` |
 | `test_viewShareAdd_ownUrlCheck_keepsTypedUrl` (**12.12.2026**) | eigene URL getippt, EODHD + Kürzel, dann "eigene URL" angehakt | getippte URL wieder im Feld, Kürzel leer |
@@ -1365,7 +1365,7 @@ ViewShareEdit:
 | Test | Beschreibung | Prüft |
 |------|--------------|-------|
 | `test_viewShareEdit_canBeConstructed` | Dialog öffnet ohne Absturz | Fenstertitel enthält "Aktie" |
-| `test_viewShareEdit_hasPencilButtons` | Fünf Pencil-Buttons vorhanden (Käufe, Verkäufe, Dividenden, Kosten, Splits) | Anzahl Buttons mit Icon und leerem Text = 5 |
+| `test_viewShareEdit_hasPencilButtons` (angepasst 13.12.2026) | Fünf Pencil-Buttons vorhanden (Käufe, Verkäufe, Dividenden, Kosten, Splits) | Anzahl Buttons mit Icon und leerem Text = 5; Kopier-Knöpfe (`copyButton_*`) zählen nicht mit |
 | `test_viewShareEdit_hasSaveAndCloseButtons` | Speichern- und Schließen-Button vorhanden | Beide Texte gefunden |
 | `test_viewShareEdit_loadShare_setsWknAndIsin` | `loadShare()` schreibt WKN + ISIN | `wkn()` = "840400", `isin()` = "DE0008404005" |
 | `test_viewShareEdit_loadShare_setsName` | Name wird korrekt gesetzt | `name()` = "Allianz SE" |
@@ -1376,6 +1376,11 @@ ViewShareEdit:
 | `test_viewShareEdit_loadShare_setsDailyParsingType` | Tages-Parsing-Combo gesetzt | `dailyValuesParsingType()` = `ApiOnVista` |
 | `test_viewShareEdit_loadShare_setsShareType` | Typ-Combo gesetzt | `shareType()` = `Etf` |
 | `test_viewShareEdit_loadShare_setsDetailsWebsite` | Details-Webseite gesetzt | `detailsWebsite()` = erwartete URL |
+| `test_viewShareEdit_copyButtons_presentWithIcon` (**13.12.2026**) | Kopier-Knöpfe | `copyButton_wkn`, `_isin`, `_detailsWebsite`, `_marketUrl`, `_dailyUrl` vorhanden, je mit Icon |
+| `test_viewShareEdit_copyWkn_setsClipboardAndEmitsValue` (**13.12.2026**) | Klick auf WKN-Knopf | `valueCopied("840400")` genau einmal; Zwischenablage enthält "840400" |
+| `test_viewShareEdit_copyOwnUrl_copiesAsShown` (**13.12.2026**) | Klick auf Markt-URL-Knopf, eigene URL | kopierter Wert = gespeicherte URL |
+| `test_viewShareEdit_copyTemplateUrl_keyStaysMasked` (**13.12.2026**) | EODHD mit Kürzel und Schlüssel | kopierter Wert = angezeigte Vorschau, enthält `***`, nicht den Schlüssel |
+| `test_viewShareEdit_copyEmptyField_emitsNothing` (**13.12.2026**) | leere Details-Webseite | kein `valueCopied` |
 | `test_viewShareEdit_setFirstBuyDate_setsText` | Datum-Feld gesetzt | Mindestens ein QLineEdit enthält den Datumsstring |
 | `test_viewShareEdit_setFirstBuyDate_emptyShowsDash` | Leerer String → "-" | QLineEdit mit Text "-" vorhanden |
 | `test_viewShareEdit_setCurrentVolume_formatsWithFourDecimals` | Anteile mit 4 Dezimalstellen | QLocale-formatierter Wert in einem QLineEdit |
@@ -1387,9 +1392,9 @@ ViewShareEdit:
 | `test_viewShareEdit_setTotalDividends_setsField` | Dividenden-Feld gesetzt | Formatierter Wert gefunden |
 | `test_viewShareEdit_setTotalBrokerages_setsField` | Kosten-Feld gesetzt | Formatierter Wert gefunden |
 | `test_viewShareEdit_keyState_regexNotNeeded` (**12.12.2026**, ersetzt die vier API-Key-Feld-Tests) | Regex-Modus | Schlüssel-Stand "nicht nötig" |
-| `test_viewShareEdit_keyState_fromSettingsForYahoo` (**12.12.2026**) | Yahoo, Schlüssel gesetzt | "hinterlegt ✓"; der Schlüssel steht in keinem Feld |
+| `test_viewShareEdit_keyState_fromSettingsForYahoo` (**12.12.2026**) | Yahoo, Schlüssel gesetzt | "hinterlegt"; der Schlüssel steht in keinem Feld |
 | `test_viewShareEdit_keyState_onVistaOptional` (**12.12.2026**) | OnVista ohne Schlüssel | "nicht hinterlegt" |
-| `test_viewShareEdit_keyState_eodhdWithAndWithoutKey` (**11.12.2026**, angepasst 12.12.2026) | EODHD mit und ohne Schlüssel | "hinterlegt ✓" bzw. "fehlt …" |
+| `test_viewShareEdit_keyState_eodhdWithAndWithoutKey` (**11.12.2026**, angepasst 12.12.2026) | EODHD mit und ohne Schlüssel | "hinterlegt" bzw. "fehlt …" |
 | `test_viewShareEdit_loadShare_withSymbol_templateMode` (**12.12.2026**) | Aktie mit Tageswerte-Kürzel | Vorlagen-Modus, Vorschau aus der EODHD-Vorlage, eigene URL bleibt erhalten |
 | `test_viewShareEdit_loadShare_withoutSymbol_ownUrlMode` (**12.12.2026**) | Aktie ohne Kürzel | eigene URL, Feld editierbar |
 | `test_viewShareEdit_matchingOwnUrl_offersSwitch_keepsUrl` (**12.12.2026**) | eigene EODHD-URL, die zur Vorlage passt | Hinweis mit Kürzel `EUNL.XETRA`; Knopf stellt um, eigene URL bleibt; Zurückstellen bringt sie ins Feld zurück |
@@ -1898,8 +1903,8 @@ Schluessel und Vorlagen vor jedem Test zurueck. Die Felder tragen feste
 | `test_opensOnRequestedTab` | Öffnen über Yahoo bzw. EODHD | passender Reiter; genau zwei Reiter (OnVista bewusst nicht) |
 | `test_loadsKeysAndDefaultTemplates` | Schlüssel gesetzt, keine Abweichungen | Schlüssel im Feld, Standard-Vorlagen, "Speichern" aktiv |
 | `test_loadsStoredCustomTemplate` | Abweichende Yahoo-Kurs-Vorlage gespeichert | Feld zeigt sie, Hinweis "angepasst" |
-| `test_eodhdMarketPrice_isNotOffered` | EODHD-Kurs | Feld gesperrt, leer, kein Fehler |
-| `test_invalidTemplate_showsErrorAndDisablesSave` | EODHD-Tageswerte ohne `{VON}`, dann wieder Standard | Fehlertext nennt `{VON}`, "Speichern" gesperrt bzw. wieder aktiv |
+| `test_eodhdMarketPrice_isNotOffered` (erweitert 14.12.2026) | EODHD-Kurs | Feld gesperrt, leer, kein Fehler; "Standard" sichtbar, aber gesperrt; Statuszeile sichtbar mit "noch nicht unterstützt" |
+| `test_invalidTemplate_showsErrorAndDisablesSave` (angepasst 14.12.2026) | EODHD-Tageswerte ohne `{VON}`, dann wieder Standard | Statuszeile `statusDaily_Eodhd` rot (`logColorAt(3)`, wie negative Zahlen im Grid) mit `{VON}`, Feldrahmen in derselben Farbe, bzw. grün (`logColorAt(5)`) "Vorlage in Ordnung."; "Speichern" gesperrt bzw. wieder aktiv |
 | `test_errorOnOtherTab_alsoDisablesSave` | Fehler auf dem nicht sichtbaren Reiter | "Speichern" gesperrt |
 | `test_keyTextInTemplate_isRefused` | Schlüssel-Text steht in der Vorlage | Fehler "API-Schlüssel" |
 | `test_defaultButton_restoresBuiltInTemplate` | Knopf "Standard" | erst gesperrt, nach Änderung aktiv, stellt den Standard her |

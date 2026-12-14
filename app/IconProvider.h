@@ -78,6 +78,9 @@ public:
         MenuSettings,       ///< menu_settings_24.png
         MenuSound,          ///< menu_sound_24.png
 
+        // ── Hinweise (14.12.2026) ─────────────────────────────────────────
+        EditInfo,           ///< edit_info_24.png
+
         // ── Status / development indicators ──────────────────────────────
         NegativNormal,      ///< negativ_normal_development_24.png
         NegativStrong,      ///< negativ_strong_development_24.png
