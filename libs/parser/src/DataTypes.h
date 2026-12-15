@@ -19,7 +19,8 @@
  * - **Regex**: apply named regex rules to a text or downloaded URL content
  * - **OnVista JSON**: parse OnVista Finance API responses (real-time + history)
  * - **Yahoo JSON**: parse Yahoo Finance API responses (real-time + history)
- * - **EODHD JSON**: parse EODHD end-of-day history responses (since 1.1.0)
+ * - **EODHD JSON**: parse EODHD end-of-day history responses (since 1.1.0),
+ *   ticker search by ISIN and account usage counters (since 1.2.0)
  *
  * ### Typical usage
  * @code
@@ -93,7 +94,48 @@ enum class ParsingType {
     OnVistaHistoryData,   ///< Deserialize OnVista daily OHLCV JSON response
     YahooRealTime,        ///< Deserialize Yahoo Finance real-time JSON response
     YahooHistoryData,     ///< Deserialize Yahoo Finance daily OHLCV JSON response
-    EodhdHistoryData      ///< Deserialize EODHD /api/eod JSON array (since 1.1.0)
+    EodhdHistoryData,     ///< Deserialize EODHD /api/eod JSON array (since 1.1.0)
+    EodhdSearch,          ///< Deserialize EODHD /api/search JSON array (since 1.2.0)
+    EodhdUserStatus       ///< Deserialize EODHD /api/user JSON object (since 1.2.0)
+};
+
+/**
+ * @brief One hit of a ticker search by ISIN (since 1.2.0).
+ *
+ * Filled by ParsingType::EodhdSearch. One ISIN usually has several hits —
+ * one per exchange, sometimes more than one per exchange with different
+ * trading currencies (e.g. iShares Core MSCI World at LSE: IWDA in USD and
+ * SWDA in GBX). Only the combination exchange + code identifies a hit.
+ */
+struct TickerSearchHit
+{
+    QString code;               ///< Ticker without exchange, e.g. "EUNL" (funds: the ISIN)
+    QString exchange;           ///< Exchange code, e.g. "XETRA", "F", "US", "EUFUND"
+    QString name;               ///< Name as delivered by the provider
+    QString type;               ///< "Common Stock", "ETF", "FUND", ...
+    QString country;            ///< Country of the exchange ("Unknown" for EUFUND)
+    QString currency;           ///< Trading currency, e.g. "EUR", "USD", "GBX"
+    QString isin;               ///< ISIN as delivered
+    bool    isPrimary = false;  ///< Primary listing according to the provider
+    double  previousClose = 0.0;  ///< Last close known to the search index
+    QDate   previousCloseDate;    ///< Date of previousClose
+};
+
+/**
+ * @brief Usage counters of the API account (since 1.2.0).
+ *
+ * Filled by ParsingType::EodhdUserStatus. Deliberately only the counters —
+ * name and e-mail of the account holder, which the provider also sends,
+ * are not read at all.
+ */
+struct ApiUserStatus
+{
+    bool    valid = false;          ///< true if the answer contained the counters
+    QString subscriptionType;       ///< e.g. "free"
+    int     apiRequests    = 0;     ///< Calls used on apiRequestsDate
+    QDate   apiRequestsDate;        ///< Day the counter refers to (provider time, GMT)
+    int     dailyRateLimit = 0;     ///< Calls per day included in the plan
+    qint64  extraLimit     = 0;     ///< Remaining purchased extra calls
 };
 
 /**
@@ -203,6 +245,27 @@ struct ParserInfoState
      * Empty if the body carried no usable text (since 1.1.0).
      */
     QString                         providerMessage;
+
+    /**
+     * @brief Hits of a ticker search (ParsingType::EodhdSearch, since 1.2.0).
+     *
+     * Empty with lastErrorCode == Finished means "searched, nothing found"
+     * (the provider answers with an empty JSON array) — not an error.
+     */
+    QList<TickerSearchHit>          tickerSearchHits;
+
+    /// Account counters (ParsingType::EodhdUserStatus, since 1.2.0).
+    ApiUserStatus                   apiUserStatus;
+
+    /**
+     * @brief The provider does not know the requested symbol (since 1.2.0).
+     *
+     * Set for ParsingType::EodhdHistoryData when the answer is HTTP 404 or
+     * its body reads "Ticker Not Found." (real EODHD answer, 15.12.2026).
+     * Lets the application mark the ISIN for a new ticker search instead of
+     * only showing a generic error.
+     */
+    bool                            symbolNotFound    = false;
 };
 
 } // namespace ParserLib

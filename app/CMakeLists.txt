@@ -21,6 +21,8 @@ set(APP_SOURCES
     models/DailyValuesObject.cpp
     models/ShareSplitObject.h
     models/ShareSplitObject.cpp
+    # Header-only Werttypen der Ticker-Liste (v1.36.1).
+    models/ShareTicker.h
 
     # ── Repositories ──────────────────────────────────────────────────────
     repositories/ShareRepository.h
@@ -37,6 +39,8 @@ set(APP_SOURCES
     repositories/DailyValuesRepository.cpp
     repositories/ShareSplitRepository.h
     repositories/ShareSplitRepository.cpp
+    repositories/ShareTickerRepository.h
+    repositories/ShareTickerRepository.cpp
     core/DocumentRootMigrator.h
     core/DocumentRootMigrator.cpp
     core/SingleInstanceGuard.h
@@ -88,6 +92,10 @@ set(APP_SOURCES
     utils/ShareApiSource.h
     # Header-only, bewusst ohne .cpp — Begruendung im Dateikopf (v1.33.1).
     utils/ShareApiUrl.h
+    # Header-only, bewusst ohne .cpp — Begruendung im Dateikopf (v1.36.1).
+    utils/IsinValidator.h
+    utils/TickerCatalog.h
+    utils/TickerCatalog.cpp
     utils/SplitPriceJumpDetector.h
     utils/SplitPriceJumpDetector.cpp
     utils/SplitAudit.h

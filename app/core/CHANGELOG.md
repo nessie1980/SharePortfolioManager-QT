@@ -8,6 +8,22 @@ ARCHITECTURE.md, Abschnitt "Versionierung".
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.6.0] - 2026-12-16
+
+### Hinzugefügt
+
+- Tabelle `share_tickers`: mögliche Ticker je ISIN und Anbieter (Börse,
+  Code, Name, Typ, Handelswährung, Hauptbörse, letzter Schlusskurs mit
+  Datum, Abrufzeit). Eindeutig über (provider, isin, exchange, code), weil
+  ein Anbieter an einem Börsenplatz mehrere Handelslinien in verschiedenen
+  Währungen führen kann. Index `idx_tickers_isin`.
+- Tabelle `share_ticker_searches`: Suchstand je ISIN und Anbieter (Zeitpunkt,
+  Ergebnis "ok"/"none", Merker "neu suchen").
+- Beide Tabellen kommen per `CREATE TABLE IF NOT EXISTS` auch in bestehende
+  Portfolios; keine Spaltenmigration, keine Datenumstellung. Siehe
+  CHANGELOG.md der Anwendung, `[1.36.1]`, sowie
+  `docs/architecture/ARCHITECTURE.md`, "Ticker-Liste je ISIN (EODHD)".
+
 ## [1.5.0] - 2026-12-12
 
 ### Hinzugefügt

@@ -837,6 +837,271 @@ private slots:
         QVERIFY(lastState.providerMessage.isEmpty());
         QCOMPARE(lastState.exceptionMessage, QStringLiteral("host not found"));
     }
+
+    // ── EODHD Suche und Nutzer-Status (Parser 1.2.0) ──────────────────────
+    // Testdaten: echte Antworten von eodhd.com vom 15.12.2026 (Nessie),
+    // gekürzt auf die für die Prüfung nötigen Einträge.
+
+    static QByteArray eodhdSearchEtfJson()
+    {
+        // iShares Core MSCI World — zweimal LSE (IWDA in USD, SWDA in GBX).
+        return QByteArrayLiteral(R"JSON([
+            {"Code":"IWDA","Exchange":"LSE","Name":"iShares Core MSCI World UCITS ETF USD (Acc)","Type":"ETF","Country":"UK","Currency":"USD","ISIN":"IE00B4L5Y983","isPrimary":false,"previousClose":133.71,"previousCloseDate":"2026-12-15"},
+            {"Code":"EUNL","Exchange":"XETRA","Name":"iShares Core MSCI World UCITS ETF USD (Acc) EUR","Type":"ETF","Country":"Germany","Currency":"EUR","ISIN":"IE00B4L5Y983","isPrimary":false,"previousClose":124.33,"previousCloseDate":"2026-12-15"},
+            {"Code":"SWDA","Exchange":"LSE","Name":"iShares Core MSCI World UCITS ETF USD (Acc)","Type":"ETF","Country":"UK","Currency":"GBX","ISIN":"IE00B4L5Y983","isPrimary":false,"previousClose":10416,"previousCloseDate":"2026-12-15"}
+        ])JSON");
+    }
+
+    void test_eodhd_search_json_parsesAllFields()
+    {
+        const auto data = JsonObjects::Eodhd::SearchData::fromJson(eodhdSearchEtfJson());
+        QVERIFY(data.isValid());
+        QCOMPARE(data.hits.size(), 3);
+
+        const TickerSearchHit& xetra = data.hits.at(1);
+        QCOMPARE(xetra.code,     QStringLiteral("EUNL"));
+        QCOMPARE(xetra.exchange, QStringLiteral("XETRA"));
+        QCOMPARE(xetra.type,     QStringLiteral("ETF"));
+        QCOMPARE(xetra.country,  QStringLiteral("Germany"));
+        QCOMPARE(xetra.currency, QStringLiteral("EUR"));
+        QCOMPARE(xetra.isin,     QStringLiteral("IE00B4L5Y983"));
+        QVERIFY(!xetra.isPrimary);
+        QCOMPARE(xetra.previousClose, 124.33);
+        QCOMPARE(xetra.previousCloseDate, QDate(2026, 12, 15));
+
+        // Zwei Handelslinien an derselben Börse bleiben beide erhalten.
+        QCOMPARE(data.hits.at(0).exchange, QStringLiteral("LSE"));
+        QCOMPARE(data.hits.at(2).exchange, QStringLiteral("LSE"));
+        QCOMPARE(data.hits.at(2).currency, QStringLiteral("GBX"));
+    }
+
+    void test_eodhd_search_json_primaryListingAndFund()
+    {
+        const QByteArray stock = R"JSON([
+            {"Code":"AAPL","Exchange":"US","Name":"Apple Inc.","Type":"Common Stock","Country":"USA","Currency":"USD","ISIN":"US0378331005","isPrimary":true,"previousClose":327.68,"previousCloseDate":"2026-12-15"},
+            {"Code":"APC","Exchange":"XETRA","Name":"Apple Inc","Type":"Common Stock","Country":"Germany","Currency":"EUR","ISIN":"US0378331005","isPrimary":false,"previousClose":307.45,"previousCloseDate":"2026-12-15"}
+        ])JSON";
+        const auto stockData = JsonObjects::Eodhd::SearchData::fromJson(stock);
+        QCOMPARE(stockData.hits.size(), 2);
+        QVERIFY(stockData.hits.at(0).isPrimary);
+        QVERIFY(!stockData.hits.at(1).isPrimary);
+
+        const QByteArray fund = R"JSON([{"Code":"LU0114760746","Exchange":"EUFUND","Name":"Templeton Growth (Euro) Fund A(acc)EUR","Type":"FUND","Country":"Unknown","Currency":"EUR","ISIN":"LU0114760746","isPrimary":false,"previousClose":25.21,"previousCloseDate":"2026-12-14"}])JSON";
+        const auto fundData = JsonObjects::Eodhd::SearchData::fromJson(fund);
+        QCOMPARE(fundData.hits.size(), 1);
+        QCOMPARE(fundData.hits.first().code,     QStringLiteral("LU0114760746"));
+        QCOMPARE(fundData.hits.first().exchange, QStringLiteral("EUFUND"));
+        QCOMPARE(fundData.hits.first().type,     QStringLiteral("FUND"));
+    }
+
+    void test_eodhd_search_json_emptyArray_isValidWithoutHits()
+    {
+        // Echte Antwort für "I0000": [] — "nichts gefunden", kein Fehler.
+        const auto data = JsonObjects::Eodhd::SearchData::fromJson("[]");
+        QVERIFY(data.isValid());
+        QVERIFY(data.hits.isEmpty());
+    }
+
+    void test_eodhd_search_json_errorBodies_areInvalid()
+    {
+        QVERIFY(!JsonObjects::Eodhd::SearchData::fromJson("Unauthenticated").isValid());
+        QVERIFY(!JsonObjects::Eodhd::SearchData::fromJson(R"JSON({"message":"x"})JSON").isValid());
+        QVERIFY(!JsonObjects::Eodhd::SearchData::fromJson(QByteArray()).isValid());
+    }
+
+    void test_eodhd_search_json_entryWithoutCodeOrExchange_isSkipped()
+    {
+        const auto data = JsonObjects::Eodhd::SearchData::fromJson(
+            R"JSON([{"Code":"","Exchange":"XETRA"},{"Code":"EUNL"},{"Code":"EUNL","Exchange":"F","Currency":"EUR"}])JSON");
+        QVERIFY(data.isValid());
+        QCOMPARE(data.hits.size(), 1);
+        QCOMPARE(data.hits.first().exchange, QStringLiteral("F"));
+    }
+
+    void test_eodhd_userStatus_json_readsCountersOnly()
+    {
+        // Echte Antwort vom 15.12.2026, Name/E-Mail ersetzt.
+        const QByteArray json = R"JSON({"name":"XXX","email":"YYY","subscriptionType":"free","paymentMethod":"Not Available","apiRequests":1,"apiRequestsDate":"2026-12-15","dailyRateLimit":20,"extraLimit":100486,"inviteToken":null,"inviteTokenClicked":0,"subscriptionMode":"free","canManageOrganizations":false})JSON";
+        const ApiUserStatus status = JsonObjects::Eodhd::UserStatus::fromJson(json);
+        QVERIFY(status.valid);
+        QCOMPARE(status.subscriptionType, QStringLiteral("free"));
+        QCOMPARE(status.apiRequests, 1);
+        QCOMPARE(status.apiRequestsDate, QDate(2026, 12, 15));
+        QCOMPARE(status.dailyRateLimit, 20);
+        QCOMPARE(status.extraLimit, qint64(100486));
+    }
+
+    void test_eodhd_userStatus_json_errorBodies_areInvalid()
+    {
+        QVERIFY(!JsonObjects::Eodhd::UserStatus::fromJson("Unauthenticated").valid);
+        QVERIFY(!JsonObjects::Eodhd::UserStatus::fromJson("[]").valid);
+        QVERIFY(!JsonObjects::Eodhd::UserStatus::fromJson(R"JSON({"message":"x"})JSON").valid);
+    }
+
+    void test_eodhd_tickerNotFoundText()
+    {
+        QVERIFY(JsonObjects::Eodhd::isTickerNotFoundText(QStringLiteral("Ticker Not Found.")));
+        QVERIFY(JsonObjects::Eodhd::isTickerNotFoundText(QStringLiteral("Ticker not found")));
+        QVERIFY(!JsonObjects::Eodhd::isTickerNotFoundText(QStringLiteral("Unauthenticated")));
+        QVERIFY(!JsonObjects::Eodhd::isTickerNotFoundText(QString()));
+    }
+
+    void test_webMode_eodhdSearch_finishesWithHits_viaFakeNetwork()
+    {
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/search/IE00B4L5Y983?fmt=json");
+        const QUrl requestUrl("https://eodhd.com/api/search/IE00B4L5Y983?fmt=json&api_token=secret-key");
+        fakeNam.setResponse(requestUrl, eodhdSearchEtfJson());
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QStringLiteral("secret-key"), "UTF-8",
+                                              ParsingType::EodhdSearch,
+                                              QStringLiteral("api_token")));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+
+        QCOMPARE(lastState.lastErrorCode, ParserErrorCode::Finished);
+        QCOMPARE(lastState.tickerSearchHits.size(), 3);
+        QCOMPARE(lastState.tickerSearchHits.at(1).code, QStringLiteral("EUNL"));
+        QVERIFY(!lastState.webSite.contains(QStringLiteral("secret-key")));
+        QVERIFY(!parser.isBusy());
+    }
+
+    void test_webMode_eodhdSearch_emptyArray_finishesWithoutHits_viaFakeNetwork()
+    {
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/search/I0000?fmt=json");
+        fakeNam.setResponse(url, QByteArrayLiteral("[]"));
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QString(), "UTF-8", ParsingType::EodhdSearch));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+
+        QCOMPARE(lastState.lastErrorCode, ParserErrorCode::Finished);
+        QVERIFY(lastState.tickerSearchHits.isEmpty());
+    }
+
+    void test_webMode_eodhdSearch_errorText_reportsJsonError_viaFakeNetwork()
+    {
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/search/X?fmt=json");
+        fakeNam.setResponse(url, QByteArrayLiteral("Unauthenticated"));
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QString(), "UTF-8", ParsingType::EodhdSearch));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+
+        QCOMPARE(lastState.lastErrorCode, ParserErrorCode::JsonError);
+        QCOMPARE(lastState.providerMessage, QStringLiteral("Unauthenticated"));
+        QVERIFY(!parser.isBusy());
+    }
+
+    void test_webMode_eodhdUserStatus_finishesWithCounters_viaFakeNetwork()
+    {
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/user?fmt=json");
+        fakeNam.setResponse(url, QByteArrayLiteral(
+            R"JSON({"name":"XXX","email":"YYY","subscriptionType":"free","apiRequests":7,"apiRequestsDate":"2026-12-16","dailyRateLimit":20,"extraLimit":150})JSON"));
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QString(), "UTF-8", ParsingType::EodhdUserStatus));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+
+        QCOMPARE(lastState.lastErrorCode, ParserErrorCode::Finished);
+        QVERIFY(lastState.apiUserStatus.valid);
+        QCOMPARE(lastState.apiUserStatus.apiRequests, 7);
+        QCOMPARE(lastState.apiUserStatus.extraLimit, qint64(150));
+    }
+
+    void test_webMode_eodhdHistory_http404TickerNotFound_setsSymbolNotFound_viaFakeNetwork()
+    {
+        // Echte Antwort für ein falsches Kürzel (15.12.2026): "Ticker Not Found."
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/eod/LU150847672.EUFUND?fmt=json");
+        fakeNam.setHttpError(url, 404, QByteArrayLiteral("Ticker Not Found."),
+                             QNetworkReply::ContentNotFoundError);
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QString(), "UTF-8",
+                                              ParsingType::EodhdHistoryData));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+
+        QCOMPARE(lastState.lastErrorCode, ParserErrorCode::NetworkError);
+        QCOMPARE(lastState.httpStatusCode, 404);
+        QVERIFY(lastState.symbolNotFound);
+    }
+
+    void test_webMode_eodhdHistory_tickerNotFoundWithHttp200_setsSymbolNotFound_viaFakeNetwork()
+    {
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/eod/NOPE.XETRA?fmt=json");
+        fakeNam.setResponse(url, QByteArrayLiteral("Ticker Not Found."));
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QString(), "UTF-8",
+                                              ParsingType::EodhdHistoryData));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+
+        QCOMPARE(lastState.lastErrorCode, ParserErrorCode::JsonError);
+        QVERIFY(lastState.symbolNotFound);
+    }
+
+    void test_webMode_eodhdHistory_otherHttpError_doesNotSetSymbolNotFound_viaFakeNetwork()
+    {
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/eod/EUNL.XETRA?fmt=json");
+        fakeNam.setHttpError(url, 401, QByteArrayLiteral("Unauthenticated"),
+                             QNetworkReply::AuthenticationRequiredError);
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QString(), "UTF-8",
+                                              ParsingType::EodhdHistoryData));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+
+        QCOMPARE(lastState.httpStatusCode, 401);
+        QVERIFY(!lastState.symbolNotFound);
+    }
 };
 
 QTEST_MAIN(TestParser)

@@ -538,3 +538,39 @@ target_link_libraries(tst_chartpointsearch
 )
 
 add_test(NAME tst_chartpointsearch COMMAND tst_chartpointsearch)
+
+# ── IsinValidator tests ─────────────────────────────────────────────────────────
+# Format und Prüfziffer der ISIN (v1.36.1). Header-only, nur Qt6::Test.
+qt_add_executable(tst_isinvalidator tst_isinvalidator.cpp)
+
+target_include_directories(tst_isinvalidator
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+)
+
+target_link_libraries(tst_isinvalidator
+    PRIVATE Qt6::Test
+)
+
+set_target_properties(tst_isinvalidator PROPERTIES AUTOMOC ON)
+
+add_test(NAME tst_isinvalidator COMMAND tst_isinvalidator)
+
+# ── TickerCatalog tests ─────────────────────────────────────────────────────────
+# Reihenfolge der Ticker-Liste, Kürzel-Prüfung, Vorschlag und EODHD-
+# Kontingentzeile (v1.36.1), siehe ARCHITECTURE.md, "Ticker-Liste je ISIN
+# (EODHD)". Reine Logik ohne Datenbank.
+qt_add_executable(tst_tickercatalog tst_tickercatalog.cpp
+    ../../app/utils/TickerCatalog.cpp
+)
+
+target_include_directories(tst_tickercatalog
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+)
+
+target_link_libraries(tst_tickercatalog
+    PRIVATE Qt6::Test
+)
+
+set_target_properties(tst_tickercatalog PROPERTIES AUTOMOC ON)
+
+add_test(NAME tst_tickercatalog COMMAND tst_tickercatalog)

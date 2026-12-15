@@ -21,7 +21,7 @@ namespace ParserLib {
  *  - **OnVista JSON**: downloads OnVista API response, maps to ParserInfoState
  *  - **Yahoo JSON**: downloads Yahoo Finance API response, maps to ParserInfoState
  *  - **EODHD JSON**: downloads EODHD end-of-day history, maps to ParserInfoState
- *    (since 1.1.0)
+ *    (since 1.1.0); ticker search by ISIN and account counters (since 1.2.0)
  *
  * On a failed request (ParserErrorCode::NetworkError) ParserInfoState carries
  * the HTTP status (httpStatusCode) and the provider's own error text
@@ -135,6 +135,8 @@ private:
     void doYahooRealTimeParsing(const QByteArray& data);
     void doYahooHistoryParsing(const QByteArray& data);
     void doEodhdHistoryParsing(const QByteArray& data);
+    void doEodhdSearchParsing(const QByteArray& data);
+    void doEodhdUserStatusParsing(const QByteArray& data);
 
     /// Append one trading day to m_infoState.dailyValuesList (prices rounded
     /// to 2 decimals like the OnVista/Yahoo parsers). Shared by the history

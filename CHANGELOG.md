@@ -8,6 +8,36 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.36.1] - 2026-12-16
+
+Datenschicht der Ticker-Liste je ISIN (EODHD), Schritt 1 von 3 des
+Konzepts "Ticker-Liste je ISIN (EODHD)". Noch ohne Oberfläche: Die neuen
+Teile werden erst mit 1.37.0 (Reiter EODHD, Starthinweis, Kontingent) und
+1.38.0 (Aktien-Dialoge) genutzt.
+
+### Added
+
+- Modell `ShareTicker` und `TickerSearchState` (`app/models/ShareTicker.h`).
+- `ShareTickerRepository`: Ticker-Liste je ISIN ersetzen, lesen, als "neu
+  suchen" markieren und nicht mehr genutzte Listen aufräumen.
+- `IsinValidator`: Format und Prüfziffer einer ISIN (Grundlage für die
+  Pflicht-ISIN in den Aktien-Dialogen).
+- `TickerCatalog`: Reihenfolge der Auswahlliste (Euro zuerst, XETRA vor
+  Frankfurt), Abgleich eines gespeicherten Kürzels mit der Liste, Vorschlag
+  bei genau einem anderen Ticker an derselben Börse, Farbe und Text der
+  EODHD-Kontingentzeile für das Status-Log.
+- Tests `tst_isinvalidator`, `tst_tickercatalog`,
+  `tst_sharetickerrepository`; Erweiterungen in `tst_parser` und
+  `tst_database`.
+
+### Changed
+
+- Database 1.5.0 -> 1.6.0: neue Tabellen `share_tickers` und
+  `share_ticker_searches` (kommen ohne Migration auch in bestehende
+  Portfolios).
+- Parser 1.1.0 -> 1.2.0: EODHD-Suche je ISIN, EODHD-Nutzerstatus und
+  Erkennung "Kürzel unbekannt".
+
 ## [1.36.0] - 2026-12-14
 
 ### Added

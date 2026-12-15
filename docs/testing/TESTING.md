@@ -31,6 +31,7 @@ ctest --output-on-failure
 ./bin/tst_brokeragerepository
 ./bin/tst_dailyvaluesrepository
 ./bin/tst_sharesplitrepository
+./bin/tst_sharetickerrepository
 ./bin/tst_database
 ./bin/tst_appstartup
 ./bin/tst_iconprovider
@@ -52,6 +53,8 @@ ctest --output-on-failure
 ./bin/tst_valueformatter
 ./bin/tst_numberparser
 ./bin/tst_shareapiurl
+./bin/tst_isinvalidator
+./bin/tst_tickercatalog
 ./bin/tst_chartpointsearch
 ./bin/tst_splitpricejumpdetector
 ./bin/tst_splitaudit
@@ -200,6 +203,21 @@ Executable: `tst_parser`
 | `test_webMode_http429_errorObjectMessage_viaFakeNetwork` (**11.12.2026**) | HTTP 429 mit `{"error":{"message":...}}` | Status 429, Text aus `error.message` |
 | `test_webMode_httpErrorWithHtmlBody_noProviderMessage_viaFakeNetwork` (**11.12.2026**) | HTTP 503 mit HTML-Seite | Status 503, `providerMessage` leer |
 | `test_webMode_networkErrorWithoutHttpStatus_statusIsZero_viaFakeNetwork` (**11.12.2026**) | Netzwerkfehler ohne HTTP-Antwort | Status 0, kein Anbieter-Text, Qt-Text unverändert |
+| `test_eodhd_search_json_parsesAllFields` (**16.12.2026**) | EODHD-Suche, echte Antwort für IE00B4L5Y983 (gekürzt, zweimal LSE) | Alle Felder eines Treffers; beide LSE-Handelslinien bleiben erhalten |
+| `test_eodhd_search_json_primaryListingAndFund` (**16.12.2026**) | Apple (US mit `isPrimary`, XETRA) und Templeton-Fonds (EUFUND, Code = ISIN) | Hauptbörse, Fonds-Treffer |
+| `test_eodhd_search_json_emptyArray_isValidWithoutHits` (**16.12.2026**) | `[]` (echte Antwort für I0000) | Gültig, keine Treffer |
+| `test_eodhd_search_json_errorBodies_areInvalid` (**16.12.2026**) | "Unauthenticated", Fehler-Objekt, leerer Body | `isValid()` = false |
+| `test_eodhd_search_json_entryWithoutCodeOrExchange_isSkipped` (**16.12.2026**) | Einträge ohne Code bzw. ohne Börse | Nur der vollständige Eintrag bleibt |
+| `test_eodhd_userStatus_json_readsCountersOnly` (**16.12.2026**) | Echte `/api/user`-Antwort, Name und E-Mail ersetzt | Tarif, Abrufe, Datum, Tageslimit, Zusatz-Kontingent |
+| `test_eodhd_userStatus_json_errorBodies_areInvalid` (**16.12.2026**) | "Unauthenticated", Array, Objekt ohne `dailyRateLimit` | `valid` = false |
+| `test_eodhd_tickerNotFoundText` (**16.12.2026**) | "Ticker Not Found." in verschiedenen Schreibweisen | Erkennung ohne Rücksicht auf Groß-/Kleinschreibung |
+| `test_webMode_eodhdSearch_finishesWithHits_viaFakeNetwork` (**16.12.2026**) | Suche über Fake-Netzwerk mit Key als `api_token` | `Finished`, drei Treffer, Key nicht in `webSite` |
+| `test_webMode_eodhdSearch_emptyArray_finishesWithoutHits_viaFakeNetwork` (**16.12.2026**) | Antwort `[]` | `Finished` ohne Treffer (kein Fehler) |
+| `test_webMode_eodhdSearch_errorText_reportsJsonError_viaFakeNetwork` (**16.12.2026**) | "Unauthenticated" mit HTTP 200 | `JsonError`, Anbieter-Text übernommen |
+| `test_webMode_eodhdUserStatus_finishesWithCounters_viaFakeNetwork` (**16.12.2026**) | Nutzer-Status über Fake-Netzwerk | `Finished`, `apiUserStatus` befüllt |
+| `test_webMode_eodhdHistory_http404TickerNotFound_setsSymbolNotFound_viaFakeNetwork` (**16.12.2026**) | HTTP 404 mit "Ticker Not Found." (echte Antwort) | `NetworkError`, Status 404, `symbolNotFound` gesetzt |
+| `test_webMode_eodhdHistory_tickerNotFoundWithHttp200_setsSymbolNotFound_viaFakeNetwork` (**16.12.2026**) | Derselbe Text mit HTTP 200 | `JsonError`, `symbolNotFound` gesetzt |
+| `test_webMode_eodhdHistory_otherHttpError_doesNotSetSymbolNotFound_viaFakeNetwork` (**16.12.2026**) | HTTP 401 | `symbolNotFound` bleibt false |
 
 @note Umbenennung `test_start_fails_when_busy` → `test_start_fails_when_noRegexListGiven`
 (07.07.2026): Der ursprüngliche Test prüfte trotz seines Namens nie echtes
@@ -355,6 +373,28 @@ Aufruf aus `DocumentRootMigrator`: würde dort versehentlich `update()` statt
 `updateDocument()` verwendet, überschriebe ein Root-Wechsel die fachlichen
 Felder mit dem, was gerade im Speicher liegt.
 
+`ShareTickerRepository`-Tests (tst_sharetickerrepository.cpp, neu 16.12.2026,
+v1.36.1, siehe ARCHITECTURE.md, "Ticker-Liste je ISIN (EODHD)"). In-Memory-
+Datenbank wie die übrigen Repository-Tests; Testdaten nach Nessies echter
+Suche für IE00B4L5Y983 mit zwei Handelslinien an der LSE. Der Test leert
+beide Tabellen vor jedem Testfall.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_replaceForIsin_storesAllListings_inclTwoAtSameExchange` | Alle drei Zeilen gespeichert, zweimal LSE, Felder und Abrufzeit korrekt |
+| `test_replaceForIsin_replacesPreviousList` | Neue Suche ersetzt die alte Liste vollständig |
+| `test_replaceForIsin_keepsOtherIsinsAndProviders` | Andere ISINs und andere Anbieter bleiben unberührt |
+| `test_replaceForIsin_ignoresIsinOfGivenTickers` | Anbieter und ISIN kommen aus den Parametern, nicht aus den Tickern |
+| `test_replaceForIsin_duplicateListing_firstWins` | Doppelte Handelslinie in der Antwort: die erste bleibt |
+| `test_searchState_neverSearched_isNullopt` | Nie gesucht: kein Suchstand |
+| `test_searchState_afterSearch_foundOrNone` | Ergebnis "ok" bzw. "none", Zeitpunkt, Merker 0 |
+| `test_markNeedsSearch_keepsTickersUntilNextSearch` | Merker gesetzt, Liste und Zeitpunkt bleiben; nächste Suche setzt den Merker zurück |
+| `test_markNeedsSearch_withoutPreviousSearch_createsRow` | Vormerken ohne frühere Suche legt den Suchstand an (Zeitpunkt leer) |
+| `test_searchStates_orderedByIsin` | Liste je Anbieter, sortiert nach ISIN |
+| `test_removeUnused_deletesOldIsinsNotInUse` | Ungenutzte, alte ISIN wird mit Suchstand gelöscht, genutzte bleibt |
+| `test_removeUnused_keepsRecentSearchOfCancelledAddDialog` | Ungenutzt, aber jünger als die Grenze: bleibt |
+| `test_removeUnused_markedWithoutSearch_isRemovedWhenUnused` | Nur vorgemerkt, nie gesucht, ungenutzt: wird gelöscht |
+
 ---
 
 ### tests/database/ — Database Unit-Tests
@@ -368,6 +408,8 @@ Schema-Migration (ergänzt 08.08.2026, siehe ARCHITECTURE.md,
 | Test | Prüft |
 | ---- | ----- |
 | `test_share_splits_table_exists` | Tabelle wird von `createSchema()` angelegt |
+| `test_ticker_tables_exist` (**16.12.2026**) | `share_tickers` und `share_ticker_searches` werden von `createSchema()` angelegt (Database 1.6.0) |
+| `test_share_tickers_unique_per_listing` (**16.12.2026**) | Zwei Codes an derselben Börse erlaubt, dieselbe Handelslinie doppelt nicht |
 | `test_share_splits_has_document_column` | Spalte `document` ist nach `open()` vorhanden |
 | `test_migration_addsMissingDocumentColumn` | Alte Tabelle ohne `document` → Spalte wird beim nächsten `open()` nachgezogen, bestehende Zeilen bleiben erhalten |
 | `test_migration_isIdempotent` | Zweites und drittes `open()` legen die Spalte nicht erneut an |
@@ -4406,6 +4448,53 @@ Zuteilungslogik gegengerechnet.
 | `test_allocate_noSplits_matchesLegacyBehavior` | Ohne Splits | Bitgenau wie die ursprüngliche, unskalierte FIFO-Schleife |
 
 ---
+
+### IsinValidator (tests/utils/tst_isinvalidator.cpp)
+
+Executable: `tst_isinvalidator`
+Klasse unter Test: `IsinValidator`
+
+Neu 16.12.2026 (v1.36.1), siehe ARCHITECTURE.md, "Ticker-Liste je ISIN
+(EODHD)". Header-only, nur `Qt6::Test`. Die Prüfziffern der Testdaten wurden
+vorab unabhaengig nachgerechnet.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_isValid_realIsins` (datengetrieben, 8 Zeilen) | Echte ISINs (Aktien, ETF, Fonds, mit Buchstaben im Nutzteil) sind gültig, kein Fehlertext |
+| `test_computeCheckDigit_matchesLastDigit` | Berechnete Prüfziffer gleich der letzten Stelle |
+| `test_wrongCheckDigit_isInvalid` | Format in Ordnung, Prüfziffer falsch; Fehlertext nennt die erwartete Ziffer |
+| `test_swappedDigits_isInvalid` | Zwei vertauschte Ziffern werden erkannt |
+| `test_normalized_trimsAndUppercases` | Leerzeichen und Kleinbuchstaben werden bereinigt |
+| `test_invalidFormat` (datengetrieben, 8 Zeilen) | Leer, zu kurz, zu lang, Ziffer im Länderteil, Buchstabe als Prüfziffer, Leer- und Sonderzeichen; Prüfziffer -1 |
+| `test_errorText_emptyAsksForInput` | Leere Eingabe: "Bitte eine ISIN eingeben." |
+
+### TickerCatalog (tests/utils/tst_tickercatalog.cpp)
+
+Executable: `tst_tickercatalog`
+Klasse unter Test: `TickerCatalog`
+
+Neu 16.12.2026 (v1.36.1). Reine Logik ohne Datenbank und Netz; Testliste
+nach Nessies echter Suche fuer IE00B4L5Y983, ergaenzt um weitere Boersen.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_sorted_euroFirst_xetraThenFrankfurtThenAlphabetical` | EUR zuerst (XETRA, F, Rest alphabetisch), dann CHF, GBX, USD |
+| `test_sorted_sameExchange_byCode` | Gleiche Börse: nach Code |
+| `test_sorted_currencyCaseInsensitive_euroFirst` | "eur" zählt als EUR |
+| `test_sorted_emptyList` | Leere Liste bleibt leer |
+| `test_splitSymbol_atLastDot` | Trennung am letzten Punkt (`BRK.B.US`) |
+| `test_splitSymbol_withoutDot_fails` | Ohne Punkt: false, beide Teile leer |
+| `test_indexOfSymbol_caseInsensitive` | Suche ohne Rücksicht auf Groß-/Kleinschreibung, -1 wenn fehlend |
+| `test_symbolState_allCases` | Kein Kürzel, nie gesucht, in der Liste, nicht in der Liste (auch bei leerer Liste nach Suche) |
+| `test_suggestion_onlyOtherTickerAtSameExchange` | Genau ein anderer Ticker an der Börse: wird vorgeschlagen |
+| `test_suggestion_twoAtSameExchange_isEmpty` | LSE mit IWDA und SWDA: kein Vorschlag |
+| `test_suggestion_noneAtExchange_orStillListed_isEmpty` | Keine passende Börse, Kürzel noch gelistet oder leer: kein Vorschlag |
+| `test_usedToday_staleDate_meansZero` | Zählerstand vom Vortag zählt als 0 |
+| `test_quotaLevel` (datengetrieben, 7 Zeilen) | Alle Farbfälle: grau, orange (auch genau an der Schwelle), rot, Fehlschlag rot |
+| `test_quotaMessage_withExtra_germanThousands` | Text mit Zusatz-Kontingent "100.486" |
+| `test_quotaMessage_withoutExtra_noBracket` | Ohne Zusatz-Kontingent keine Klammer |
+| `test_quotaMessage_overDaily_remainingNotNegative` | Mehr verbraucht als erlaubt: "noch 0" |
+| `test_quotaMessage_failed` | "EODHD-Status: Abfrage fehlgeschlagen." |
 
 ### Refresh-Flow (Kursdaten-Abruf) — teilweise umgesetzt (07.07.2026)
 

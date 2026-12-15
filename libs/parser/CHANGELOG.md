@@ -10,6 +10,21 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+### Hinzugefügt
+- Parsing-Typ `EodhdSearch` für den EODHD-Endpunkt `/api/search/{ISIN}`
+  (JSON-Array, ein Eintrag je Börsenplatz bzw. Handelslinie). Ergebnis in
+  `ParserInfoState::tickerSearchHits` (`TickerSearchHit`: Code, Börse,
+  Name, Typ, Land, Währung, ISIN, Hauptbörse, letzter Schlusskurs mit
+  Datum). Eine leere Liste `[]` heißt "nichts gefunden" und endet normal.
+- Parsing-Typ `EodhdUserStatus` für `/api/user`. Ergebnis in
+  `ParserInfoState::apiUserStatus` (`ApiUserStatus`: Tarif, heute
+  verbrauchte Abrufe mit Datum, Tageslimit, Zusatz-Kontingent). Name und
+  E-Mail des Kontos werden bewusst nicht gelesen.
+- `ParserInfoState::symbolNotFound`: Bei `EodhdHistoryData` gesetzt, wenn
+  der Anbieter das Kürzel nicht kennt (HTTP 404 oder Text "Ticker Not
+  Found.").
+
 ## [1.1.0] - 2026-12-11
 ### Hinzugefügt
 - Parsing-Typ `EodhdHistoryData` für den EODHD-Endpunkt `/api/eod`

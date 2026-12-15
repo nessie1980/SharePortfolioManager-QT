@@ -3383,9 +3383,16 @@ shares          ← Stammdaten je Aktie (GUID, WKN, ISIN, Name, ...)
   ├── daily_values      ← Historische Kursdaten (OHLCV)
   └── share_splits      ← Aktiensplits (Datum, Verhältnis, Beleg), siehe "ShareSplitObject /
                            ShareSplitRepository / ShareSplitAdjuster" unten
+
+share_tickers          ← mögliche Ticker je ISIN und Anbieter (seit Database 1.6.0)
+share_ticker_searches  ← Suchstand je ISIN und Anbieter (seit Database 1.6.0)
+                         beide ohne Fremdschlüssel auf shares, siehe
+                         "Ticker-Liste je ISIN (EODHD)"
 @endcode
 
-Alle Tabellen verwenden `TEXT`-GUIDs als Primärschlüssel. Foreign Keys aktiviert
+Alle Tabellen unter `shares` verwenden `TEXT`-GUIDs als Primärschlüssel; die
+beiden Ticker-Tabellen hängen an der ISIN statt an einer Aktie und haben
+eigene Schlüssel (siehe "Ticker-Liste je ISIN (EODHD)"). Foreign Keys aktiviert
 (`PRAGMA foreign_keys = ON`), WAL-Modus aktiv (`PRAGMA journal_mode = WAL`).
 
 ### Schema-Migration bestehender Portfolios (08.08.2026)
@@ -6120,6 +6127,165 @@ nach einem Reset unbelegt ist.
 
 ---
 
+## Ticker-Liste je ISIN (EODHD) (seit v1.36.1, 16.12.2026)
+
+Konzept von Nessie am 16.12.2026 freigegeben. Ziel: Für jedes Papier die
+möglichen EODHD-Ticker einmal per ISIN abfragen und in der
+Portfolio-Datenbank speichern; in "Aktie hinzufügen" und "Aktie editieren"
+wird der EODHD-Ticker dann aus dieser Liste gewählt, mit Warnung bei
+Fremdwährung und einem Testabruf. Umsetzung in drei Schritten, siehe den
+offenen Punkt "Ticker-Kürzel ermitteln und Datenquellen prüfen". Dieser
+Abschnitt beschreibt den Stand nach Schritt 1 (nur Datenschicht, noch keine
+Oberfläche) und die Festlegungen, an die sich Schritt 2 und 3 halten.
+
+### Festlegungen (Nessie, 14. bis 16.12.2026)
+
+- Zunächst nur EODHD; das Datenmodell trägt einen Anbieter (`provider`),
+  damit Yahoo später ohne Umbau dazukommen kann.
+- Ein gespeichertes Kürzel wird nie automatisch geändert, weder durch eine
+  neue Suche noch durch einen fehlgeschlagenen Abruf. Steht es nicht mehr in
+  der Liste, gibt es nur einen Hinweis; gibt es am selben Börsenplatz genau
+  einen anderen Ticker, nennt der Hinweis ihn als Vorschlag.
+- Eine ISIN wird neu gesucht, wenn sie noch nie gesucht wurde, wenn der
+  Anbieter das gespeicherte Kürzel nicht kennt, oder auf ausdrücklichen
+  Wunsch. Ein Alter, ab dem eine Liste veraltet, gibt es nicht.
+- Fremdwährung führt nur zu einer Warnung (Umrechnung siehe offener Punkt
+  "Fremdwährung umrechnen").
+- Die ISIN wird in den Dialogen Pflicht, mit Prüfziffer; fehlende ISINs
+  meldet der Starthinweis (Schritt 2 und 3).
+- Das EODHD-Kontingent erscheint als Eintrag "EODHD-Status: ..." im
+  Status-Log, grau, orange oder rot; die Warnschwelle für das
+  Zusatz-Kontingent ist eine Einstellung der Installation (settings.ini),
+  Standard 200 (Schritt 2).
+
+### EODHD-Aufrufe (Parser 1.2.0)
+
+| Zweck | Endpunkt | Parsing-Typ | Ergebnis in ParserInfoState |
+| --- | --- | --- | --- |
+| Ticker zu einer ISIN | /api/search/ISIN | EodhdSearch | tickerSearchHits |
+| Kontingent | /api/user | EodhdUserStatus | apiUserStatus |
+| Tageswerte (vorhanden) | /api/eod/TICKER | EodhdHistoryData | dailyValuesList, neu symbolNotFound |
+
+- Die Suche liefert ein JSON-Array mit einem Eintrag je Handelslinie. Eine
+  leere Liste `[]` heißt "nichts gefunden" und endet mit `Finished`, nicht
+  mit einem Fehler. Einträge ohne Code oder Börse werden übersprungen.
+- `/api/user` kostet laut Nessies Test (15.12.2026) keinen Abruf. Gelesen
+  werden nur Tarif, heute verbrauchte Abrufe mit Datum, Tageslimit und
+  Zusatz-Kontingent, nie Name oder E-Mail des Kontos.
+- `symbolNotFound` wird nur bei `EodhdHistoryData` gesetzt: bei HTTP 404
+  oder wenn die Antwort den Text "Ticker Not Found." enthält (auch mit
+  HTTP 200). Die Anwendung merkt die ISIN damit für eine neue Suche vor
+  (Schritt 2).
+- EODHD setzt den Tageszähler erst mit dem ersten Abruf nach Mitternacht
+  GMT zurück; bis dahin meldet `/api/user` den Wert des Vortags mit dessen
+  Datum. `TickerCatalog::usedToday()` wertet einen Zähler mit älterem Datum
+  deshalb als 0.
+
+### Datenmodell (Database 1.6.0)
+
+Schlüssel ist die ISIN, nicht die Aktie: Im Dialog "Aktie hinzufügen" wird
+gesucht, bevor die Aktie existiert, und das Ergebnis soll beim Speichern
+nicht verloren gehen. Deshalb keine Fremdschlüssel auf `shares`.
+
+Tabelle share_tickers, eine Zeile je Handelslinie:
+
+| Spalte | Typ | Inhalt |
+| --- | --- | --- |
+| id | INTEGER PK | fortlaufend, ergibt die Reihenfolge der Antwort |
+| provider | TEXT | "EODHD" |
+| isin | TEXT | ISIN, nach der gesucht wurde |
+| exchange | TEXT | Börsencode, z. B. XETRA, F, LSE, EUFUND |
+| code | TEXT | Kürzel ohne Börse, z. B. EUNL |
+| name, type | TEXT | Name und Art laut Anbieter |
+| currency | TEXT | Handelswährung, z. B. EUR, USD, GBX |
+| is_primary | INTEGER | 1 = Hauptbörse laut Anbieter |
+| previous_close, previous_close_date | REAL, TEXT | letzter Schlusskurs laut Suche |
+| fetched_at | TEXT | Zeitpunkt der Suche (UTC) |
+
+Eindeutig ist (provider, isin, exchange, code), nicht (isin, exchange): Für
+IE00B4L5Y983 führt EODHD an der LSE zwei Handelslinien, IWDA in USD und
+SWDA in GBX. Index `idx_tickers_isin` auf (provider, isin).
+
+Tabelle share_ticker_searches, eine Zeile je ISIN und Anbieter:
+`searched_at` (letzte Suche, leer = nie gesucht), `result` ("ok" oder
+"none") und `needs_search` (1 = Kürzel beim Abruf unbekannt, neu suchen).
+Damit unterscheidet die Anwendung "nie gesucht", "gesucht, nichts gefunden"
+und "muss neu gesucht werden".
+
+Die Aktie speichert ihren gewählten Ticker weiter in `daily_values_symbol`
+als `CODE.BÖRSE` (z. B. `EUNL.XETRA`); `ShareApiUrl` bleibt unverändert,
+ältere Versionen können das Portfolio weiter abrufen.
+
+Beide Tabellen kommen per `CREATE TABLE IF NOT EXISTS` auch in bestehende
+Portfolios. Eine Spaltenmigration ist nicht nötig.
+
+### Bausteine nach Schritt 1
+
+| Baustein | Ort | Aufgabe |
+| --- | --- | --- |
+| ShareTicker, TickerSearchState | app/models/ShareTicker.h | Zeile der Ticker-Liste und Suchstand |
+| ShareTickerRepository | app/repositories | Liste je ISIN ersetzen und lesen, vormerken, aufräumen |
+| TickerCatalog | app/utils | reine Logik: Reihenfolge, Abgleich, Vorschlag, Kontingentzeile |
+| IsinValidator | app/utils (header-only) | Format und Prüfziffer einer ISIN |
+
+ShareTickerRepository:
+
+- `replaceForIsin()` ersetzt die Liste einer ISIN vollständig (löschen und
+  neu schreiben) und setzt den Suchstand ("ok" bzw. "none", `needs_search`
+  0), alles in einer Transaktion. Läuft schon eine Transaktion des
+  Aufrufers, schreibt es in diese. Doppelte Handelslinien in der Antwort
+  werden mit `INSERT OR IGNORE` übergangen, die erste gewinnt.
+- `markNeedsSearch()` setzt nur den Merker; Liste und Zeitpunkt der letzten
+  Suche bleiben, bis neu gesucht wird.
+- `removeUnused()` löscht Listen und Suchstand von ISINs, die keine Aktie
+  mehr nutzt, aber nur, wenn ihr jüngster Zeitpunkt vor der übergebenen
+  Grenze liegt. So bleibt die Suche eines abgebrochenen
+  Hinzufügen-Dialogs erhalten (der Aufrufer übergibt "vor einem Tag").
+
+TickerCatalog:
+
+- Reihenfolge der Auswahl: zuerst EUR, darin XETRA, dann F (Frankfurt),
+  dann die übrigen Börsen alphabetisch; danach die Fremdwährungen nach
+  Währung und Börse; innerhalb einer Börse nach Code.
+- `splitSymbol()` trennt am letzten Punkt, weil Codes selbst Punkte
+  enthalten können (`BRK.B.US`).
+- `symbolState()`: kein Kürzel, nie gesucht, in der Liste, nicht in der
+  Liste.
+- `suggestionFor()`: der einzige andere Ticker am selben Börsenplatz, sonst
+  nichts (an der LSE mit IWDA und SWDA wäre Raten falsch).
+- `quotaLevel()` und `quotaMessage()`: Farbe und Text der Kontingentzeile.
+
+| Tages-Kontingent | Zusatz-Kontingent | Stufe | Farbe |
+| --- | --- | --- | --- |
+| noch vorhanden | beliebig | Normal | grau (Info) |
+| verbraucht | ab Schwelle | Warning | orange (Warnung) |
+| verbraucht | unter Schwelle | Critical | rot (Fehler) |
+| Abfrage fehlgeschlagen | ohne | Critical | rot (Fehler) |
+
+Text: "EODHD-Status: 1 von 20 Abrufen heute verbraucht, noch 19 (+ 100.486
+Zusatz-Kontingent)"; ohne Zusatz-Kontingent entfällt die Klammer, bei
+Fehlschlag "EODHD-Status: Abfrage fehlgeschlagen.". Zahlen mit deutschem
+Tausenderpunkt.
+
+IsinValidator: zwei Buchstaben Länderkennung, neun Zeichen aus Ziffern und
+Großbuchstaben, eine Prüfziffer. Prüfziffer: Buchstaben in Zahlen umsetzen
+(A=10 bis Z=35), dann Luhn-Verfahren von rechts, die rechte Ziffer der
+Nutzdaten wird verdoppelt. Eingaben werden vorher getrimmt und in
+Großbuchstaben gesetzt. Eine solche Prüfung gab es vorher im Code nicht.
+
+### Schritt 2 und 3 (offen)
+
+- Schritt 2 (v1.37.0): Reiter EODHD in "API-Einstellungen" mit Übersicht,
+  Läufen "Offene aktualisieren" und "Alle neu abfragen" in Etappen (Abbruch
+  bei erschöpftem Kontingent, Fortsetzung beim nächsten Lauf), Warnschwelle
+  `[API] Eodhd\ExtraLimitWarning` in der settings.ini (nur wenn abweichend),
+  Vormerken bei "nicht gefunden", Starthinweis im Status-Log und als Dialog,
+  Kontingentzeile nach jeder Aktualisierung.
+- Schritt 3 (v1.38.0): Aktien-Dialoge mit Auswahlliste statt Freitext für
+  EODHD-Tageswerte, "Ticker suchen" bzw. "Liste neu laden", "Testabruf",
+  Währungswarnung, ISIN als Pflicht (im Editieren-Dialog nur editierbar,
+  wenn leer); "eigene URL" bleibt als Ausweg.
+
 ## Offene Punkte
 
 ### Übersicht und Priorität (Stand 13.12.2026)
@@ -6137,7 +6303,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Ticker-Kürzel ermitteln und Datenquellen prüfen in "Aktie hinzufügen" und "Aktie editieren" | Feature | Hoch | Als Nächstes nach dem Umbau des Dialogs "API-Einstellungen" (Nessies Vorgabe 14.12.2026); vorher die offenen Fragen im Abschnitt klären |
+| Ticker-Kürzel ermitteln und Datenquellen prüfen in "Aktie hinzufügen" und "Aktie editieren" | Feature | Hoch | In Arbeit nach Konzept "Ticker-Liste je ISIN (EODHD)": Schritt 1 (Datenschicht) mit v1.36.1 umgesetzt; als Nächstes Schritt 2 (Reiter EODHD, Starthinweis, Kontingent, v1.37.0), danach Schritt 3 (Aktien-Dialoge, v1.38.0) |
 | Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
@@ -6152,6 +6318,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 | Aktien ohne verfügbare Tageswert-Quelle dauerhaft ausnehmen | Feature | Ruht | Der Fall tritt in einem realen Depot auf |
 | Übersetzung ist vollständig offen | Feature | Ruht | Entscheidung, ob Englisch ein Ziel ist |
 | Spin-offs und Kapitalmaßnahmen mit Barkomponente | Feature | Ruht | Bewusst nicht abgedeckt; erst bei einem realen Fall |
+| Fremdwährung umrechnen: Tageswerte in USD, GBX o. Ä. in EUR | Feature | Niedrig | Angelegt 16.12.2026 mit v1.36.1; bis dahin nur die Währungswarnung der Ticker-Liste; Einstufung vorläufig, von Nessie zu bestätigen |
 | Farben zentral und benannt: positive/negative Werte, Hinweise, Fehler | Refactor | Niedrig | Angelegt 14.12.2026; Einstufung von Nessie bestätigt; vorher die Grundsatzfrage "Log-Farben oder eigene Anzeigefarben" klären (siehe Abschnitt) |
 | Manuelles Theme, GitHub-Release-Automatisierung, konfigurierbare Locale | Backlog-Idee | Ruht | Keine konkrete Anfrage |
 
@@ -6172,10 +6339,22 @@ editieren" soll es eine Möglichkeit geben,
    URL bei der Quelle tatsächlich Kurse bzw. Tageswerte liefern.
 
 Reihenfolge (Nessie, 14.12.2026): wird als Nächstes nach dem Umbau des
-Dialogs "API-Einstellungen" angegangen. Sonst noch nichts entschieden oder
-umgesetzt.
+Dialogs "API-Einstellungen" angegangen.
 
-Offene Fragen vor der Umsetzung:
+Stand 16.12.2026: Die Fragen unten sind beantwortet. Nessie hat das Ermitteln
+und die Währungsprüfung zu einem Feature zusammengelegt; Entwurf und
+Entscheidungen stehen im Abschnitt "Ticker-Liste je ISIN (EODHD)". Drei
+Schritte:
+
+| Schritt | Inhalt | Version | Stand |
+| --- | --- | --- | --- |
+| 1 | Datenschicht: Tabellen, Repository, Such- und Nutzer-Status-Parser, TickerCatalog, IsinValidator, Tests | App 1.36.1, Database 1.6.0, Parser 1.2.0 | umgesetzt 16.12.2026 |
+| 2 | Reiter EODHD: Ticker-Liste, Etappen-Lauf, Starthinweis, Kontingent im Status-Log, Warnschwelle | App 1.37.0 | offen |
+| 3 | Aktien-Dialoge: ISIN-Pflicht, Auswahlliste, Suche, Testabruf, Währungswarnung | App 1.38.0 | offen |
+
+Der Punkt wird mit Schritt 3 erledigt.
+
+Ursprünglich offene Fragen (14.12.2026, inzwischen beantwortet):
 
 - Ermitteln: Woraus wird gesucht (ISIN, WKN oder Name)? Welche Such-
   Schnittstellen der Anbieter kommen in Frage (Yahoo, EODHD) — ist vor dem
@@ -6196,6 +6375,32 @@ Offene Fragen vor der Umsetzung:
 Umsetzung voraussichtlich gemeinsam in `DataSourceEditor` (beide Dialoge
 nutzen ihn), Abrufe über die vorhandene Parser-Infrastruktur, damit die Tests
 mit `FakeNetworkAccessManager` laufen.
+
+### Fremdwährung umrechnen (offen, 16.12.2026)
+
+Anlass (Nessie, 15.12.2026): Die EODHD-Suche liefert je Börsenplatz die
+Handelswährung, oft nicht EUR (z. B. USD an US-Börsen, GBX an der LSE, also
+britische Pence). Die Anwendung rechnet Tageswerte heute nicht um; alle
+Werte gelten als EUR. Mit der Ticker-Liste (siehe "Ticker-Liste je ISIN
+(EODHD)") warnt der Dialog deshalb nur, wenn ein Ticker nicht in EUR
+gehandelt wird, sperrt aber nichts.
+
+Ziel: Tageswerte (und später Kurse) einer Fremdwährung beim Abruf in die
+Portfolio-Währung EUR umrechnen.
+
+Offene Fragen vor dem Entwurf:
+
+- Quelle der Wechselkurse: Tageskurse für jeden Handelstag der Historie
+  (z. B. EODHD `EURUSD.FOREX`), mit welchen Kosten an Abrufen?
+- Unterwährungen wie GBX (1/100 GBP) und ZAc: fester Faktor vor dem
+  Wechselkurs.
+- Wird umgerechnet gespeichert oder in Originalwährung mit Umrechnung bei
+  der Anzeige (dann Spalte für die Währung in `daily_values`)?
+- Was gilt für Käufe, Verkäufe und Dividenden, deren Belege in EUR
+  abgerechnet sind?
+
+Solange EUR-Ticker für alle Papiere des Portfolios verfügbar sind, besteht
+kein Druck; deshalb Niedrig (vorläufig).
 
 ### Farben zentral und benannt (offen, 14.12.2026)
 

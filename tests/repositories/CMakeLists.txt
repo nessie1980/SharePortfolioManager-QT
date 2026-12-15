@@ -136,3 +136,23 @@ target_link_libraries(tst_sharesplitrepository
 set_target_properties(tst_sharesplitrepository PROPERTIES AUTOMOC ON)
 
 add_test(NAME tst_sharesplitrepository COMMAND tst_sharesplitrepository)
+
+# ── ShareTickerRepository tests ───────────────────────────────────────────────
+# Ticker-Liste je ISIN und Suchstand (v1.36.1, Database 1.6.0), siehe
+# ARCHITECTURE.md, "Ticker-Liste je ISIN (EODHD)". ShareTicker.h ist
+# header-only, deshalb keine Modell-.cpp im Ziel.
+qt_add_executable(tst_sharetickerrepository tst_sharetickerrepository.cpp
+    ../../app/repositories/ShareTickerRepository.cpp
+)
+
+target_include_directories(tst_sharetickerrepository
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+)
+
+target_link_libraries(tst_sharetickerrepository
+    PRIVATE Qt6::Test Qt6::Sql Database
+)
+
+set_target_properties(tst_sharetickerrepository PROPERTIES AUTOMOC ON)
+
+add_test(NAME tst_sharetickerrepository COMMAND tst_sharetickerrepository)

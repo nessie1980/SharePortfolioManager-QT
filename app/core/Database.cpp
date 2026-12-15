@@ -293,6 +293,45 @@ bool Database::createSchema()
             UNIQUE(share_guid, date)
         ))",
 
+        // ── share_tickers / share_ticker_searches (Database 1.6.0) ────────
+        // Ticker-Liste je ISIN für die Auswahl in den Aktien-Dialogen, siehe
+        // ARCHITECTURE.md, "Ticker-Liste je ISIN (EODHD)". Schlüssel ist die
+        // ISIN, nicht die Aktie: die Suche im Hinzufügen-Dialog läuft, bevor
+        // die Aktie existiert. Eindeutig ist erst (provider, isin, exchange,
+        // code) — EODHD führt z. B. für IE00B4L5Y983 an der LSE zwei Ticker
+        // (IWDA in USD, SWDA in GBX). Neue Tabellen brauchen keine
+        // migrateSchema()-Einträge: CREATE TABLE IF NOT EXISTS legt sie
+        // beim nächsten open() auch in bestehenden Portfolios an.
+        R"(
+        CREATE TABLE IF NOT EXISTS share_tickers (
+            id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+            provider            TEXT    NOT NULL,
+            isin                TEXT    NOT NULL,
+            exchange            TEXT    NOT NULL,
+            code                TEXT    NOT NULL,
+            name                TEXT,
+            type                TEXT,
+            currency            TEXT,
+            is_primary          INTEGER DEFAULT 0,
+            previous_close      REAL    DEFAULT 0,
+            previous_close_date TEXT,
+            fetched_at          TEXT    NOT NULL,
+            UNIQUE(provider, isin, exchange, code)
+        ))",
+
+        // Suchstand je ISIN: unterscheidet "nie gesucht" (keine Zeile),
+        // "gesucht, nichts gefunden" (result = 'none') und "muss neu gesucht
+        // werden" (needs_search = 1, Kürzel beim Abruf unbekannt).
+        R"(
+        CREATE TABLE IF NOT EXISTS share_ticker_searches (
+            provider        TEXT    NOT NULL,
+            isin            TEXT    NOT NULL,
+            searched_at     TEXT,
+            result          TEXT,
+            needs_search    INTEGER DEFAULT 0,
+            PRIMARY KEY (provider, isin)
+        ))",
+
         // ── Indexes ───────────────────────────────────────────────────────
         "CREATE INDEX IF NOT EXISTS idx_buys_share     ON buys(share_guid)",
         "CREATE INDEX IF NOT EXISTS idx_buys_datetime  ON buys(datetime)",
@@ -300,6 +339,7 @@ bool Database::createSchema()
         "CREATE INDEX IF NOT EXISTS idx_dividends_share ON dividends(share_guid)",
         "CREATE INDEX IF NOT EXISTS idx_daily_date     ON daily_values(date)",
         "CREATE INDEX IF NOT EXISTS idx_splits_share   ON share_splits(share_guid)",
+        "CREATE INDEX IF NOT EXISTS idx_tickers_isin   ON share_tickers(provider, isin)",
     };
 
     beginTransaction();

@@ -10,12 +10,16 @@
 #include <QList>
 #include <QString>
 
+#include "../DataTypes.h"
+
 /**
  * @namespace ParserLib::JsonObjects::Eodhd
  * @brief Data structures for the EODHD REST API (eodhd.com), since Parser 1.1.0.
  *
- * Only the end-of-day history endpoint is used so far:
- * `https://eodhd.com/api/eod/{SYMBOL}?fmt=json&from=yyyy-MM-dd`
+ * Endpoints used:
+ * - end-of-day history: `https://eodhd.com/api/eod/{SYMBOL}?fmt=json&from=yyyy-MM-dd`
+ * - ticker search (since 1.2.0): `https://eodhd.com/api/search/{ISIN}?fmt=json`
+ * - account counters (since 1.2.0): `https://eodhd.com/api/user?fmt=json`
  *
  * The key is passed as query parameter `api_token` (see
  * ParsingValues::apiKeyQueryName()), not as header.
@@ -106,5 +110,121 @@ struct HistoryData
         return result;
     }
 };
+
+/**
+ * @brief Result of the EODHD search endpoint (since 1.2.0).
+ *
+ * Response shape (real answers for a stock, an ETF and a fund, 15.12.2026):
+ * a JSON array, one object per listing.
+ * @code
+ * [{"Code":"EUNL","Exchange":"XETRA","Name":"iShares Core MSCI World ...",
+ *   "Type":"ETF","Country":"Germany","Currency":"EUR","ISIN":"IE00B4L5Y983",
+ *   "isPrimary":false,"previousClose":124.33,"previousCloseDate":"2026-12-15"}, ...]
+ * @endcode
+ *
+ * Funds are listed on the virtual exchange "EUFUND" with the ISIN as code.
+ * "Nothing found" is an empty array `[]` — valid, not an error.
+ */
+struct SearchData
+{
+    QList<TickerSearchHit> hits;   ///< Listings in the order delivered
+    bool                   valid = false; ///< true if the body was a JSON array
+
+    /// True if the response was a JSON array (an empty array is valid).
+    bool isValid() const { return valid; }
+
+    /**
+     * @brief Deserialize from raw JSON response bytes.
+     * @param data  Raw response body of the EODHD /api/search endpoint
+     * @return Parsed data; isValid() is false if the body is not a JSON array
+     */
+    static SearchData fromJson(const QByteArray& data)
+    {
+        SearchData result;
+        const QJsonDocument doc = QJsonDocument::fromJson(data);
+        if (!doc.isArray())
+            return result;
+
+        result.valid = true;
+        const QJsonArray entries = doc.array();
+        result.hits.reserve(entries.size());
+        for (const auto& value : entries) {
+            const QJsonObject entry = value.toObject();
+            TickerSearchHit hit;
+            hit.code      = entry.value(QStringLiteral("Code")).toString().trimmed();
+            hit.exchange  = entry.value(QStringLiteral("Exchange")).toString().trimmed();
+            hit.name      = entry.value(QStringLiteral("Name")).toString().trimmed();
+            hit.type      = entry.value(QStringLiteral("Type")).toString().trimmed();
+            hit.country   = entry.value(QStringLiteral("Country")).toString().trimmed();
+            hit.currency  = entry.value(QStringLiteral("Currency")).toString().trimmed();
+            hit.isin      = entry.value(QStringLiteral("ISIN")).toString().trimmed();
+            hit.isPrimary = entry.value(QStringLiteral("isPrimary")).toBool();
+            hit.previousClose = entry.value(QStringLiteral("previousClose")).toDouble();
+            hit.previousCloseDate = QDate::fromString(
+                entry.value(QStringLiteral("previousCloseDate")).toString(), Qt::ISODate);
+
+            // Without code or exchange there is no usable symbol — skip the
+            // entry rather than failing the whole answer.
+            if (!hit.code.isEmpty() && !hit.exchange.isEmpty())
+                result.hits.append(hit);
+        }
+        return result;
+    }
+};
+
+/**
+ * @brief Account counters of the EODHD user endpoint (since 1.2.0).
+ *
+ * Response shape (real answer, 15.12.2026; personal fields omitted here):
+ * @code
+ * {"name":"…","email":"…","subscriptionType":"free",
+ *  "apiRequests":1,"apiRequestsDate":"2026-12-15",
+ *  "dailyRateLimit":20,"extraLimit":100486, ...}
+ * @endcode
+ *
+ * Only the counters are read; name and e-mail are ignored on purpose. The
+ * call itself does not count against the quota.
+ */
+struct UserStatus
+{
+    /**
+     * @brief Deserialize from raw JSON response bytes.
+     * @param data  Raw response body of the EODHD /api/user endpoint
+     * @return Counters; valid is false if the body is not an object with
+     *         "dailyRateLimit" (e.g. the plain text "Unauthenticated")
+     */
+    static ApiUserStatus fromJson(const QByteArray& data)
+    {
+        ApiUserStatus status;
+        const QJsonDocument doc = QJsonDocument::fromJson(data);
+        if (!doc.isObject())
+            return status;
+        const QJsonObject root = doc.object();
+        if (!root.contains(QStringLiteral("dailyRateLimit")))
+            return status;
+
+        status.valid            = true;
+        status.subscriptionType = root.value(QStringLiteral("subscriptionType")).toString();
+        status.apiRequests      = root.value(QStringLiteral("apiRequests")).toInt();
+        status.apiRequestsDate  = QDate::fromString(
+            root.value(QStringLiteral("apiRequestsDate")).toString(), Qt::ISODate);
+        status.dailyRateLimit   = root.value(QStringLiteral("dailyRateLimit")).toInt();
+        status.extraLimit       = static_cast<qint64>(
+            root.value(QStringLiteral("extraLimit")).toDouble());
+        return status;
+    }
+};
+
+/**
+ * @brief True if an EODHD answer body says the symbol is unknown (since 1.2.0).
+ *
+ * Real answer of /api/eod for an unknown ticker (15.12.2026): the plain
+ * text "Ticker Not Found.". Compared case-insensitively and without the
+ * trailing dot, so a JSON variant {"message":"Ticker not found"} matches too.
+ */
+inline bool isTickerNotFoundText(const QString& text)
+{
+    return text.contains(QStringLiteral("ticker not found"), Qt::CaseInsensitive);
+}
 
 } // namespace ParserLib::JsonObjects::Eodhd

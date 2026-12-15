@@ -167,6 +167,35 @@ private slots:
         QCOMPARE(q.value(0).toInt(), 1);
     }
 
+    void test_ticker_tables_exist()
+    {
+        // Ticker-Liste je ISIN (Database 1.6.0). CREATE TABLE IF NOT EXISTS
+        // legt sie auch in vorhandenen Portfolios ohne Migration an.
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        for (const QString& table : { QStringLiteral("share_tickers"),
+                                      QStringLiteral("share_ticker_searches") }) {
+            QVERIFY(q.exec(QString("SELECT COUNT(*) FROM sqlite_master "
+                                   "WHERE type='table' AND name='%1'").arg(table)));
+            QVERIFY(q.next());
+            QCOMPARE(q.value(0).toInt(), 1);
+        }
+    }
+
+    void test_share_tickers_unique_per_listing()
+    {
+        // Zwei Handelslinien an derselben Börse (IWDA/SWDA an der LSE) sind
+        // erlaubt, dieselbe Handelslinie doppelt nicht.
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QVERIFY(q.exec("DELETE FROM share_tickers"));
+        QVERIFY(q.exec("INSERT INTO share_tickers(provider, isin, exchange, code, fetched_at) "
+                       "VALUES('EODHD', 'IE00B4L5Y983', 'LSE', 'IWDA', '2026-12-16T10:00:00.000Z')"));
+        QVERIFY(q.exec("INSERT INTO share_tickers(provider, isin, exchange, code, fetched_at) "
+                       "VALUES('EODHD', 'IE00B4L5Y983', 'LSE', 'SWDA', '2026-12-16T10:00:00.000Z')"));
+        QVERIFY(!q.exec("INSERT INTO share_tickers(provider, isin, exchange, code, fetched_at) "
+                        "VALUES('EODHD', 'IE00B4L5Y983', 'LSE', 'SWDA', '2026-12-16T11:00:00.000Z')"));
+        QVERIFY(q.exec("DELETE FROM share_tickers"));
+    }
+
     // ── Indexes ───────────────────────────────────────────────────────────
 
     void test_indexes_exist()
@@ -177,7 +206,8 @@ private slots:
             "idx_sales_share",
             "idx_dividends_share",
             "idx_daily_date",
-            "idx_splits_share"
+            "idx_splits_share",
+            "idx_tickers_isin"
         };
 
         QSqlQuery q(QSqlDatabase::database("spm_main"));

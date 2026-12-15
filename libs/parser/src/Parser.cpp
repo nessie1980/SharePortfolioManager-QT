@@ -179,6 +179,12 @@ void Parser::onDownloadFinished()
     case ParsingType::EodhdHistoryData:
         doEodhdHistoryParsing(rawData);
         break;
+    case ParsingType::EodhdSearch:
+        doEodhdSearchParsing(rawData);
+        break;
+    case ParsingType::EodhdUserStatus:
+        doEodhdUserStatusParsing(rawData);
+        break;
     }
 }
 
@@ -196,6 +202,15 @@ void Parser::reportNetworkError()
     const QVariant status = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
     m_infoState.httpStatusCode  = status.isValid() ? status.toInt() : 0;
     m_infoState.providerMessage = maskApiKey(extractProviderMessage(m_reply->readAll()));
+
+    // Since 1.2.0: an unknown symbol is worth its own flag — the application
+    // marks the ISIN for a new ticker search (EODHD answers HTTP 404 with the
+    // text "Ticker Not Found.").
+    if (m_parsingValues.parsingType() == ParsingType::EodhdHistoryData
+        && (m_infoState.httpStatusCode == 404
+            || JsonObjects::Eodhd::isTickerNotFoundText(m_infoState.providerMessage))) {
+        m_infoState.symbolNotFound = true;
+    }
 
     // Bugfix 05.07.2026: reset m_busy before emitting the error state —
     // see finish() for the full explanation of the reentrancy hazard.
@@ -460,6 +475,9 @@ void Parser::doEodhdHistoryParsing(const QByteArray& data)
         // Not a JSON array — e.g. an error object delivered with HTTP 200.
         // Bugfix 05.07.2026: reset m_busy before emitting — see finish().
         m_infoState.providerMessage = maskApiKey(extractProviderMessage(data));
+        // Since 1.2.0: "Ticker Not Found." delivered with HTTP 200.
+        m_infoState.symbolNotFound =
+            JsonObjects::Eodhd::isTickerNotFoundText(m_infoState.providerMessage);
         m_busy = false;
         setState(ParserErrorCode::JsonError, 0);
         return;
@@ -491,6 +509,43 @@ void Parser::doEodhdHistoryParsing(const QByteArray& data)
         }
     }
 
+    finish();
+}
+
+// ── EODHD Search (since 1.2.0) ───────────────────────────────────────────────
+void Parser::doEodhdSearchParsing(const QByteArray& data)
+{
+    const auto searchData = JsonObjects::Eodhd::SearchData::fromJson(data);
+
+    if (!searchData.isValid()) {
+        // Not a JSON array — error text or error object with HTTP 200.
+        // Reset m_busy before emitting — see finish().
+        m_infoState.providerMessage = maskApiKey(extractProviderMessage(data));
+        m_busy = false;
+        setState(ParserErrorCode::JsonError, 0);
+        return;
+    }
+
+    // An empty array means "nothing found" and finishes normally with an
+    // empty tickerSearchHits list.
+    m_infoState.tickerSearchHits = searchData.hits;
+    finish();
+}
+
+// ── EODHD User status (since 1.2.0) ──────────────────────────────────────────
+void Parser::doEodhdUserStatusParsing(const QByteArray& data)
+{
+    const ApiUserStatus status = JsonObjects::Eodhd::UserStatus::fromJson(data);
+
+    if (!status.valid) {
+        // Reset m_busy before emitting — see finish().
+        m_infoState.providerMessage = maskApiKey(extractProviderMessage(data));
+        m_busy = false;
+        setState(ParserErrorCode::JsonError, 0);
+        return;
+    }
+
+    m_infoState.apiUserStatus = status;
     finish();
 }
 
