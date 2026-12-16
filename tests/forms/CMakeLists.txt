@@ -6,6 +6,14 @@ qt_add_resources(FORM_TEST_RESOURCES
 
 qt_add_executable(tst_mainwindow tst_mainwindow.cpp
     ../../app/forms/MainForm/MainWindow.cpp
+    ../../app/repositories/ShareTickerRepository.h
+    ../../app/repositories/ShareTickerRepository.cpp
+    ../../app/utils/TickerCatalog.h
+    ../../app/utils/TickerCatalog.cpp
+    ../../app/utils/EodhdUserStatusQuery.h
+    ../../app/utils/EodhdUserStatusQuery.cpp
+    ../../app/utils/TickerListUpdater.h
+    ../../app/utils/TickerListUpdater.cpp
     ../parser/FakeNetworkAccessManager.h
     ../parser/FakeNetworkAccessManager.cpp
     ../../app/forms/LoggerSettingsForm/LoggerSettingsForm.cpp
@@ -24,6 +32,8 @@ qt_add_executable(tst_mainwindow tst_mainwindow.cpp
     ../../app/forms/BackupProgressForm/BackupProgressDialog.h
     ../../app/forms/BackupProgressForm/BackupProgressDialog.cpp
     ../../app/forms/ApiSettingsForm/ApiSettingsForm.cpp
+    ../../app/forms/ApiSettingsForm/TickerListPanel.h
+    ../../app/forms/ApiSettingsForm/TickerListPanel.cpp
     ../../app/forms/ShareAddForm/ModelShareAdd.cpp
     ../../app/forms/ShareAddForm/PresenterShareAdd.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp
@@ -703,21 +713,36 @@ add_test(NAME tst_traysettingsform COMMAND tst_traysettingsform)
 # tst_apisettingsform — Dialog "API-Einstellungen" (v1.35.0, 12.12.2026):
 # Reiter Yahoo/EODHD mit Schluessel, URL-Vorlagen, Pruefung, Vorschau und
 # "Genutzt von". Einzelner QDialog ohne IView/IModel/Presenter, analog
-# tst_traysettingsform — braucht weder Datenbank noch MainWindow. ShareApiUrl.h
-# und ShareObject.h werden nur inline benutzt (kein ShareObject.cpp).
+# tst_traysettingsform. Bis v1.36.x ohne Datenbank; seit v1.37.0 liest die
+# Gruppe "Ticker-Liste" im Reiter EODHD Aktien und Ticker aus der Datenbank
+# (In-Memory) und fragt ueber das Fake-Netz ab — daher Database, Parser und
+# FakeNetworkAccessManager.
 # ─────────────────────────────────────────────────────────────────────────────
 
 qt_add_executable(tst_apisettingsform tst_apisettingsform.cpp
     ../../app/forms/ApiSettingsForm/ApiSettingsForm.h
     ../../app/forms/ApiSettingsForm/ApiSettingsForm.cpp
+    ../../app/forms/ApiSettingsForm/TickerListPanel.h
+    ../../app/forms/ApiSettingsForm/TickerListPanel.cpp
     ../../app/config/AppSettings.cpp
     ../../app/IconProvider.cpp
+    # Seit v1.37.0 (Gruppe "Ticker-Liste"): Übersicht aus der Datenbank,
+    # Kontingent und Ticker-Suche über das Fake-Netz aus tests/parser.
+    ../../app/models/ShareObject.cpp
+    ../../app/repositories/ShareRepository.cpp
+    ../../app/repositories/ShareTickerRepository.cpp
+    ../../app/utils/TickerCatalog.cpp
+    ../../app/utils/EodhdUserStatusQuery.cpp
+    ../../app/utils/TickerListUpdater.cpp
+    ../parser/FakeNetworkAccessManager.h
+    ../parser/FakeNetworkAccessManager.cpp
     ${FORM_TEST_RESOURCES}
 )
 
 target_include_directories(tst_apisettingsform
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
             ${CMAKE_CURRENT_SOURCE_DIR}/../../app/forms/ApiSettingsForm
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../libs/parser/src
 )
 
 set_target_properties(tst_apisettingsform PROPERTIES
@@ -726,7 +751,7 @@ set_target_properties(tst_apisettingsform PROPERTIES
 )
 
 target_link_libraries(tst_apisettingsform
-    PRIVATE Qt6::Test Qt6::Widgets
+    PRIVATE Qt6::Test Qt6::Widgets Qt6::Sql Qt6::Network Database Parser
 )
 
 add_test(NAME tst_apisettingsform COMMAND tst_apisettingsform)
@@ -1373,6 +1398,14 @@ add_test(NAME tst_ownmessagebox COMMAND tst_ownmessagebox)
 
 qt_add_executable(tst_backupform tst_backupform.cpp
     ../../app/forms/MainForm/MainWindow.cpp
+    ../../app/repositories/ShareTickerRepository.h
+    ../../app/repositories/ShareTickerRepository.cpp
+    ../../app/utils/TickerCatalog.h
+    ../../app/utils/TickerCatalog.cpp
+    ../../app/utils/EodhdUserStatusQuery.h
+    ../../app/utils/EodhdUserStatusQuery.cpp
+    ../../app/utils/TickerListUpdater.h
+    ../../app/utils/TickerListUpdater.cpp
     ../../app/forms/LoggerSettingsForm/LoggerSettingsForm.cpp
     ../../app/forms/SoundSettingsForm/SoundSettingsForm.cpp
     ../../app/forms/BackupSettingsForm/BackupSettingsForm.h
@@ -1389,6 +1422,8 @@ qt_add_executable(tst_backupform tst_backupform.cpp
     ../../app/forms/BackupProgressForm/BackupProgressDialog.h
     ../../app/forms/BackupProgressForm/BackupProgressDialog.cpp
     ../../app/forms/ApiSettingsForm/ApiSettingsForm.cpp
+    ../../app/forms/ApiSettingsForm/TickerListPanel.h
+    ../../app/forms/ApiSettingsForm/TickerListPanel.cpp
     ../../app/forms/ShareAddForm/ModelShareAdd.cpp
     ../../app/forms/ShareAddForm/PresenterShareAdd.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp

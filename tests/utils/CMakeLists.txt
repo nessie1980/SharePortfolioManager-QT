@@ -1,4 +1,4 @@
-find_package(Qt6 REQUIRED COMPONENTS Test Sql)
+find_package(Qt6 REQUIRED COMPONENTS Test Sql Network)
 
 # ── DocumentClassifier tests ───────────────────────────────────────────────────
 qt_add_executable(tst_documentclassifier tst_documentclassifier.cpp
@@ -574,3 +574,49 @@ target_link_libraries(tst_tickercatalog
 set_target_properties(tst_tickercatalog PROPERTIES AUTOMOC ON)
 
 add_test(NAME tst_tickercatalog COMMAND tst_tickercatalog)
+
+# ── EodhdUserStatusQuery tests ──────────────────────────────────────────────────
+# EODHD-Nutzerstatus /api/user (v1.37.0) über das Fake-Netz aus tests/parser.
+# Ohne Datenbank.
+qt_add_executable(tst_eodhduserstatusquery tst_eodhduserstatusquery.cpp
+    ../../app/utils/EodhdUserStatusQuery.cpp
+    ../parser/FakeNetworkAccessManager.h
+    ../parser/FakeNetworkAccessManager.cpp
+)
+
+target_include_directories(tst_eodhduserstatusquery
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../libs/parser/src
+)
+
+target_link_libraries(tst_eodhduserstatusquery
+    PRIVATE Qt6::Test Qt6::Network Parser
+)
+
+set_target_properties(tst_eodhduserstatusquery PROPERTIES AUTOMOC ON)
+
+add_test(NAME tst_eodhduserstatusquery COMMAND tst_eodhduserstatusquery)
+
+# ── TickerListUpdater tests ─────────────────────────────────────────────────────
+# Lauf der EODHD-Ticker-Suche über mehrere ISINs (v1.37.0): Fake-Netz aus
+# tests/parser und In-Memory-Datenbank wie die Repository-Tests. Siehe
+# ARCHITECTURE.md, "Ticker-Liste je ISIN (EODHD)".
+qt_add_executable(tst_tickerlistupdater tst_tickerlistupdater.cpp
+    ../../app/utils/TickerListUpdater.cpp
+    ../../app/repositories/ShareTickerRepository.cpp
+    ../parser/FakeNetworkAccessManager.h
+    ../parser/FakeNetworkAccessManager.cpp
+)
+
+target_include_directories(tst_tickerlistupdater
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../libs/parser/src
+)
+
+target_link_libraries(tst_tickerlistupdater
+    PRIVATE Qt6::Test Qt6::Network Qt6::Sql Database Parser
+)
+
+set_target_properties(tst_tickerlistupdater PROPERTIES AUTOMOC ON)
+
+add_test(NAME tst_tickerlistupdater COMMAND tst_tickerlistupdater)

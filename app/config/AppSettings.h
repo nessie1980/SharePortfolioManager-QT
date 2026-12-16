@@ -160,6 +160,29 @@ public:
      */
     void    setApiKeyEodhd(const QString& key);
 
+    // ── EODHD-Kontingent (v1.37.0) ────────────────────────────────────────
+
+    /// Standard der Warnschwelle für das EODHD-Zusatz-Kontingent.
+    static constexpr qint64 kDefaultEodhdExtraLimitWarning = 200;
+
+    /**
+     * @brief Warnschwelle für das EODHD-Zusatz-Kontingent (v1.37.0).
+     *
+     * Sind die Tages-Abrufe verbraucht, entscheidet diese Schwelle über die
+     * Farbe der Zeile "EODHD-Status: ..." im Status-Log: Zusatz-Kontingent ab
+     * der Schwelle orange, darunter rot (siehe TickerCatalog::quotaLevel()).
+     * In der INI als "API/Eodhd/ExtraLimitWarning", nur wenn der Wert vom
+     * Standard 200 abweicht (Nessies Vorgabe 16.12.2026). Eine Einstellung
+     * der Installation, nicht des Portfolios.
+     */
+    qint64  eodhdExtraLimitWarning() const { return m_eodhdExtraLimitWarning; }
+
+    /**
+     * @brief Warnschwelle setzen und speichern; negative Werte zählen als 0.
+     * @param value  Anzahl Zusatz-Abrufe, ab der nur noch gewarnt (orange) wird.
+     */
+    void    setEodhdExtraLimitWarning(qint64 value);
+
     // ── API-URL-Vorlagen (v1.35.0) ────────────────────────────────────────
     //
     // Zentrale URL-Vorlagen je Quelle und Verwendung, siehe ShareApiUrl.h und
@@ -452,6 +475,8 @@ private:
     QString m_apiKeyYahoo;
     QString m_apiKeyOnVista;
     QString m_apiKeyEodhd;
+    /// Warnschwelle EODHD-Zusatz-Kontingent (v1.37.0), siehe eodhdExtraLimitWarning().
+    qint64  m_eodhdExtraLimitWarning = kDefaultEodhdExtraLimitWarning;
     /// Abweichende API-URL-Vorlagen, Schlüssel "<Quelle>/<Verwendung>" (v1.35.0).
     QMap<QString, QString> m_apiUrlTemplates;
 

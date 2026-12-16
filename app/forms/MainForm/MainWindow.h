@@ -33,12 +33,14 @@
 #include "../../utils/ShareUpdateRules.h"
 #include "../../utils/PdfTextExtractor.h"
 #include "../../utils/SplitAudit.h"
+#include "../../utils/TickerCatalog.h"
 #include "../../core/Database.h"          // DepotNumberMigrationReport
 
 #include <QList>
 #include <QQueue>
 
 class QNetworkAccessManager;
+class EodhdUserStatusQuery;
 
 /**
  * @brief Main application window.
@@ -87,6 +89,21 @@ public:
      * benannt").
      */
     static void setStartupDialogsEnabled(bool enabled);
+
+    /**
+     * @brief Schaltet die EODHD-Statusabfrage (`/api/user`) für den ganzen
+     * Prozess frei (v1.37.0).
+     *
+     * Standard ist AUS, `main.cpp` schaltet sie für die Anwendung ein —
+     * dieselbe Richtung wie bei setStartupDialogsEnabled(). Grund: Die
+     * Abfrage läuft nach jeder Aktualisierung über denselben
+     * QNetworkAccessManager wie die Kursabrufe. Die vorhandenen Tests mit
+     * FakeNetworkAccessManager zählen ihre Anfragen (requestCount()); eine
+     * zusätzliche Statusabfrage würde sie verfälschen, und mit dem
+     * Produktivkonstruktor ginge sie ins echte Netz. Tests der
+     * Kontingentzeile schalten sie gezielt ein und danach wieder aus.
+     */
+    static void setEodhdStatusQueryEnabled(bool enabled);
 
     explicit MainWindow(QWidget* parent = nullptr);
 
@@ -295,6 +312,26 @@ public:
      */
     static QString buildSplitAuditWarningMessage(
         const QList<SplitAuditWarning>& warnings);
+
+    /**
+     * @brief Baut den Text des Starthinweises zur Ticker-Liste (v1.37.0).
+     *
+     * Als `public static` herausgezogen, gleiche Begründung wie bei
+     * buildDailyValuesWarningMessage() oben. Ein gemeinsamer Hinweis für drei
+     * Befunde (Nessies Vorgaben R1/F1/F3/G3, 15.12.2026): Papiere ohne
+     * gültige ISIN, offene Ticker-Suchen und Ticker, die es beim Anbieter
+     * nicht mehr gibt (mit Vorschlag, wenn eindeutig).
+     *
+     * @param overview         Übersicht aus TickerListPanel::loadOverview().
+     * @param includeSearches  Offene Suchen erwähnen (nur mit Schlüssel).
+     * @param quotaExhausted   Kontingent heute erschöpft: Hinweis statt Angebot.
+     * @param quotaLine        "Heute noch verfügbar: ..." oder leer.
+     * @return Fertiger Text, oder leer, wenn nichts zu melden ist.
+     */
+    static QString buildTickerStartupMessage(const TickerCatalog::Overview& overview,
+                                             bool includeSearches,
+                                             bool quotaExhausted,
+                                             const QString& quotaLine);
 
     /**
      * @brief Baut den Text des Hinweises zur Depotnummer-Migration.
@@ -595,6 +632,47 @@ private:
      * @param portfolioPath  Full path to the portfolio file to back up.
      */
     void createBackup(const QString& portfolioPath);
+
+    // ── EODHD-Kontingent im Status-Log (v1.37.0) ───────────────────────────
+
+    /**
+     * @brief Fragt den EODHD-Nutzerstatus ab, wenn ein Schlüssel hinterlegt ist.
+     *
+     * Ergebnis als Zeile "EODHD-Status: ..." im Status-Log, Farbe nach
+     * TickerCatalog::quotaLevel() (Nessies Regeln 16.12.2026). Aufgerufen beim
+     * Programmstart, nach dem Öffnen eines Portfolios, am Ende jeder Einzel-
+     * und Gesamtaktualisierung (finaliseRefresh()) und nach dem Dialog
+     * "API-Einstellungen". Ohne Schlüssel oder bei gesperrter Abfrage (siehe
+     * setEodhdStatusQueryEnabled()) passiert nichts. Läuft schon eine
+     * Abfrage, wird keine zweite gestartet. Hält nichts auf und öffnet keinen
+     * Dialog.
+     */
+    void queryEodhdStatus();
+
+    /// Ergebnis von queryEodhdStatus() ins Status-Log schreiben.
+    void onEodhdStatusQueried(bool ok, const ParserLib::ApiUserStatus& status);
+
+    // ── Starthinweis Ticker-Liste (v1.37.0) ────────────────────────────────
+
+    /**
+     * @brief Prüft nach dem Laden eines Portfolios die Ticker-Liste.
+     *
+     * Je Befund ein Eintrag im Status-Log (immer). Bei freigeschalteten
+     * Start-Dialogen zusätzlich ein gemeinsamer Hinweis; ist ein
+     * EODHD-Schlüssel da, wartet er auf das Kontingent (onEodhdStatusQueried()),
+     * damit bei erschöpftem Kontingent und nur offenen Suchen kein Dialog
+     * kommt (F1). Aufgerufen aus initialize() und onOpenPortfolio().
+     */
+    void checkTickerListAtStartup();
+
+    /**
+     * @brief Zeigt den Starthinweis; "Ticker-Liste aktualisieren" öffnet
+     * "API-Einstellungen" auf dem Reiter EODHD und startet "Offene
+     * aktualisieren" (F1).
+     * @param quotaOk  true, wenn das Kontingent bekannt ist.
+     */
+    void showTickerStartupHint(bool quotaOk, int usedToday, int dailyRateLimit,
+                               qint64 extraLimit);
 
     // ── Direkte Dokumentenerfassung (Drag+Drop, Feature 27.07.2026) ────────
     // handleDroppedDocument() ist jetzt privater Slot (siehe oben,
@@ -920,8 +998,16 @@ private:
     /**
      * @brief Dialog "API-Einstellungen" auf dem Reiter von @p source öffnen
      * (v1.35.0; ein Menüeintrag je Quelle, alle auf denselben Dialog).
+     *
+     * Seit v1.37.0 mit der Gruppe "Ticker-Liste" im Reiter EODHD. Ihre
+     * Laufergebnisse kommen nach dem Schließen ins Status-Log, danach eine
+     * neue Zeile "EODHD-Status".
+     *
+     * @param source              Reiter, auf dem der Dialog öffnet.
+     * @param startOpenTickerRun  true: sofort "Offene aktualisieren" starten
+     *                            (Knopf im Starthinweis, Nessies Vorgabe F1).
      */
-    void openApiSettings(ShareParsingType source);
+    void openApiSettings(ShareParsingType source, bool startOpenTickerRun = false);
 
     /**
      * @brief Nutzung je Quelle im geöffneten Portfolio für "Genutzt von"
@@ -1130,6 +1216,22 @@ private:
      * bleibt, was ein Testziel sonst noch schaltet.
      */
     static bool s_startupDialogsEnabled;
+
+    /// Prozessweiter Freischalter der EODHD-Statusabfrage, siehe
+    /// setEodhdStatusQueryEnabled(). Standard false.
+    static bool s_eodhdStatusQueryEnabled;
+
+    /// Vom Test-Konstruktor injizierter QNetworkAccessManager (sonst nullptr);
+    /// auch für die EODHD-Statusabfrage genutzt (v1.37.0).
+    QNetworkAccessManager* m_networkManagerForTesting = nullptr;
+
+    /// EODHD-Statusabfrage (v1.37.0), in initialize() angelegt.
+    EodhdUserStatusQuery*  m_eodhdStatusQuery = nullptr;
+
+    /// Starthinweis Ticker-Liste wartet auf das Kontingent (v1.37.0).
+    bool                    m_tickerHintPending = false;
+    /// Übersicht für den Starthinweis, von checkTickerListAtStartup() gefüllt.
+    TickerCatalog::Overview m_tickerHintOverview;
 
     QWidget*            m_portfolioChartContainer = nullptr; ///< Platzhalter, siehe ensurePortfolioChartUpToDate()
     ViewPortfolioChart* m_portfolioChart          = nullptr; ///< erst beim ersten Betreten erzeugt

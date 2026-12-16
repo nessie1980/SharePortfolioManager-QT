@@ -17,9 +17,14 @@
 #include "../../utils/ValueFormatter.h"
 
 #include "../ApiSettingsForm/ApiSettingsForm.h"
+#include "../ApiSettingsForm/TickerListPanel.h"
 #include "../../repositories/ShareRepository.h"
 #include "../../repositories/DailyValuesRepository.h"
 #include "../../repositories/ShareSplitRepository.h"
+#include "../../repositories/ShareTickerRepository.h"
+#include "../../utils/EodhdUserStatusQuery.h"
+#include "../../utils/TickerCatalog.h"
+#include "../../utils/TickerListUpdater.h"
 #include "../../repositories/BuyRepository.h"
 #include "../../repositories/SaleRepository.h"
 #include "../../models/ShareObject.h"
@@ -65,6 +70,9 @@
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QStandardPaths>
+#include <QDialog>
+#include <QLabel>
+#include <QPushButton>
 #include <algorithm>
 #include "../OwnMessageBoxForm/OwnMessageBox.h"
 #include "../BackupProgressForm/BackupProgressDialog.h"
@@ -98,10 +106,16 @@ QString formatSignedPrice(double value)
 // ── setStartupDialogsEnabled ──────────────────────────────────────────────────
 
 bool MainWindow::s_startupDialogsEnabled = false;
+bool MainWindow::s_eodhdStatusQueryEnabled = false;
 
 void MainWindow::setStartupDialogsEnabled(bool enabled)
 {
     s_startupDialogsEnabled = enabled;
+}
+
+void MainWindow::setEodhdStatusQueryEnabled(bool enabled)
+{
+    s_eodhdStatusQueryEnabled = enabled;
 }
 
 // ── Constructor ───────────────────────────────────────────────────────────────
@@ -141,6 +155,11 @@ MainWindow::MainWindow(QNetworkAccessManager* networkManagerForTesting, QWidget*
     // Testziel sonst noch ueber setStartupDialogsEnabled() schaltet.
     m_showStartupWarnings = false;
 
+    // v1.37.0: dieselbe Test-Naht auch für die EODHD-Statusabfrage, die
+    // initialize() anlegt. Im Rumpf statt in der Initialisierungsliste, weil
+    // der Member im Header vor den Parsern steht.
+    m_networkManagerForTesting = networkManagerForTesting;
+
     initialize();
 }
 
@@ -167,6 +186,14 @@ void MainWindow::initialize()
     setupStatusBar();
     restoreWindowGeometry();
     setupTrayIcon();
+
+    // EODHD-Statusabfrage (v1.37.0): gleicher QNetworkAccessManager wie die
+    // Parser, damit Tests sie über das Fake-Netz führen können.
+    m_eodhdStatusQuery = m_networkManagerForTesting
+        ? new EodhdUserStatusQuery(m_networkManagerForTesting, this)
+        : new EodhdUserStatusQuery(this);
+    connect(m_eodhdStatusQuery, &EodhdUserStatusQuery::finished,
+            this, &MainWindow::onEodhdStatusQueried);
 
     // Show startup info in status message area
     addStatusMessage(tr("Anwendung gestartet."), MessageType::Info);
@@ -222,6 +249,11 @@ void MainWindow::initialize()
                 warnAboutSplitAuditFindings();
             });
         }
+
+        // Ticker-Liste (v1.37.0): ISIN fehlt, offene Suchen, Ticker weg.
+        // Der Dialog dazu wartet ggf. auf das Kontingent, siehe
+        // checkTickerListAtStartup().
+        checkTickerListAtStartup();
     }
 
     // Kein Root-Verzeichnis für Dokumente konfiguriert: Dialog wird angeboten
@@ -229,6 +261,11 @@ void MainWindow::initialize()
     // Muss nach dem Öffnen der Portfolio-DB laufen, damit DocumentRootMigrator
     // vorhandene Dokumentpfade auswerten kann (siehe ARCHITECTURE.md).
     ensureDocumentsRootConfigured();
+
+    // EODHD-Kontingent ins Status-Log (v1.37.0): nur der Schlüssel zählt,
+    // nicht ob ein Portfolio offen ist oder eine Aktie EODHD nutzt
+    // (Nessies Vorgabe 15.12.2026).
+    queryEodhdStatus();
 }
 
 // ── setupActions ──────────────────────────────────────────────────────────────
@@ -1077,16 +1114,249 @@ ApiSettingsForm::UsageMap MainWindow::apiSourceUsage()
     return usage;
 }
 
-void MainWindow::openApiSettings(ShareParsingType source)
+void MainWindow::openApiSettings(ShareParsingType source, bool startOpenTickerRun)
 {
     const bool portfolioOpen = Database::instance().isOpen();
     ApiSettingsForm dialog(source, portfolioOpen,
                            portfolioOpen ? apiSourceUsage() : ApiSettingsForm::UsageMap(),
                            this);
+
+    // Gruppe "Ticker-Liste" im Reiter EODHD (v1.37.0): Kontingent und
+    // Ticker-Suche nur, wenn die EODHD-Abfragen freigeschaltet sind (siehe
+    // setEodhdStatusQueryEnabled()), über denselben QNetworkAccessManager
+    // wie die Kursabrufe.
+    if (s_eodhdStatusQueryEnabled) {
+        dialog.startEodhdServices(m_networkManagerForTesting);
+        if (startOpenTickerRun)
+            dialog.startTickerRun(TickerCatalog::SearchScope::Open);
+    }
+
     // Gespeichert wird im Dialog selbst (applyToSettings()); die nächste
     // Aktualisierung baut die URLs mit den neuen Vorlagen.
-    if (dialog.exec() == QDialog::Accepted)
+    const bool accepted = (dialog.exec() == QDialog::Accepted);
+
+    // Ergebnisse der Ticker-Läufe ins Status-Log, damit sie nach dem
+    // Schließen nicht verschwinden.
+    const QStringList summaries = dialog.tickerRunSummaries();
+    for (const QString& summary : summaries)
+        addStatusMessage(summary, MessageType::Info);
+
+    if (accepted)
         addStatusMessage(tr("API-Einstellungen gespeichert."), MessageType::Info);
+
+    // Neuer Schlüssel bzw. neue Warnschwelle oder Abrufe im Dialog:
+    // Kontingent neu ins Status-Log (Nessies Vorgabe 15.12.2026).
+    if (accepted || !summaries.isEmpty())
+        queryEodhdStatus();
+}
+
+void MainWindow::queryEodhdStatus()
+{
+    if (!s_eodhdStatusQueryEnabled || !m_eodhdStatusQuery)
+        return;
+    const QString key = AppSettings::instance().apiKeyEodhd().trimmed();
+    if (key.isEmpty() || m_eodhdStatusQuery->isRunning())
+        return;
+    if (!m_eodhdStatusQuery->start(key) && m_tickerHintPending) {
+        // Abfrage ließ sich nicht starten: Starthinweis ohne Kontingent.
+        m_tickerHintPending = false;
+        QTimer::singleShot(0, this, [this]() { showTickerStartupHint(false, 0, 0, 0); });
+    }
+}
+
+void MainWindow::onEodhdStatusQueried(bool ok, const ParserLib::ApiUserStatus& status)
+{
+    // "Heute" aus Sicht von EODHD: der Zähler läuft nach GMT.
+    const QDate todayGmt = QDateTime::currentDateTimeUtc().date();
+    const int used = ok ? TickerCatalog::usedToday(status.apiRequests,
+                                                   status.apiRequestsDate, todayGmt)
+                        : 0;
+    const TickerCatalog::QuotaLevel level = TickerCatalog::quotaLevel(
+        ok, used, status.dailyRateLimit, status.extraLimit,
+        AppSettings::instance().eodhdExtraLimitWarning());
+
+    MessageType type = MessageType::Info;
+    switch (level) {
+    case TickerCatalog::QuotaLevel::Normal:   type = MessageType::Info;    break;
+    case TickerCatalog::QuotaLevel::Warning:  type = MessageType::Warning; break;
+    case TickerCatalog::QuotaLevel::Critical: type = MessageType::Error;   break;
+    }
+    addStatusMessage(TickerCatalog::quotaMessage(ok, used, status.dailyRateLimit,
+                                                 status.extraLimit),
+                     type);
+
+    // Wartender Starthinweis der Ticker-Liste (v1.37.0).
+    if (m_tickerHintPending) {
+        m_tickerHintPending = false;
+        const int daily = status.dailyRateLimit;
+        const qint64 extra = status.extraLimit;
+        QTimer::singleShot(0, this, [this, ok, used, daily, extra]() {
+            showTickerStartupHint(ok, used, daily, extra);
+        });
+    }
+}
+
+// ── Starthinweis Ticker-Liste (v1.37.0) ───────────────────────────────────────
+
+QString MainWindow::buildTickerStartupMessage(const TickerCatalog::Overview& overview,
+                                              bool includeSearches,
+                                              bool quotaExhausted,
+                                              const QString& quotaLine)
+{
+    using H = TickerCatalog::RowHint;
+    constexpr int kMaxListed = 10;   // längere Listen kürzen, Rest im Reiter EODHD
+
+    const auto bulletList = [](const QStringList& items) {
+        QStringList lines;
+        for (int i = 0; i < items.size() && i < kMaxListed; ++i)
+            lines << QStringLiteral("   • ") + items.at(i);
+        if (items.size() > kMaxListed)
+            lines << tr("   … und %1 weitere").arg(items.size() - kMaxListed);
+        return lines.join(QLatin1Char('\n'));
+    };
+
+    QStringList missing;
+    QStringList gone;
+    for (const TickerCatalog::OverviewRow& row : overview.rows) {
+        if (row.hint == H::NoValidIsin) {
+            missing << (row.isin.isEmpty() ? row.name
+                                           : tr("%1 (%2)").arg(row.name, row.isin));
+        } else if (row.hint == H::TickerGone) {
+            gone << (row.suggestion.isEmpty()
+                         ? tr("%1 (%2)").arg(row.name, row.chosen)
+                         : tr("%1 (%2, vermutlich jetzt %3)")
+                               .arg(row.name, row.chosen, row.suggestion));
+        }
+    }
+    const int open = overview.neverSearched + overview.needsSearch;
+
+    QStringList blocks;
+    if (!missing.isEmpty()) {
+        blocks << tr("ISIN fehlt oder ist ungültig bei %1 Papier(en) — bitte unter "
+                     "\"Aktie editieren\" ergänzen, sonst ist keine Ticker-Suche möglich:")
+                      .arg(missing.size())
+                  + QLatin1Char('\n') + bulletList(missing);
+    }
+    if (includeSearches && open > 0) {
+        QString text = tr("Ticker-Liste EODHD: %1 Papier(e) offen (%2 noch nie abgefragt, "
+                          "%3 Kürzel beim Anbieter unbekannt).")
+                           .arg(open).arg(overview.neverSearched).arg(overview.needsSearch);
+        if (quotaExhausted)
+            text += QLatin1Char('\n') + tr("Das Kontingent für heute ist erschöpft; "
+                                           "Aktualisieren ist ab Mitternacht GMT wieder möglich.");
+        blocks << text;
+    }
+    if (!gone.isEmpty()) {
+        blocks << tr("Ticker existiert nicht mehr bei %1 Papier(en) — bitte unter "
+                     "\"Aktie editieren\" einen anderen wählen:")
+                      .arg(gone.size())
+                  + QLatin1Char('\n') + bulletList(gone);
+    }
+    if (blocks.isEmpty())
+        return {};
+    if (!quotaLine.isEmpty())
+        blocks << quotaLine;
+    return blocks.join(QStringLiteral("\n\n"));
+}
+
+void MainWindow::checkTickerListAtStartup()
+{
+    if (!Database::instance().isOpen())
+        return;
+
+    m_tickerHintPending  = false;
+    m_tickerHintOverview = TickerListPanel::loadOverview();
+    const TickerCatalog::Overview& view = m_tickerHintOverview;
+    const bool hasKey = !AppSettings::instance().apiKeyEodhd().trimmed().isEmpty();
+    const int  open   = view.neverSearched + view.needsSearch;
+
+    // Status-Log: je Befund ein Eintrag (R1), immer — auch ohne Dialog.
+    if (view.withoutIsin > 0) {
+        addStatusMessage(tr("Ticker-Liste: %1 Papier(e) ohne gültige ISIN — bitte unter "
+                            "\"Aktie editieren\" ergänzen.").arg(view.withoutIsin),
+                         MessageType::Warning);
+    }
+    if (hasKey && open > 0) {
+        addStatusMessage(tr("Ticker-Liste EODHD: %1 Papier(e) offen (%2 noch nie abgefragt, "
+                            "%3 Kürzel beim Anbieter unbekannt) — \"API-Einstellungen\", "
+                            "Reiter EODHD.")
+                             .arg(open).arg(view.neverSearched).arg(view.needsSearch),
+                         MessageType::Info);
+    }
+    if (view.tickerGone > 0) {
+        addStatusMessage(tr("Ticker-Liste: Bei %1 Papier(en) existiert der gewählte Ticker "
+                            "nicht mehr — bitte neu wählen.").arg(view.tickerGone),
+                         MessageType::Warning);
+    }
+
+    const bool anything = view.withoutIsin > 0 || view.tickerGone > 0 || (hasKey && open > 0);
+    if (!anything || !m_showStartupWarnings)
+        return;
+
+    if (hasKey && s_eodhdStatusQueryEnabled) {
+        // Auf das Kontingent warten (queryEodhdStatus() folgt nach diesem
+        // Aufruf bzw. läuft schon); onEodhdStatusQueried() zeigt den Hinweis.
+        m_tickerHintPending = true;
+        return;
+    }
+    QTimer::singleShot(0, this, [this]() { showTickerStartupHint(false, 0, 0, 0); });
+}
+
+void MainWindow::showTickerStartupHint(bool quotaOk, int usedToday, int dailyRateLimit,
+                                       qint64 extraLimit)
+{
+    const TickerCatalog::Overview& view = m_tickerHintOverview;
+    const bool hasKey    = !AppSettings::instance().apiKeyEodhd().trimmed().isEmpty();
+    const bool searches  = hasKey && (view.neverSearched + view.needsSearch) > 0;
+    const bool exhausted = quotaOk && TickerCatalog::quotaExhausted(usedToday, dailyRateLimit,
+                                                                    extraLimit);
+    const bool others    = view.withoutIsin > 0 || view.tickerGone > 0;
+
+    // Kontingent erschöpft und nur offene Suchen: kein Dialog, der Eintrag
+    // im Status-Log genügt (F1).
+    if (!others && (!searches || exhausted))
+        return;
+
+    QString quotaLine;
+    if (quotaOk) {
+        const QLocale german(QLocale::German, QLocale::Germany);
+        quotaLine = tr("Heute noch verfügbar: %1 Abrufe")
+                        .arg(german.toString(std::max(0, dailyRateLimit - usedToday)));
+        if (extraLimit > 0)
+            quotaLine += tr(" (+ %1 Zusatz-Kontingent)").arg(german.toString(extraLimit));
+    }
+    const QString message = buildTickerStartupMessage(view, searches, exhausted, quotaLine);
+    if (message.isEmpty())
+        return;
+
+    const bool offerUpdate = searches && !exhausted;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Datenquellen prüfen"));
+    dialog.setModal(true);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* text = new QLabel(message, &dialog);
+    text->setTextFormat(Qt::PlainText);
+    text->setWordWrap(true);
+    text->setMinimumWidth(520);
+    layout->addWidget(text);
+    auto* buttons = new QHBoxLayout;
+    buttons->addStretch(1);
+    QPushButton* update = nullptr;
+    if (offerUpdate) {
+        update = new QPushButton(IconProvider::icon(IconProvider::ButtonUpdateAll),
+                                 tr("Ticker-Liste aktualisieren"), &dialog);
+        buttons->addWidget(update);
+        connect(update, &QPushButton::clicked, &dialog, &QDialog::accept);
+    }
+    auto* later = new QPushButton(offerUpdate ? tr("Später") : tr("OK"), &dialog);
+    buttons->addWidget(later);
+    connect(later, &QPushButton::clicked, &dialog, &QDialog::reject);
+    (update ? update : later)->setDefault(true);
+    layout->addLayout(buttons);
+
+    if (dialog.exec() == QDialog::Accepted && offerUpdate)
+        openApiSettings(ShareParsingType::ApiEodhd, /*startOpenTickerRun=*/true);
 }
 
 void MainWindow::addStatusMessage(const QString& message, MessageType type)
@@ -1288,6 +1558,10 @@ void MainWindow::onOpenPortfolio()
 
     // Depotnummern im alten Format (18.09.2026), siehe initialize().
     reportDepotNumberMigration();
+
+    // Ticker-Liste und EODHD-Kontingent (v1.37.0), siehe initialize().
+    checkTickerListAtStartup();
+    queryEodhdStatus();
 
     qInfo() << "[MainWindow] Portfolio opened:" << filePath;
 }
@@ -2948,6 +3222,10 @@ void MainWindow::finaliseRefresh()
     // "Depot- vs. Marktwert" nachholen, siehe invalidateCalculationOverview().
     if (m_portfolioTabs->currentIndex() == kTabCalculationOverview)
         ensureCalculationOverviewUpToDate();
+
+    // Nach jeder Einzel- und Gesamtaktualisierung, auch nach einem Abbruch
+    // (v1.37.0, Nessies Vorgabe 15.12.2026).
+    queryEodhdStatus();
 }
 
 // ── playUpdateFinishedSound ────────────────────────────────────────────────────
@@ -3250,8 +3528,21 @@ void MainWindow::onDailyValuesUpdated(const ParserLib::ParserInfoState& state)
     // ── Error handling ────────────────────────────────────────────────────
     if (state.lastErrorCode < EC::NoError) {
         if (m_dailyDone) return; // guard against double-firing
-        const QString errMsg = describeFetchError(tr("Tageswerte"),
-                                                  m_refreshShare.name(), state);
+        QString errMsg = describeFetchError(tr("Tageswerte"),
+                                            m_refreshShare.name(), state);
+
+        // EODHD kennt das Kürzel nicht (HTTP 404 bzw. "Ticker Not Found.",
+        // v1.37.0): ISIN für eine neue Ticker-Suche vormerken. Nur vormerken —
+        // nichts wird sofort gesucht und kein Kürzel geändert (Nessies
+        // Vorgaben F2/G1, 15.12.2026). "Alle aktualisieren" bricht wie bisher ab.
+        const QString isin = m_refreshShare.isin().trimmed();
+        if (state.symbolNotFound && !isin.isEmpty()) {
+            if (ShareTickerRepository().markNeedsSearch(
+                    QString::fromLatin1(TickerListUpdater::kProvider), isin)) {
+                errMsg += tr(" — ISIN %1 für eine neue Ticker-Suche vorgemerkt "
+                             "(\"API-Einstellungen\", Reiter EODHD)").arg(isin);
+            }
+        }
         addStatusMessage(errMsg, MessageType::Error);
 
         m_dailyDone     = true;

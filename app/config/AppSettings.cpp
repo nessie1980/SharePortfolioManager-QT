@@ -104,6 +104,13 @@ void AppSettings::load(const QString& path)
     m_apiKeyOnVista = settings.value(QStringLiteral("API/KeyOnVista"), m_apiKeyOnVista).toString();
     m_apiKeyEodhd   = settings.value(QStringLiteral("API/KeyEodhd"),   m_apiKeyEodhd).toString();
 
+    // Warnschwelle EODHD-Zusatz-Kontingent (v1.37.0). Fehlt der Eintrag, gilt
+    // der Standard — bewusst nicht der bisherige Wert des Members, damit ein
+    // Wechsel auf eine andere INI ohne Eintrag wieder 200 liefert.
+    m_eodhdExtraLimitWarning = std::max<qint64>(
+        0, settings.value(QStringLiteral("API/Eodhd/ExtraLimitWarning"),
+                          kDefaultEodhdExtraLimitWarning).toLongLong());
+
     // ── API-URL-Vorlagen (v1.35.0) — nur hinterlegte Abweichungen ────────
     m_apiUrlTemplates.clear();
     for (const QString& key : settings.allKeys()) {
@@ -181,6 +188,13 @@ void AppSettings::save()
     settings.setValue(QStringLiteral("API/KeyYahoo"),   m_apiKeyYahoo);
     settings.setValue(QStringLiteral("API/KeyOnVista"), m_apiKeyOnVista);
     settings.setValue(QStringLiteral("API/KeyEodhd"),   m_apiKeyEodhd);
+
+    // Nur eine Abweichung vom Standard steht in der INI (v1.37.0).
+    if (m_eodhdExtraLimitWarning == kDefaultEodhdExtraLimitWarning)
+        settings.remove(QStringLiteral("API/Eodhd/ExtraLimitWarning"));
+    else
+        settings.setValue(QStringLiteral("API/Eodhd/ExtraLimitWarning"),
+                          m_eodhdExtraLimitWarning);
 
     // ── API-URL-Vorlagen (v1.35.0) ───────────────────────────────────────
     // Zurückgesetzte Vorlagen (wieder Standard) verschwinden aus der INI.
@@ -323,6 +337,12 @@ void AppSettings::setApiKeyOnVista(const QString& key)
 void AppSettings::setApiKeyEodhd(const QString& key)
 {
     m_apiKeyEodhd = key;
+    save();
+}
+
+void AppSettings::setEodhdExtraLimitWarning(qint64 value)
+{
+    m_eodhdExtraLimitWarning = std::max<qint64>(0, value);
     save();
 }
 

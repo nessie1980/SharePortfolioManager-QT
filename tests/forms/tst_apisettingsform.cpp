@@ -9,8 +9,18 @@
 #include <QTemporaryDir>
 
 #include "../../app/forms/ApiSettingsForm/ApiSettingsForm.h"
+#include "../../app/forms/ApiSettingsForm/TickerListPanel.h"
 #include "../../app/config/AppSettings.h"
+#include "../../app/core/Database.h"
+#include "../../app/models/ShareObject.h"
+#include "../../app/repositories/ShareRepository.h"
+#include "../../app/repositories/ShareTickerRepository.h"
 #include "../../app/utils/ShareApiUrl.h"
+#include "../parser/FakeNetworkAccessManager.h"
+
+#include <QSignalSpy>
+#include <QSpinBox>
+#include <QTableWidget>
 
 // ─────────────────────────────────────────────────────────────────────────────
 // tst_apisettingsform — Dialog "API-Einstellungen" (v1.35.0, 12.12.2026).
@@ -18,8 +28,9 @@
 // Dritter Schritt der zentralen API-URL-Vorlagen: ein Reiter je Quelle
 // (Yahoo, EODHD) mit Schlüssel, Kurs- und Tageswerte-Vorlage, Prüfung,
 // Vorschau und "Genutzt von". Einzelner QDialog ohne IView/IModel/Presenter,
-// analog TraySettingsForm — eigene Executable, braucht weder Datenbank noch
-// MainWindow. QDialog::exec() wird nicht aufgerufen; die Tests sprechen die
+// analog TraySettingsForm — eigene Executable ohne MainWindow. Seit v1.37.0
+// prüfen die Tests am Ende auch die Gruppe "Ticker-Liste" im Reiter EODHD,
+// mit In-Memory-Datenbank und FakeNetworkAccessManager. QDialog::exec() wird nicht aufgerufen; die Tests sprechen die
 // Felder über findChild() an.
 //
 // AppSettings ist ein Singleton: initTestCase() lenkt ihn auf eine INI im
@@ -53,6 +64,9 @@ private slots:
     {
         AppSettings::instance().setApiKeyYahoo(QString());
         AppSettings::instance().setApiKeyEodhd(QString());
+        AppSettings::instance().setEodhdExtraLimitWarning(200);
+        if (Database::instance().isOpen())
+            Database::instance().close();
         for (ShareParsingType type : ApiSettingsForm::sources())
             for (Usage usage : { Usage::MarketPrice, Usage::DailyValues })
                 ShareApiUrl::storeTemplate(type, usage, QString());
@@ -285,6 +299,234 @@ private slots:
         child<QLineEdit>(dialog, QStringLiteral("keyEdit_Yahoo"))->setText(QStringLiteral("x"));
         child<QPushButton>(dialog, QStringLiteral("btnCancel"))->click();
         QVERIFY(AppSettings::instance().apiKeyYahoo().isEmpty());
+    }
+
+    // ── Gruppe "Ticker-Liste" im Reiter EODHD (v1.37.0) ──────────────────
+
+private:
+    static QUrl statusUrl(const QString& key)
+    {
+        return QUrl(QStringLiteral("https://eodhd.com/api/user?fmt=json&api_token=") + key);
+    }
+
+    static QUrl searchUrl(const QString& isin, const QString& key)
+    {
+        return QUrl(QStringLiteral("https://eodhd.com/api/search/%1?fmt=json&api_token=%2")
+                        .arg(isin, key));
+    }
+
+    static QByteArray statusJson(int used, qint64 extra)
+    {
+        return QString::fromUtf8(
+            R"({"subscriptionType":"free","apiRequests":%1,"apiRequestsDate":"%2","dailyRateLimit":20,"extraLimit":%3})")
+            .arg(used)
+            .arg(QDateTime::currentDateTimeUtc().date().toString(Qt::ISODate))
+            .arg(extra).toUtf8();
+    }
+
+    /// In-Memory-Portfolio: ETF (EODHD, EUNL.XETRA), SAP (EODHD, ohne Kürzel),
+    /// "XY AG" ohne ISIN.
+    static void seedPortfolio()
+    {
+        QVERIFY(Database::instance().open(QStringLiteral(":memory:")));
+        ShareObject etf(QStringLiteral("g-etf"), QStringLiteral("A0RPWH"),
+                        QStringLiteral("IE00B4L5Y983"), QStringLiteral("iShares MSCI World"));
+        etf.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        etf.setDailyValuesSymbol(QStringLiteral("EUNL.XETRA"));
+        QVERIFY(ShareRepository().insert(etf));
+
+        ShareObject sap(QStringLiteral("g-sap"), QStringLiteral("716460"),
+                        QStringLiteral("DE0007164600"), QStringLiteral("SAP SE"));
+        sap.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        QVERIFY(ShareRepository().insert(sap));
+
+        ShareObject xy(QStringLiteral("g-xy"), QStringLiteral("XY0000"),
+                       QString(), QStringLiteral("XY AG"));
+        QVERIFY(ShareRepository().insert(xy));
+    }
+
+    static QString colorOf(const QLabel* label)
+    {
+        return label->styleSheet();
+    }
+
+private slots:
+
+    void test_tickerPanel_onlyInEodhdTab()
+    {
+        ApiSettingsForm dialog(ShareParsingType::ApiYahoo);
+        auto* panel = child<TickerListPanel>(dialog, QStringLiteral("groupTickerList"));
+        QVERIFY(panel);
+        QCOMPARE(panel, dialog.tickerListPanel());
+        auto* tabs = child<QTabWidget>(dialog, QStringLiteral("tabs"));
+        QVERIFY(tabs->widget(1)->isAncestorOf(panel));    // Reiter EODHD
+        QVERIFY(!tabs->widget(0)->isAncestorOf(panel));   // nicht bei Yahoo
+    }
+
+    void test_tickerPanel_withoutPortfolio_onlyQuotaAndThreshold()
+    {
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("k"));
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd);   // kein Portfolio
+        auto* summary = child<QLabel>(dialog, QStringLiteral("tickerSummaryLabel"));
+        QVERIFY(summary);
+        QVERIFY2(summary->text().contains(QStringLiteral("Kein Portfolio geöffnet")),
+                 qPrintable(summary->text()));
+        QVERIFY(!child<QTableWidget>(dialog, QStringLiteral("tickerTable"))->isEnabled());
+        QVERIFY(!child<QPushButton>(dialog, QStringLiteral("btnTickerUpdateOpen"))->isEnabled());
+        QVERIFY(!child<QPushButton>(dialog, QStringLiteral("btnTickerUpdateAll"))->isEnabled());
+        QVERIFY(child<QSpinBox>(dialog, QStringLiteral("tickerThresholdSpin"))->isEnabled());
+        // Ohne startEodhdServices() wird nichts abgefragt.
+        QVERIFY2(child<QLabel>(dialog, QStringLiteral("tickerQuotaLabel"))->text()
+                     .contains(QStringLiteral("nicht abgefragt")),
+                 qPrintable(child<QLabel>(dialog, QStringLiteral("tickerQuotaLabel"))->text()));
+    }
+
+    void test_tickerPanel_withoutKey_saysSo()
+    {
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd);
+        QVERIFY(child<QLabel>(dialog, QStringLiteral("tickerQuotaLabel"))->text()
+                    .contains(QStringLiteral("Kein EODHD-Schlüssel")));
+        // Schlüssel eintippen reicht für die Anzeige, gespeichert ist noch nichts.
+        child<QLineEdit>(dialog, QStringLiteral("keyEdit_Eodhd"))->setText(QStringLiteral("k"));
+        QVERIFY(!child<QLabel>(dialog, QStringLiteral("tickerQuotaLabel"))->text()
+                     .contains(QStringLiteral("Kein EODHD-Schlüssel")));
+    }
+
+    void test_threshold_savedWithSave_onlyDeviation()
+    {
+        {
+            ApiSettingsForm dialog(ShareParsingType::ApiEodhd);
+            auto* spin = child<QSpinBox>(dialog, QStringLiteral("tickerThresholdSpin"));
+            QVERIFY(spin);
+            QCOMPARE(spin->value(), 200);
+            spin->setValue(1000);
+            child<QPushButton>(dialog, QStringLiteral("btnSave"))->click();
+        }
+        QCOMPARE(AppSettings::instance().eodhdExtraLimitWarning(), qint64(1000));
+        {
+            QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+            QCOMPARE(ini.value(QStringLiteral("API/Eodhd/ExtraLimitWarning")).toInt(), 1000);
+        }
+        {
+            ApiSettingsForm dialog(ShareParsingType::ApiEodhd);
+            auto* spin = child<QSpinBox>(dialog, QStringLiteral("tickerThresholdSpin"));
+            QCOMPARE(spin->value(), 1000);
+            spin->setValue(200);
+            child<QPushButton>(dialog, QStringLiteral("btnSave"))->click();
+        }
+        QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+        QVERIFY(!ini.contains(QStringLiteral("API/Eodhd/ExtraLimitWarning")));
+    }
+
+    void test_threshold_notSavedOnCancel()
+    {
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd);
+        child<QSpinBox>(dialog, QStringLiteral("tickerThresholdSpin"))->setValue(50);
+        child<QPushButton>(dialog, QStringLiteral("btnCancel"))->click();
+        QCOMPARE(AppSettings::instance().eodhdExtraLimitWarning(), qint64(200));
+    }
+
+    void test_quota_colorFollowsThreshold()
+    {
+        const QString key = QStringLiteral("secret-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+        ParserTestUtils::FakeNetworkAccessManager nam;
+        nam.setResponse(statusUrl(key), statusJson(20, 150));   // Tag verbraucht, 150 Zusatz
+
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd);
+        dialog.startEodhdServices(&nam);
+        auto* quota = child<QLabel>(dialog, QStringLiteral("tickerQuotaLabel"));
+        QVERIFY(QTest::qWaitFor([&] {
+            return quota->text().startsWith(QStringLiteral("EODHD-Status: 20 von 20")); }, 2000));
+        QVERIFY2(quota->text().contains(QStringLiteral("(+ 150 Zusatz-Kontingent)")),
+                 qPrintable(quota->text()));
+
+        const QString red    = AppSettings::instance().logColorAt(3).name();
+        const QString orange = AppSettings::instance().logColorAt(2).name();
+        QVERIFY2(colorOf(quota).contains(red), qPrintable(colorOf(quota)));   // 150 < 200
+        child<QSpinBox>(dialog, QStringLiteral("tickerThresholdSpin"))->setValue(100);
+        QVERIFY2(colorOf(quota).contains(orange), qPrintable(colorOf(quota))); // 150 >= 100
+        QCOMPARE(nam.requestCount(), 1);
+    }
+
+    void test_overview_showsPortfolio()
+    {
+        seedPortfolio();
+        ShareTickerRepository().replaceForIsin(QStringLiteral("EODHD"), QStringLiteral("IE00B4L5Y983"),
+                                               {}, QDateTime::currentDateTimeUtc());
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+        auto* table = child<QTableWidget>(dialog, QStringLiteral("tickerTable"));
+        QVERIFY(table && table->isEnabled());
+        QCOMPARE(table->rowCount(), 3);
+        QCOMPARE(dialog.tickerListPanel()->overview().withoutIsin, 1);
+        QCOMPARE(dialog.tickerListPanel()->overview().neverSearched, 1);
+        // ETF gesucht, aber leer -> gewählter Ticker steht nicht mehr in der Liste.
+        QCOMPARE(dialog.tickerListPanel()->overview().tickerGone, 1);
+        QVERIFY(child<QLabel>(dialog, QStringLiteral("tickerSummaryLabel"))->text()
+                    .startsWith(QStringLiteral("Stand: 3 Papiere")));
+        Database::instance().close();
+    }
+
+    void test_runOpen_searchesOpenIsins_blocksClosingWhileRunning()
+    {
+        seedPortfolio();
+        const QString key = QStringLiteral("secret-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+        ParserTestUtils::FakeNetworkAccessManager nam;
+        nam.setResponse(statusUrl(key), statusJson(1, 100486));
+        nam.setResponse(searchUrl(QStringLiteral("IE00B4L5Y983"), key), QByteArrayLiteral(
+            R"([{"Code":"EUNL","Exchange":"XETRA","Name":"iShares","Type":"ETF","Country":"Germany","Currency":"EUR","ISIN":"IE00B4L5Y983","isPrimary":false,"previousClose":124.33,"previousCloseDate":"2026-12-15"}])"));
+        nam.setResponse(searchUrl(QStringLiteral("DE0007164600"), key), QByteArrayLiteral("[]"));
+
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+        dialog.startEodhdServices(&nam);
+        auto* runLabel = child<QLabel>(dialog, QStringLiteral("tickerRunLabel"));
+        auto* save     = child<QPushButton>(dialog, QStringLiteral("btnSave"));
+        auto* cancel   = child<QPushButton>(dialog, QStringLiteral("btnCancel"));
+        auto* open     = child<QPushButton>(dialog, QStringLiteral("btnTickerUpdateOpen"));
+        QVERIFY(QTest::qWaitFor([&] { return open->isEnabled(); }, 1000));
+
+        open->click();
+        QVERIFY(dialog.tickerListPanel()->isRunning());
+        QVERIFY(!save->isEnabled());
+        QVERIFY(!cancel->isEnabled());
+        QSignalSpy rejected(&dialog, &QDialog::rejected);
+        dialog.reject();                       // Schließen wird ignoriert
+        QCOMPARE(rejected.count(), 0);
+
+        QVERIFY2(QTest::qWaitFor([&] { return !dialog.tickerListPanel()->isRunning(); }, 3000),
+                 qPrintable(runLabel->text()));
+        QCOMPARE(runLabel->text(),
+                 QStringLiteral("Ticker-Liste: 2 von 2 aktualisiert (1 mit Treffern, 1 ohne)."));
+        QVERIFY(save->isEnabled());
+        QVERIFY(cancel->isEnabled());
+        QCOMPARE(dialog.tickerRunSummaries().size(), 1);
+
+        // Gesucht wurden nur die beiden gültigen ISINs; "XY AG" ohne ISIN nicht.
+        QCOMPARE(ShareTickerRepository().findByIsin(QStringLiteral("EODHD"),
+                                                    QStringLiteral("IE00B4L5Y983")).size(), 1);
+        QVERIFY(ShareTickerRepository().searchState(QStringLiteral("EODHD"),
+                                                    QStringLiteral("DE0007164600")).has_value());
+        QCOMPARE(dialog.tickerListPanel()->overview().neverSearched, 0);
+        QCOMPARE(dialog.tickerListPanel()->overview().tickerGone, 0);
+
+        // Danach ist nichts mehr offen.
+        QVERIFY(!dialog.startTickerRun(TickerCatalog::SearchScope::Open));
+        QVERIFY(runLabel->text().contains(QStringLiteral("Nichts offen")));
+
+        // Status vor und nach dem Lauf, dazu zwei Suchen.
+        QVERIFY(QTest::qWaitFor([&] { return nam.requestCount() == 4; }, 2000));
+        Database::instance().close();
+    }
+
+    void test_runWithoutServices_isRefused()
+    {
+        seedPortfolio();
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("k"));
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+        QVERIFY(!dialog.startTickerRun(TickerCatalog::SearchScope::All));
+        QVERIFY(!dialog.tickerListPanel()->isRunning());
+        Database::instance().close();
     }
 };
 

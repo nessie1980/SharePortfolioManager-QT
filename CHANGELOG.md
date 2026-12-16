@@ -8,6 +8,52 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.37.0] - 2026-12-16
+
+Ticker-Liste je ISIN (EODHD), Schritt 2 von 3: Reiter EODHD, Starthinweis
+und Kontingent im Status-Log. Die Auswahl in den Aktien-Dialogen folgt mit
+1.38.0.
+
+### Added
+
+- Dialog "API-Einstellungen", Reiter EODHD: Gruppe "Ticker-Liste" mit
+  Kontingent, Warnschwelle für das Zusatz-Kontingent, Übersicht aller Papiere
+  (Aktie, ISIN, gewählter Ticker, Währung, letzte Suche, Hinweis) und den
+  Knöpfen "Offene aktualisieren", "Alle neu abfragen" und "Lauf abbrechen".
+  Gesucht wird eine ISIN nach der anderen, jedes Ergebnis wird sofort
+  gespeichert. Bei erschöpftem Kontingent endet der Lauf sauber, der nächste
+  macht bei den offenen ISINs weiter. Während eines Laufs lässt sich der
+  Dialog nicht schließen.
+- Status-Log: Zeile "EODHD-Status: …" mit dem Kontingent beim Start, nach dem
+  Öffnen eines Portfolios, nach jeder Aktualisierung und nach dem Dialog
+  "API-Einstellungen", sofern ein EODHD-Schlüssel hinterlegt ist. Grau,
+  solange Tages-Abrufe übrig sind, danach orange bzw. rot je nach
+  Zusatz-Kontingent und Warnschwelle; rot, wenn die Abfrage fehlschlägt.
+- Warnschwelle für das Zusatz-Kontingent (Standard 200) in der settings.ini als
+  `API/Eodhd/ExtraLimitWarning`, nur wenn sie abweicht.
+- Starthinweis nach dem Laden eines Portfolios: Einträge im Status-Log zu
+  Papieren ohne gültige ISIN, offenen Ticker-Suchen und Tickern, die es nicht
+  mehr gibt; dazu ein gemeinsamer Hinweis, der auf Wunsch den Reiter EODHD
+  öffnet und "Offene aktualisieren" startet. Kein Dialog, wenn nur offene
+  Suchen anstehen und das Kontingent erschöpft ist.
+- Neue Klassen `EodhdUserStatusQuery`, `TickerListUpdater` und
+  `TickerListPanel`; `TickerCatalog` um Auswahl der ISINs, Übersicht und
+  `quotaExhausted()` erweitert.
+- Tests `tst_eodhduserstatusquery` und `tst_tickerlistupdater`;
+  Erweiterungen in `tst_tickercatalog`, `tst_appsettings`,
+  `tst_apisettingsform` und `tst_mainwindow`.
+
+### Changed
+
+- Kennt EODHD das Kürzel einer Aktie beim Tageswerte-Abruf nicht (HTTP 404
+  bzw. "Ticker Not Found."), wird ihre ISIN für eine neue Ticker-Suche
+  vorgemerkt; die Fehlermeldung sagt das. Das Kürzel bleibt unverändert,
+  "Alle aktualisieren" bricht wie bisher ab.
+- Die EODHD-Statusabfrage ist wie die modalen Start-Dialoge prozessweit
+  gesperrt, bis `main.cpp` sie freischaltet
+  (`MainWindow::setEodhdStatusQueryEnabled()`), damit Tests weder ins echte
+  Netz gehen noch zusätzliche Anfragen zählen.
+
 ## [1.36.1] - 2026-12-16
 
 Datenschicht der Ticker-Liste je ISIN (EODHD), Schritt 1 von 3 des

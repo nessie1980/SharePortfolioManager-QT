@@ -51,6 +51,8 @@
 #include "../../app/config/AppSettings.h"
 #include "../../app/core/Database.h"
 #include "../../app/repositories/ShareRepository.h"
+#include "../../app/repositories/ShareTickerRepository.h"
+#include "../../app/utils/TickerCatalog.h"
 #include "../../app/repositories/BuyRepository.h"
 #include "../../app/models/ShareObject.h"
 #include "../../app/repositories/BrokerageRepository.h"
@@ -391,6 +393,10 @@ private slots:
         // EODHD-Key (ergänzt v1.33.0), gleiche Begründung: jeder Test setzt
         // ihn selbst, sonst erbt ein "ohne Key"-Test den Key des vorigen.
         AppSettings::instance().setApiKeyEodhd(QString());
+        // EODHD-Statusabfrage (v1.37.0) ist prozessweit; ein Test, der sie
+        // einschaltet und dann scheitert, darf sie nicht weitervererben.
+        MainWindow::setEodhdStatusQueryEnabled(false);
+        AppSettings::instance().setEodhdExtraLimitWarning(200);
         if (Database::instance().isOpen())
             Database::instance().close();
     }
@@ -2372,6 +2378,297 @@ private slots:
                      "\"BBB Eodhd Share\" — Anbieter: Unauthenticated")),
                  qPrintable(text));
         QVERIFY2(!text.contains(key), qPrintable(text));
+    }
+
+    // ── Ticker-Liste: Vormerken und Kontingentzeile (v1.37.0) ─────────────
+
+    static QUrl eodhdStatusUrl(const QString& apiKey)
+    {
+        return QUrl(QStringLiteral("https://eodhd.com/api/user?fmt=json&api_token=") + apiKey);
+    }
+
+    void test_onRefreshShare_eodhdTickerNotFound_marksIsinForNewSearch_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdNotFound.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        // Echte Antwort für ein unbekanntes Kürzel (Nessie, 15.12.2026).
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setHttpError(eodhdRequestUrlFor(guids[0], key), 404,
+                             QByteArrayLiteral("Ticker Not Found."),
+                             QNetworkReply::ContentNotFoundError);
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Einzel-Refresh (EODHD 404) hat nicht beendet.");
+
+        // Statusabfrage ist in Tests aus: genau der eine Tageswerte-Abruf.
+        QCOMPARE(fakeNam.requestCount(), 1);
+
+        const QString isin = ShareRepository().findByGuid(guids[0]).isin();
+        const auto state = ShareTickerRepository().searchState(QStringLiteral("EODHD"), isin);
+        QVERIFY(state.has_value());
+        QVERIFY(state->needsSearch);
+        QVERIFY(ShareTickerRepository().findByIsin(QStringLiteral("EODHD"), isin).isEmpty());
+
+        // Das Kürzel bzw. die URL der Aktie bleibt unverändert (F2).
+        QCOMPARE(ShareRepository().findByGuid(guids[0]).dailyValuesUrl(), eodhdTemplateFor(guids[0]));
+
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY2(te->toPlainText().contains(
+                     QStringLiteral("ISIN %1 für eine neue Ticker-Suche vorgemerkt").arg(isin)),
+                 qPrintable(te->toPlainText()));
+    }
+
+    void test_onRefreshShare_otherEodhdError_doesNotMarkIsin_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdNoMark.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setHttpError(eodhdRequestUrlFor(guids[0], key), 401,
+                             QByteArrayLiteral("Unauthenticated"),
+                             QNetworkReply::AuthenticationRequiredError);
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Einzel-Refresh (EODHD 401) hat nicht beendet.");
+
+        const QString isin = ShareRepository().findByGuid(guids[0]).isin();
+        QVERIFY(!ShareTickerRepository().searchState(QStringLiteral("EODHD"), isin).has_value());
+    }
+
+    void test_eodhdStatus_atStartAndAfterRefresh_writesQuotaLine_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdStatus.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+        MainWindow::setEodhdStatusQueryEnabled(true);   // init() schaltet wieder aus
+
+        const QString today = QDateTime::currentDateTimeUtc().date().toString(Qt::ISODate);
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[0], key), eodhdDailyJson());
+        fakeNam.setResponse(eodhdStatusUrl(key), QString::fromUtf8(
+            R"JSON({"name":"XXX","email":"YYY","subscriptionType":"free","apiRequests":1,"apiRequestsDate":"%1","dailyRateLimit":20,"extraLimit":100486})JSON")
+                .arg(today).toUtf8());
+
+        MainWindow window(&fakeNam);
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString line = QStringLiteral(
+            "EODHD-Status: 1 von 20 Abrufen heute verbraucht, noch 19 (+ 100.486 Zusatz-Kontingent)");
+        QVERIFY2(QTest::qWaitFor([&]{ return te->toPlainText().contains(line); }, 2000),
+                 qPrintable(te->toPlainText()));
+        QCOMPARE(te->toPlainText().count(QStringLiteral("EODHD-Status:")), 1);
+
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{
+                     return te->toPlainText().count(QStringLiteral("EODHD-Status:")) == 2; }, 2000),
+                 qPrintable(te->toPlainText()));
+
+        // Start, Tageswerte, Status nach dem Abruf — der Schlüssel taucht nirgends auf.
+        QCOMPARE(fakeNam.requestCount(), 3);
+        QVERIFY(!te->toPlainText().contains(key));
+    }
+
+    void test_eodhdStatus_queryFails_writesFailureLine_viaFakeNetwork()
+    {
+        openMemoryDb();
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+        MainWindow::setEodhdStatusQueryEnabled(true);
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setHttpError(eodhdStatusUrl(key), 401, QByteArrayLiteral("Unauthenticated"),
+                             QNetworkReply::AuthenticationRequiredError);
+
+        MainWindow window(&fakeNam);
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY2(QTest::qWaitFor([&]{
+                     return te->toPlainText().contains(
+                         QStringLiteral("EODHD-Status: Abfrage fehlgeschlagen.")); }, 2000),
+                 qPrintable(te->toPlainText()));
+    }
+
+    void test_eodhdStatus_withoutKey_noQueryAndNoLine_viaFakeNetwork()
+    {
+        openMemoryDb();
+        MainWindow::setEodhdStatusQueryEnabled(true);   // Schlüssel bleibt leer (init())
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QTest::qWait(50);
+
+        QCOMPARE(fakeNam.requestCount(), 0);
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY(!te->toPlainText().contains(QStringLiteral("EODHD-Status")));
+    }
+
+    // ── Starthinweis Ticker-Liste (v1.37.0) ───────────────────────────────
+
+    static TickerCatalog::OverviewRow tickerRow(const QString& name, TickerCatalog::RowHint hint,
+                                                const QString& isin = QString(),
+                                                const QString& chosen = QString(),
+                                                const QString& suggestion = QString())
+    {
+        TickerCatalog::OverviewRow row;
+        row.name       = name;
+        row.hint       = hint;
+        row.isin       = isin;
+        row.chosen     = chosen;
+        row.suggestion = suggestion;
+        return row;
+    }
+
+    void test_buildTickerStartupMessage_nothingToReport_isEmpty()
+    {
+        TickerCatalog::Overview view;
+        view.total = 2; view.complete = 2;
+        view.rows = { tickerRow("A", TickerCatalog::RowHint::None),
+                      tickerRow("B", TickerCatalog::RowHint::ForeignCurrency) };
+        QVERIFY(MainWindow::buildTickerStartupMessage(view, true, false,
+                                                      QStringLiteral("Heute noch verfügbar: 19 Abrufe"))
+                    .isEmpty());
+    }
+
+    void test_buildTickerStartupMessage_allThreeBlocks()
+    {
+        using H = TickerCatalog::RowHint;
+        TickerCatalog::Overview view;
+        view.rows = {
+            tickerRow("Alt-Fonds A", H::NoValidIsin),
+            tickerRow("XY AG", H::NoValidIsin, "DE000716460"),
+            tickerRow("Z Corp", H::TickerGone, "US0378331005", "Z.US", "ZZ.US"),
+            tickerRow("LSE weg", H::TickerGone, "IE00B4L5Y983", "CSPX.LSE"),
+        };
+        view.withoutIsin = 2; view.tickerGone = 2; view.neverSearched = 12; view.needsSearch = 2;
+
+        const QString text = MainWindow::buildTickerStartupMessage(
+            view, true, false, QStringLiteral("Heute noch verfügbar: 19 Abrufe (+ 100.486 Zusatz-Kontingent)"));
+        QVERIFY2(text.contains(QStringLiteral("ISIN fehlt oder ist ungültig bei 2 Papier(en)")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("• Alt-Fonds A")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("• XY AG (DE000716460)")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral(
+                     "Ticker-Liste EODHD: 14 Papier(e) offen (12 noch nie abgefragt, "
+                     "2 Kürzel beim Anbieter unbekannt).")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("• Z Corp (Z.US, vermutlich jetzt ZZ.US)")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("• LSE weg (CSPX.LSE)")), qPrintable(text));
+        QVERIFY2(text.endsWith(QStringLiteral("Heute noch verfügbar: 19 Abrufe (+ 100.486 Zusatz-Kontingent)")),
+                 qPrintable(text));
+        QVERIFY(!text.contains(QStringLiteral("erschöpft")));
+    }
+
+    void test_buildTickerStartupMessage_withoutSearches_omitsOpenBlock()
+    {
+        TickerCatalog::Overview view;
+        view.rows = { tickerRow("XY AG", TickerCatalog::RowHint::NoValidIsin) };
+        view.withoutIsin = 1; view.neverSearched = 5;
+        const QString text = MainWindow::buildTickerStartupMessage(view, false, false, QString());
+        QVERIFY(!text.isEmpty());
+        QVERIFY(!text.contains(QStringLiteral("Ticker-Liste EODHD")));
+    }
+
+    void test_buildTickerStartupMessage_quotaExhausted_saysSo()
+    {
+        TickerCatalog::Overview view;
+        view.rows = { tickerRow("XY AG", TickerCatalog::RowHint::NoValidIsin) };
+        view.withoutIsin = 1; view.neverSearched = 3;
+        const QString text = MainWindow::buildTickerStartupMessage(view, true, true, QString());
+        QVERIFY2(text.contains(QStringLiteral("Kontingent für heute ist erschöpft")), qPrintable(text));
+    }
+
+    void test_buildTickerStartupMessage_longList_isShortened()
+    {
+        TickerCatalog::Overview view;
+        for (int i = 0; i < 13; ++i)
+            view.rows << tickerRow(QStringLiteral("Papier %1").arg(i), TickerCatalog::RowHint::NoValidIsin);
+        view.withoutIsin = 13;
+        const QString text = MainWindow::buildTickerStartupMessage(view, false, false, QString());
+        QVERIFY(text.contains(QStringLiteral("• Papier 9")));
+        QVERIFY(!text.contains(QStringLiteral("• Papier 10")));
+        QVERIFY2(text.contains(QStringLiteral("… und 3 weitere")), qPrintable(text));
+    }
+
+    void test_startup_tickerListFindings_writeStatusLines()
+    {
+        // Portfolio-Datei wie beim Programmstart: eine Aktie ohne ISIN, eine
+        // mit gültiger, nie gesuchter ISIN.
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/StartupTickerList.db");
+        QFile::remove(dbPath);
+        QVERIFY(Database::instance().open(dbPath));
+        ShareObject noIsin(QStringLiteral("g-noisin"), QStringLiteral("XY0000"), QString(),
+                           QStringLiteral("XY AG"));
+        QVERIFY(ShareRepository().insert(noIsin));
+        ShareObject sap(QStringLiteral("g-sap"), QStringLiteral("716460"),
+                        QStringLiteral("DE0007164600"), QStringLiteral("SAP SE"));
+        QVERIFY(ShareRepository().insert(sap));
+        AppSettings::instance().setPortfolioPath(dbPath);
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        MainWindow window(&fakeNam);
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(QStringLiteral("Ticker-Liste: 1 Papier(e) ohne gültige ISIN")),
+                 qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral(
+                     "Ticker-Liste EODHD: 1 Papier(e) offen (1 noch nie abgefragt, "
+                     "0 Kürzel beim Anbieter unbekannt)")),
+                 qPrintable(text));
+        // Start-Dialoge und Statusabfrage sind in Tests aus: kein Abruf.
+        QCOMPARE(fakeNam.requestCount(), 0);
+    }
+
+    void test_startup_withoutKey_noOpenSearchLine()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/StartupTickerNoKey.db");
+        QFile::remove(dbPath);
+        QVERIFY(Database::instance().open(dbPath));
+        ShareObject sap(QStringLiteral("g-sap"), QStringLiteral("716460"),
+                        QStringLiteral("DE0007164600"), QStringLiteral("SAP SE"));
+        QVERIFY(ShareRepository().insert(sap));
+        AppSettings::instance().setPortfolioPath(dbPath);
+
+        MainWindow window;
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY2(!te->toPlainText().contains(QStringLiteral("Ticker-Liste")),
+                 qPrintable(te->toPlainText()));
     }
 
     // ── Zentrale URL-Vorlagen: Abruf mit Kürzel (v1.34.0) ─────────────────

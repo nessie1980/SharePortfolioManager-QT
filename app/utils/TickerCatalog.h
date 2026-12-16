@@ -5,8 +5,11 @@
 #include "../models/ShareTicker.h"
 
 #include <QDate>
+#include <QDateTime>
+#include <QHash>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 /**
  * @brief Pure logic around the ticker list of one ISIN (since v1.36.1).
@@ -126,4 +129,87 @@ public:
 
     /// Default of the warning threshold for the extra quota.
     static constexpr qint64 kDefaultExtraLimitWarning = 200;
+
+    /**
+     * @brief true if no call is possible today: daily calls used up and no
+     * extra quota left (v1.37.0). Used by the startup hint, which then shows
+     * no dialog for open searches (Nessies Vorgabe F1, 15.12.2026).
+     */
+    static bool quotaExhausted(int usedToday, int dailyRateLimit, qint64 extraLimit);
+
+    // ── Portfolio view (v1.37.0) ──────────────────────────────────────────
+
+    /// What the ticker list needs to know about one share of the portfolio.
+    struct ShareRef
+    {
+        QString name;                 ///< Display name
+        QString isin;                 ///< ISIN as stored (may be empty or invalid)
+        QString dailySymbol;          ///< Stored daily-values symbol, e.g. "EUNL.XETRA"
+        bool    dailyFromEodhd = false; ///< Daily values come from EODHD
+    };
+
+    /// Which ISINs a run of the ticker search covers.
+    enum class SearchScope {
+        Open,  ///< "Offene aktualisieren": to be searched again, then never searched
+        All    ///< "Alle neu abfragen": every valid ISIN
+    };
+
+    /**
+     * @brief ISINs for a run, in query order, without duplicates.
+     *
+     * Shares without a valid ISIN are skipped (IsinValidator). Open: first
+     * all ISINs marked "neu suchen" (symbol unknown at the provider), then
+     * all never searched, each in the order of @p shares (Nessies Festlegung
+     * 15.12.2026). There is no age after which a list counts as outdated.
+     */
+    static QStringList isinsToSearch(const QList<ShareRef>& shares,
+                                     const QList<TickerSearchState>& states,
+                                     SearchScope scope);
+
+    /// Hint of one overview row; the first that applies wins.
+    enum class RowHint {
+        None,            ///< nothing to report
+        NoValidIsin,     ///< no or invalid ISIN — no search possible
+        NeverSearched,   ///< ISIN never searched
+        NeedsSearch,     ///< symbol unknown at the provider, search again
+        NoHits,          ///< searched, provider knows no ticker
+        TickerGone,      ///< chosen ticker no longer in the list
+        ForeignCurrency  ///< chosen ticker does not trade in EUR
+    };
+
+    /// One row of the overview in the EODHD tab.
+    struct OverviewRow
+    {
+        QString   name;
+        QString   isin;
+        QString   chosen;        ///< chosen EODHD daily symbol, empty if none
+        QString   currency;      ///< currency of the chosen ticker, if listed
+        QDateTime searchedAt;    ///< last search (invalid = never)
+        RowHint   hint = RowHint::None;
+        QString   suggestion;    ///< for TickerGone: suggestionFor(), may be empty
+        QString   hintText;      ///< German text for the "Hinweis" column
+    };
+
+    /// Overview of the portfolio and the counts for the summary line.
+    struct Overview
+    {
+        QList<OverviewRow> rows;     ///< sorted by name
+        int total         = 0;       ///< shares
+        int complete      = 0;       ///< valid ISIN, searched, nothing to search again
+        int neverSearched = 0;       ///< shares whose ISIN was never searched
+        int needsSearch   = 0;       ///< shares whose ISIN is marked "neu suchen"
+        int withoutIsin   = 0;       ///< shares without a valid ISIN
+        int tickerGone    = 0;       ///< shares whose chosen ticker is gone
+
+        /// "Stand: 34 Papiere, 29 vollständig, ..."; zero counts are left out.
+        QString summary() const;
+    };
+
+    /**
+     * @brief Build the overview from the shares, the search states and the
+     * stored ticker lists (key of @p tickersByIsin: ISIN).
+     */
+    static Overview overview(const QList<ShareRef>& shares,
+                             const QList<TickerSearchState>& states,
+                             const QHash<QString, QList<ShareTicker>>& tickersByIsin);
 };

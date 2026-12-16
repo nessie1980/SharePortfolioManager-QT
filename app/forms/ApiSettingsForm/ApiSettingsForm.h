@@ -4,6 +4,7 @@
 
 #include "../../models/ShareObject.h"
 #include "../../utils/ShareApiUrl.h"
+#include "../../utils/TickerCatalog.h"
 
 #include <QDialog>
 #include <QList>
@@ -13,8 +14,10 @@ class QGridLayout;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
+class QNetworkAccessManager;
 class QPushButton;
 class QTabWidget;
+class TickerListPanel;
 
 /**
  * @brief Dialog "API-Einstellungen": Schlüssel und URL-Vorlagen je Quelle
@@ -42,6 +45,12 @@ class QTabWidget;
  * Gespeichert wird beim Klick auf "Speichern" über applyToSettings(): die
  * Schlüssel und je Vorlage nur eine Abweichung vom Standard
  * (ShareApiUrl::storeTemplate()).
+ *
+ * Seit v1.37.0 trägt der Reiter EODHD zusätzlich die Gruppe "Ticker-Liste"
+ * (TickerListPanel): Kontingent, Warnschwelle Zusatz-Kontingent (gespeichert
+ * mit "Speichern"), Übersicht und Ticker-Suche in Etappen. Während eines
+ * Laufs sind "Speichern" und "Abbrechen" gesperrt und der Dialog lässt sich
+ * nicht schließen.
  */
 class ApiSettingsForm : public QDialog
 {
@@ -91,6 +100,28 @@ public:
     /// Schlüssel und Vorlagen in die Einstellungen schreiben.
     void applyToSettings() const;
 
+    // ── Ticker-Liste EODHD (v1.37.0) ──────────────────────────────────────
+
+    /**
+     * @brief EODHD-Abfragen des Reiters freischalten (Kontingent, Ticker-Suche).
+     * @param networkManager  Fremder QNetworkAccessManager (Tests) oder nullptr.
+     * @see TickerListPanel::startServices()
+     */
+    void startEodhdServices(QNetworkAccessManager* networkManager = nullptr);
+
+    /// Ticker-Suche starten, z. B. aus dem Starthinweis ("Offene aktualisieren").
+    bool startTickerRun(TickerCatalog::SearchScope scope);
+
+    /// Ergebniszeilen der beendeten Läufe, für das Status-Log nach dem Dialog.
+    QStringList tickerRunSummaries() const;
+
+    /// Gruppe "Ticker-Liste" im Reiter EODHD.
+    TickerListPanel* tickerListPanel() const { return m_tickerPanel; }
+
+public slots:
+    /// Während einer Ticker-Suche wird nicht geschlossen (v1.37.0).
+    void reject() override;
+
 private slots:
     void onSave();
     void revalidate();
@@ -125,4 +156,5 @@ private:
     QTabWidget*  m_tabs      = nullptr;
     QPushButton* m_btnSave   = nullptr;
     QPushButton* m_btnCancel = nullptr;
+    TickerListPanel* m_tickerPanel = nullptr;  ///< nur im Reiter EODHD (v1.37.0)
 };

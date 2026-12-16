@@ -96,6 +96,11 @@ set(APP_SOURCES
     utils/IsinValidator.h
     utils/TickerCatalog.h
     utils/TickerCatalog.cpp
+    # EODHD-Abrufe der Ticker-Liste (v1.37.0): Nutzerstatus und Such-Lauf.
+    utils/EodhdUserStatusQuery.h
+    utils/EodhdUserStatusQuery.cpp
+    utils/TickerListUpdater.h
+    utils/TickerListUpdater.cpp
     utils/SplitPriceJumpDetector.h
     utils/SplitPriceJumpDetector.cpp
     utils/SplitAudit.h
@@ -251,6 +256,9 @@ set(APP_SOURCES
     forms/TraySettingsForm/TraySettingsForm.cpp
     forms/ApiSettingsForm/ApiSettingsForm.h
     forms/ApiSettingsForm/ApiSettingsForm.cpp
+    # Gruppe "Ticker-Liste" im Reiter EODHD (v1.37.0).
+    forms/ApiSettingsForm/TickerListPanel.h
+    forms/ApiSettingsForm/TickerListPanel.cpp
 
     # ── Forms – Misc ──────────────────────────────────────────────────────
     forms/BackupProgressForm/BackupWorker.h

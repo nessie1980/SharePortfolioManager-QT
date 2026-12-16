@@ -1,11 +1,13 @@
 // MIT License
 // Copyright (c) 2026 nessie1980 (nessie1980@gmx.de)
 #include "TickerCatalog.h"
+#include "IsinValidator.h"
 
 #include <QCoreApplication>
 #include <QLocale>
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -146,4 +148,149 @@ QString TickerCatalog::quotaMessage(bool queryOk, int usedToday, int dailyRateLi
         text += QCoreApplication::translate("TickerCatalog", " (+ %1 Zusatz-Kontingent)")
                     .arg(german.toString(extraLimit));
     return text;
+}
+
+bool TickerCatalog::quotaExhausted(int usedToday, int dailyRateLimit, qint64 extraLimit)
+{
+    return usedToday >= dailyRateLimit && extraLimit <= 0;
+}
+
+// ── Portfolio view ────────────────────────────────────────────────────────────
+
+namespace {
+
+QString trCatalog(const char* text)
+{
+    return QCoreApplication::translate("TickerCatalog", text);
+}
+
+const TickerSearchState* stateFor(const QList<TickerSearchState>& states, const QString& isin)
+{
+    for (const TickerSearchState& state : states) {
+        if (state.isin == isin)
+            return &state;
+    }
+    return nullptr;
+}
+
+bool wasSearched(const TickerSearchState* state)
+{
+    return state && state->searchedAt.isValid();
+}
+
+} // namespace
+
+QStringList TickerCatalog::isinsToSearch(const QList<ShareRef>& shares,
+                                         const QList<TickerSearchState>& states,
+                                         SearchScope scope)
+{
+    QStringList marked;
+    QStringList never;
+    QStringList all;
+    for (const ShareRef& share : shares) {
+        if (!IsinValidator::isValid(share.isin))
+            continue;
+        const QString isin = IsinValidator::normalized(share.isin);
+        if (!all.contains(isin))
+            all.append(isin);
+
+        const TickerSearchState* state = stateFor(states, isin);
+        if (state && state->needsSearch) {
+            if (!marked.contains(isin))
+                marked.append(isin);
+        } else if (!wasSearched(state)) {
+            if (!never.contains(isin))
+                never.append(isin);
+        }
+    }
+    if (scope == SearchScope::All)
+        return all;
+    for (const QString& isin : std::as_const(never)) {
+        if (!marked.contains(isin))
+            marked.append(isin);
+    }
+    return marked;
+}
+
+TickerCatalog::Overview TickerCatalog::overview(
+    const QList<ShareRef>& shares,
+    const QList<TickerSearchState>& states,
+    const QHash<QString, QList<ShareTicker>>& tickersByIsin)
+{
+    Overview result;
+    for (const ShareRef& share : shares) {
+        OverviewRow row;
+        row.name   = share.name;
+        row.isin   = share.isin.trimmed();
+        row.chosen = share.dailyFromEodhd ? share.dailySymbol.trimmed() : QString();
+        ++result.total;
+
+        if (!IsinValidator::isValid(share.isin)) {
+            row.hint     = RowHint::NoValidIsin;
+            row.hintText = row.isin.isEmpty() ? trCatalog("keine ISIN")
+                                              : trCatalog("ISIN ungültig");
+            ++result.withoutIsin;
+            result.rows.append(row);
+            continue;
+        }
+
+        const QString isin = IsinValidator::normalized(share.isin);
+        const TickerSearchState* state = stateFor(states, isin);
+        const QList<ShareTicker> tickers = tickersByIsin.value(isin);
+        row.searchedAt = state ? state->searchedAt : QDateTime();
+
+        const int index = row.chosen.isEmpty() ? -1 : indexOfSymbol(tickers, row.chosen);
+        if (index >= 0)
+            row.currency = tickers.at(index).currency;
+
+        if (state && state->needsSearch) {
+            row.hint     = RowHint::NeedsSearch;
+            row.hintText = trCatalog("neu suchen (Kürzel beim Anbieter unbekannt)");
+            ++result.needsSearch;
+        } else if (!wasSearched(state)) {
+            row.hint     = RowHint::NeverSearched;
+            row.hintText = trCatalog("nie abgefragt");
+            ++result.neverSearched;
+        } else {
+            ++result.complete;
+            if (!row.chosen.isEmpty() && index < 0) {
+                row.hint       = RowHint::TickerGone;
+                row.suggestion = suggestionFor(tickers, row.chosen);
+                row.hintText   = row.suggestion.isEmpty()
+                    ? trCatalog("Ticker existiert nicht mehr — bitte neu wählen")
+                    : trCatalog("Ticker existiert nicht mehr — vermutlich jetzt %1")
+                          .arg(row.suggestion);
+                ++result.tickerGone;
+            } else if (tickers.isEmpty()) {
+                row.hint     = RowHint::NoHits;
+                row.hintText = trCatalog("ohne Treffer");
+            } else if (index >= 0 && !tickers.at(index).isEuro()) {
+                row.hint     = RowHint::ForeignCurrency;
+                row.hintText = trCatalog("Fremdwährung %1").arg(row.currency);
+            }
+        }
+        result.rows.append(row);
+    }
+
+    std::stable_sort(result.rows.begin(), result.rows.end(),
+                     [](const OverviewRow& a, const OverviewRow& b) {
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+    return result;
+}
+
+QString TickerCatalog::Overview::summary() const
+{
+    QStringList parts;
+    parts << trCatalog("%1 Papiere").arg(total);
+    parts << trCatalog("%1 vollständig").arg(complete);
+    if (neverSearched > 0)
+        parts << trCatalog("%1 nie abgefragt").arg(neverSearched);
+    if (needsSearch > 0)
+        parts << trCatalog("%1 neu suchen").arg(needsSearch);
+    if (withoutIsin > 0)
+        parts << trCatalog("%1 ohne gültige ISIN").arg(withoutIsin);
+    if (tickerGone > 0)
+        parts << trCatalog("%1 Ticker existiert nicht mehr").arg(tickerGone);
+    return trCatalog("Stand: %1").arg(parts.join(QStringLiteral(", ")));
 }

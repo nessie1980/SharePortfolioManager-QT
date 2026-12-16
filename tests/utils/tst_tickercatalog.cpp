@@ -4,6 +4,7 @@
 // Unit tests for TickerCatalog — order of the ticker list, symbol check,
 // suggestion and the EODHD quota line (v1.36.1). Pure logic, no database.
 #include <QtTest>
+#include <QTimeZone>
 
 #include "../../app/models/ShareTicker.h"
 #include "../../app/utils/TickerCatalog.h"
@@ -212,6 +213,155 @@ private slots:
     {
         QCOMPARE(TickerCatalog::quotaMessage(false, 0, 0, 0),
                  QStringLiteral("EODHD-Status: Abfrage fehlgeschlagen."));
+    }
+
+    // ── quotaExhausted (v1.37.0) ──────────────────────────────────────────
+
+    void test_quotaExhausted()
+    {
+        QVERIFY(!TickerCatalog::quotaExhausted(19, 20, 0));
+        QVERIFY(!TickerCatalog::quotaExhausted(20, 20, 1));
+        QVERIFY(TickerCatalog::quotaExhausted(20, 20, 0));
+        QVERIFY(TickerCatalog::quotaExhausted(25, 20, 0));
+    }
+
+    // ── isinsToSearch / overview (v1.37.0) ────────────────────────────────
+
+private:
+    static TickerCatalog::ShareRef ref(const QString& name, const QString& isin,
+                                       const QString& symbol = QString(), bool eodhd = true)
+    {
+        TickerCatalog::ShareRef share;
+        share.name           = name;
+        share.isin           = isin;
+        share.dailySymbol    = symbol;
+        share.dailyFromEodhd = eodhd;
+        return share;
+    }
+
+    static TickerSearchState searched(const QString& isin, bool needsSearch = false,
+                                      bool searchedBefore = true)
+    {
+        TickerSearchState state;
+        state.provider    = QStringLiteral("EODHD");
+        state.isin        = isin;
+        state.searchedAt  = searchedBefore
+            ? QDateTime(QDate(2026, 12, 15), QTime(10, 0), QTimeZone::utc()) : QDateTime();
+        state.needsSearch = needsSearch;
+        return state;
+    }
+
+    // Echte, gültige ISINs (Prüfziffern siehe tst_isinvalidator).
+    static QString sap()    { return QStringLiteral("DE0007164600"); }
+    static QString allianz(){ return QStringLiteral("DE0008404005"); }
+    static QString etfIsin(){ return QStringLiteral("IE00B4L5Y983"); }
+    static QString apple()  { return QStringLiteral("US0378331005"); }
+    static QString fund()   { return QStringLiteral("LU0114760746"); }
+
+private slots:
+
+    void test_isinsToSearch_open_markedFirstThenNever_skipsInvalidAndDuplicates()
+    {
+        const QList<TickerCatalog::ShareRef> shares = {
+            ref("SAP",     sap()),                       // nie gesucht
+            ref("XY AG",   QString()),                   // keine ISIN
+            ref("Allianz", allianz()),                   // neu suchen
+            ref("ETF",     etfIsin()),                   // gesucht, ok
+            ref("Falsch",  QStringLiteral("DE0007164601")), // Prüfziffer falsch
+            ref("SAP 2",   QStringLiteral(" de0007164600 ")), // doppelt
+            ref("Apple",   apple()),                     // nur vorgemerkt, nie gesucht
+        };
+        const QList<TickerSearchState> states = {
+            searched(allianz(), true),
+            searched(etfIsin()),
+            searched(apple(), true, false),
+        };
+        QCOMPARE(TickerCatalog::isinsToSearch(shares, states, TickerCatalog::SearchScope::Open),
+                 QStringList({ allianz(), apple(), sap() }));
+        QCOMPARE(TickerCatalog::isinsToSearch(shares, states, TickerCatalog::SearchScope::All),
+                 QStringList({ sap(), allianz(), etfIsin(), apple() }));
+    }
+
+    void test_isinsToSearch_nothingOpen_isEmpty()
+    {
+        QVERIFY(TickerCatalog::isinsToSearch({ ref("ETF", etfIsin()) }, { searched(etfIsin()) },
+                                             TickerCatalog::SearchScope::Open).isEmpty());
+    }
+
+    void test_overview_hintsAndCounts()
+    {
+        const QList<TickerCatalog::ShareRef> shares = {
+            ref("ETF in EUR",  etfIsin(), "EUNL.XETRA"),
+            ref("ETF in USD",  etfIsin(), "IWDA.LSE"),
+            ref("Ticker weg",  etfIsin(), "EUNLX.XETRA"),
+            ref("LSE weg",     etfIsin(), "CSPX.LSE"),
+            ref("Fonds",       fund(),    "LU0114760746.EUFUND"),
+            ref("Ohne Treffer", apple(),  QString(), /*eodhd*/ false),
+            ref("Nie gesucht", sap()),
+            ref("Neu suchen",  allianz(), "ALV.XETRA"),
+            ref("XY AG",       QString()),
+            ref("Ungültig",    QStringLiteral("DE000716460")),
+            ref("Yahoo-Aktie", fund(),    "EUNL.XETRA", /*eodhd*/ false),
+        };
+        const QList<TickerSearchState> states = {
+            searched(etfIsin()), searched(fund()), searched(apple()), searched(allianz(), true),
+        };
+        QHash<QString, QList<ShareTicker>> tickers;
+        tickers.insert(etfIsin(), etf());
+        ShareTicker fundTicker = t("EUFUND", "LU0114760746", "EUR");
+        tickers.insert(fund(), { fundTicker });
+
+        const auto view = TickerCatalog::overview(shares, states, tickers);
+        QCOMPARE(view.total, 11);
+        QCOMPARE(view.withoutIsin, 2);
+        QCOMPARE(view.neverSearched, 1);
+        QCOMPARE(view.needsSearch, 1);
+        QCOMPARE(view.complete, 7);
+        QCOMPARE(view.tickerGone, 2);
+
+        auto rowOf = [&](const QString& name) -> TickerCatalog::OverviewRow {
+            for (const auto& row : view.rows)
+                if (row.name == name) return row;
+            return {};
+        };
+        using H = TickerCatalog::RowHint;
+        QCOMPARE(rowOf("ETF in EUR").hint, H::None);
+        QCOMPARE(rowOf("ETF in EUR").currency, QStringLiteral("EUR"));
+        QCOMPARE(rowOf("ETF in USD").hint, H::ForeignCurrency);
+        QCOMPARE(rowOf("ETF in USD").hintText, QStringLiteral("Fremdwährung USD"));
+        QCOMPARE(rowOf("Ticker weg").hint, H::TickerGone);
+        QCOMPARE(rowOf("Ticker weg").suggestion, QStringLiteral("EUNL.XETRA"));
+        QVERIFY(rowOf("Ticker weg").hintText.contains(QStringLiteral("vermutlich jetzt EUNL.XETRA")));
+        QCOMPARE(rowOf("LSE weg").hint, H::TickerGone);
+        QVERIFY(rowOf("LSE weg").suggestion.isEmpty());   // LSE hat zwei — kein Raten
+        QCOMPARE(rowOf("Fonds").hint, H::None);
+        QCOMPARE(rowOf("Ohne Treffer").hint, H::NoHits);
+        QVERIFY(rowOf("Ohne Treffer").chosen.isEmpty());
+        QCOMPARE(rowOf("Nie gesucht").hint, H::NeverSearched);
+        QVERIFY(!rowOf("Nie gesucht").searchedAt.isValid());
+        QCOMPARE(rowOf("Neu suchen").hint, H::NeedsSearch);
+        QCOMPARE(rowOf("XY AG").hintText, QStringLiteral("keine ISIN"));
+        QCOMPARE(rowOf("Ungültig").hintText, QStringLiteral("ISIN ungültig"));
+        // Tageswerte nicht über EODHD: kein "gewählter" EODHD-Ticker, kein Hinweis.
+        QVERIFY(rowOf("Yahoo-Aktie").chosen.isEmpty());
+        QCOMPARE(rowOf("Yahoo-Aktie").hint, H::None);
+
+        // Sortiert nach Name.
+        QCOMPARE(view.rows.first().name, QStringLiteral("ETF in EUR"));
+        QCOMPARE(view.rows.last().name, QStringLiteral("Yahoo-Aktie"));
+    }
+
+    void test_overview_summary()
+    {
+        TickerCatalog::Overview view;
+        view.total = 34; view.complete = 29; view.neverSearched = 2;
+        view.needsSearch = 1; view.withoutIsin = 2;
+        QCOMPARE(view.summary(),
+                 QStringLiteral("Stand: 34 Papiere, 29 vollständig, 2 nie abgefragt, "
+                                "1 neu suchen, 2 ohne gültige ISIN"));
+        TickerCatalog::Overview clean;
+        clean.total = 3; clean.complete = 3;
+        QCOMPARE(clean.summary(), QStringLiteral("Stand: 3 Papiere, 3 vollständig"));
     }
 };
 

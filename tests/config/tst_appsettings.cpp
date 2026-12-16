@@ -285,6 +285,54 @@ private slots:
         }
         AppSettings::instance().setApiKeyEodhd(QString());
     }
+
+    // ── Warnschwelle EODHD-Zusatz-Kontingent (v1.37.0) ───────────────────
+
+    void test_eodhdExtraLimitWarning_defaultIs200_notInIni()
+    {
+        AppSettings::instance().setEodhdExtraLimitWarning(
+            AppSettings::kDefaultEodhdExtraLimitWarning);
+        QCOMPARE(AppSettings::instance().eodhdExtraLimitWarning(), qint64(200));
+        QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+        QVERIFY(!ini.contains(QStringLiteral("API/Eodhd/ExtraLimitWarning")));
+    }
+
+    void test_eodhdExtraLimitWarning_deviation_writesIniAndSurvivesReload()
+    {
+        AppSettings::instance().setEodhdExtraLimitWarning(1500);
+        {
+            QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+            QCOMPARE(ini.value(QStringLiteral("API/Eodhd/ExtraLimitWarning")).toLongLong(),
+                     qint64(1500));
+        }
+        AppSettings::instance().load(AppSettings::instance().settingsPath());
+        QCOMPARE(AppSettings::instance().eodhdExtraLimitWarning(), qint64(1500));
+
+        // Zurück auf den Standard entfernt den Eintrag wieder.
+        AppSettings::instance().setEodhdExtraLimitWarning(200);
+        {
+            QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+            QVERIFY(!ini.contains(QStringLiteral("API/Eodhd/ExtraLimitWarning")));
+        }
+    }
+
+    void test_eodhdExtraLimitWarning_missingEntryAfterReload_isDefaultAgain()
+    {
+        AppSettings::instance().setEodhdExtraLimitWarning(50);
+        {
+            QSettings ini(AppSettings::instance().settingsPath(), QSettings::IniFormat);
+            ini.remove(QStringLiteral("API/Eodhd/ExtraLimitWarning"));
+        }
+        AppSettings::instance().load(AppSettings::instance().settingsPath());
+        QCOMPARE(AppSettings::instance().eodhdExtraLimitWarning(), qint64(200));
+    }
+
+    void test_eodhdExtraLimitWarning_negativeIsZero()
+    {
+        AppSettings::instance().setEodhdExtraLimitWarning(-5);
+        QCOMPARE(AppSettings::instance().eodhdExtraLimitWarning(), qint64(0));
+        AppSettings::instance().setEodhdExtraLimitWarning(200);
+    }
 }; // end of TestAppSettings
 
 int main(int argc, char* argv[])

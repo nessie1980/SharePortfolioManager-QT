@@ -103,6 +103,11 @@ int main(int argc, char* argv[])
     // Klick, den niemand macht. Siehe MainWindow::setStartupDialogsEnabled().
     MainWindow::setStartupDialogsEnabled(true);
 
+    // EODHD-Statusabfrage (v1.37.0), gleiche Richtung wie oben: Testziele
+    // bleiben ohne Zutun ohne diese zusaetzliche Netzwerkanfrage. Siehe
+    // MainWindow::setEodhdStatusQueryEnabled().
+    MainWindow::setEodhdStatusQueryEnabled(true);
+
     MainWindow mainWindow;
     QObject::connect(&singleInstanceGuard, &SingleInstanceGuard::activationRequested,
                       &mainWindow, &MainWindow::restoreFromTray);

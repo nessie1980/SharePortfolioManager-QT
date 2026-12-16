@@ -1,6 +1,7 @@
 // MIT License
 // Copyright (c) 2017 nessie1980 (nessie1980@gmx.de)
 #include "ApiSettingsForm.h"
+#include "TickerListPanel.h"
 #include "../../IconProvider.h"
 #include "../../config/AppSettings.h"
 #include "../../utils/ShareApiSource.h"
@@ -170,6 +171,19 @@ QWidget* ApiSettingsForm::buildPage(Page& page, bool usageKnown, const SourceUsa
                                           page.market));
     pageLayout->addWidget(buildUsageGroup(widget, page, ShareApiUrl::Usage::DailyValues,
                                           page.daily));
+
+    // ── Ticker-Liste (nur EODHD, v1.37.0) ────────────────────────────────
+    if (page.source == ShareParsingType::ApiEodhd) {
+        m_tickerPanel = new TickerListPanel(usageKnown, widget);
+        m_tickerPanel->setApiKey(page.keyEdit->text());
+        connect(page.keyEdit, &QLineEdit::textChanged,
+                m_tickerPanel, &TickerListPanel::setApiKey);
+        connect(m_tickerPanel, &TickerListPanel::runningChanged, this, [this](bool running) {
+            m_btnCancel->setEnabled(!running);
+            revalidate();   // setzt "Speichern" passend
+        });
+        pageLayout->addWidget(m_tickerPanel, 1);
+    }
     // Erst nach beiden Boxen verbinden: revalidate() braucht alle Vorschau-Felder.
     connect(page.sampleSymbol, &QLineEdit::textChanged, this, &ApiSettingsForm::revalidate);
 
@@ -193,7 +207,9 @@ QWidget* ApiSettingsForm::buildPage(Page& page, bool usageKnown, const SourceUsa
                "sich im Dialog \"Aktie bearbeiten\" auf ein Kürzel umstellen."));
     }
     pageLayout->addWidget(page.usageLabel);
-    pageLayout->addStretch(1);
+    // Die Ticker-Liste nimmt den freien Platz selbst (Tabelle), sonst Stretch.
+    if (page.source != ShareParsingType::ApiEodhd)
+        pageLayout->addStretch(1);
     return widget;
 }
 
@@ -426,7 +442,8 @@ void ApiSettingsForm::revalidate()
         }
     }
 
-    m_btnSave->setEnabled(isInputValid());
+    const bool running = m_tickerPanel && m_tickerPanel->isRunning();
+    m_btnSave->setEnabled(isInputValid() && !running);
 }
 
 // ── Speichern ─────────────────────────────────────────────────────────────────
@@ -446,6 +463,36 @@ void ApiSettingsForm::applyToSettings() const
                 ShareApiUrl::storeTemplate(page.source, usage, templateText(page.source, usage));
         }
     }
+
+    // Warnschwelle Zusatz-Kontingent (v1.37.0); AppSettings speichert nur
+    // eine Abweichung vom Standard.
+    if (m_tickerPanel)
+        AppSettings::instance().setEodhdExtraLimitWarning(m_tickerPanel->extraLimitWarning());
+}
+
+// ── Ticker-Liste EODHD (v1.37.0) ──────────────────────────────────────────────
+
+void ApiSettingsForm::startEodhdServices(QNetworkAccessManager* networkManager)
+{
+    if (m_tickerPanel)
+        m_tickerPanel->startServices(networkManager);
+}
+
+bool ApiSettingsForm::startTickerRun(TickerCatalog::SearchScope scope)
+{
+    return m_tickerPanel && m_tickerPanel->startRun(scope);
+}
+
+QStringList ApiSettingsForm::tickerRunSummaries() const
+{
+    return m_tickerPanel ? m_tickerPanel->runSummaries() : QStringList();
+}
+
+void ApiSettingsForm::reject()
+{
+    if (m_tickerPanel && m_tickerPanel->isRunning())
+        return;   // erst "Lauf abbrechen", dann schließen
+    QDialog::reject();
 }
 
 void ApiSettingsForm::onSave()

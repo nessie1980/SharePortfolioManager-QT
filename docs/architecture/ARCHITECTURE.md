@@ -6127,7 +6127,7 @@ nach einem Reset unbelegt ist.
 
 ---
 
-## Ticker-Liste je ISIN (EODHD) (seit v1.36.1, 16.12.2026)
+## Ticker-Liste je ISIN (EODHD) (seit v1.36.1, erweitert v1.37.0, 16.12.2026)
 
 Konzept von Nessie am 16.12.2026 freigegeben. Ziel: Für jedes Papier die
 möglichen EODHD-Ticker einmal per ISIN abfragen und in der
@@ -6135,8 +6135,9 @@ Portfolio-Datenbank speichern; in "Aktie hinzufügen" und "Aktie editieren"
 wird der EODHD-Ticker dann aus dieser Liste gewählt, mit Warnung bei
 Fremdwährung und einem Testabruf. Umsetzung in drei Schritten, siehe den
 offenen Punkt "Ticker-Kürzel ermitteln und Datenquellen prüfen". Dieser
-Abschnitt beschreibt den Stand nach Schritt 1 (nur Datenschicht, noch keine
-Oberfläche) und die Festlegungen, an die sich Schritt 2 und 3 halten.
+Abschnitt beschreibt den Stand nach Schritt 2 (Datenschicht, Reiter EODHD,
+Starthinweis, Kontingent im Status-Log) und die Festlegungen, an die sich
+Schritt 3 hält.
 
 ### Festlegungen (Nessie, 14. bis 16.12.2026)
 
@@ -6273,18 +6274,126 @@ Großbuchstaben, eine Prüfziffer. Prüfziffer: Buchstaben in Zahlen umsetzen
 Nutzdaten wird verdoppelt. Eingaben werden vorher getrimmt und in
 Großbuchstaben gesetzt. Eine solche Prüfung gab es vorher im Code nicht.
 
-### Schritt 2 und 3 (offen)
+### Schritt 2: Reiter EODHD, Starthinweis, Kontingent (v1.37.0)
 
-- Schritt 2 (v1.37.0): Reiter EODHD in "API-Einstellungen" mit Übersicht,
-  Läufen "Offene aktualisieren" und "Alle neu abfragen" in Etappen (Abbruch
-  bei erschöpftem Kontingent, Fortsetzung beim nächsten Lauf), Warnschwelle
-  `[API] Eodhd\ExtraLimitWarning` in der settings.ini (nur wenn abweichend),
-  Vormerken bei "nicht gefunden", Starthinweis im Status-Log und als Dialog,
-  Kontingentzeile nach jeder Aktualisierung.
+Neue Bausteine:
+
+| Baustein | Ort | Aufgabe |
+| --- | --- | --- |
+| EodhdUserStatusQuery | app/utils | eine Abfrage von /api/user, Ergebnis über ein Signal |
+| TickerListUpdater | app/utils | Lauf der Ticker-Suche über mehrere ISINs |
+| TickerListPanel | app/forms/ApiSettingsForm | Gruppe "Ticker-Liste" im Reiter EODHD |
+| TickerCatalog (erweitert) | app/utils | Auswahl der ISINs je Lauf, Übersicht, Kontingent erschöpft |
+| AppSettings (erweitert) | app/config | Warnschwelle für das Zusatz-Kontingent |
+
+Beide Netz-Klassen bekommen den Schlüssel vom Aufrufer und haben wie der
+Parser eine Test-Naht für einen fremden QNetworkAccessManager.
+
+#### Lauf der Ticker-Suche
+
+`TickerCatalog::isinsToSearch()` bestimmt die ISINs. "Offene aktualisieren"
+nimmt zuerst die zum Neusuchen vorgemerkten, dann die nie gesuchten, jeweils
+in der Reihenfolge der Aktien; "Alle neu abfragen" nimmt jede gültige ISIN.
+Papiere ohne gültige ISIN werden übersprungen, doppelte ISINs nur einmal
+gefragt.
+
+`TickerListUpdater` fragt eine ISIN nach der anderen und speichert jedes
+Ergebnis sofort (`replaceForIsin()`), ein Abbruch verliert also nichts. Die
+nächste ISIN startet über die Ereignisschleife, nicht aus dem Signal des
+Parsers heraus. Ende eines Laufs:
+
+| Anlass | Ergebnis | Folge |
+| --- | --- | --- |
+| alle abgefragt | Completed | |
+| Knopf "Lauf abbrechen" | Cancelled | laufende Anfrage wird noch gespeichert |
+| HTTP 402 oder 429 | QuotaExhausted | Rest bleibt offen, nächster Lauf macht weiter |
+| jeder andere Fehler | Error | wie "Alle aktualisieren": abbrechen |
+
+Die Ergebniszeile nennt bei erschöpftem Kontingent die Ortszeit, ab der
+EODHD wieder zählt (Mitternacht GMT). Ist das Kontingent schon vorher
+bekannt und reicht es voraussichtlich nicht, sagt die Gruppe das unter dem
+Fortschritt; der Lauf startet trotzdem.
+
+#### Gruppe "Ticker-Liste" im Reiter EODHD
+
+Unter "Tages-Werte" im Reiter EODHD: Kontingent (Text wie die Zeile im
+Status-Log, Farbe nach der Warnschwelle), Zahlenfeld "Warnschwelle
+Zusatz-Kontingent" (0 bis 1.000.000, Schritt 50), Zusammenfassung ("Stand:
+34 Papiere, 29 vollständig, ..."), Übersicht mit den Spalten Aktie, ISIN,
+Gewählt, Whg, Gesucht und Hinweis, die Knöpfe "Offene aktualisieren", "Alle
+neu abfragen" und "Lauf abbrechen" sowie eine Zeile für Fortschritt und
+Ergebnis.
+
+- "Gewählt" zeigt das Kürzel nur, wenn die Tageswerte über EODHD kommen.
+- Hinweise (`TickerCatalog::RowHint`), der erste zutreffende gilt: keine
+  bzw. ungültige ISIN, nie abgefragt, neu suchen, Ticker existiert nicht mehr
+  (mit Vorschlag, wenn eindeutig), ohne Treffer, Fremdwährung.
+- Die Übersicht hat keinen Doppelklick (F4); gewählt wird in Schritt 3.
+- Ohne geöffnetes Portfolio sind Übersicht und Läufe gesperrt; Kontingent
+  und Warnschwelle bleiben nutzbar (H3).
+- Während eines Laufs sind "Speichern" und "Abbrechen" gesperrt und der
+  Dialog schließt nicht (`ApiSettingsForm::reject()`).
+- Die Warnschwelle wird mit "Speichern" geschrieben, in der INI als
+  `API/Eodhd/ExtraLimitWarning`, nur wenn sie vom Standard 200 abweicht.
+  Fehlt der Eintrag, gilt wieder 200. AppSettings und TickerCatalog kennen
+  den Standard beide; ein `static_assert` in TickerListPanel.cpp hält sie
+  gleich.
+- Die Gruppe fragt erst nach `startServices()` ab. Das ruft MainWindow beim
+  Öffnen des Dialogs auf, Tests mit dem FakeNetworkAccessManager.
+- Nach dem Schließen schreibt MainWindow die Ergebniszeilen der Läufe ins
+  Status-Log und fragt das Kontingent neu ab.
+
+#### Kontingent im Status-Log
+
+MainWindow fragt `/api/user` beim Programmstart, nach dem Öffnen eines
+Portfolios, am Ende jeder Einzel- und Gesamtaktualisierung (auch nach einem
+Abbruch, in `finaliseRefresh()`) und nach dem Dialog "API-Einstellungen" ab,
+wenn ein Schlüssel hinterlegt ist. Das Ergebnis ist eine Zeile "EODHD-Status:
+...", Farbe über die Meldungsart (Info, Warnung, Fehler) nach
+`TickerCatalog::quotaLevel()`. Läuft schon eine Abfrage, startet keine
+zweite.
+
+Die Abfrage ist wie die modalen Start-Dialoge prozessweit gesperrt, bis
+`main.cpp` sie mit `MainWindow::setEodhdStatusQueryEnabled(true)`
+freischaltet. Grund: Sie läuft über denselben QNetworkAccessManager wie die
+Kursabrufe. Vorhandene Tests zählen ihre Anfragen (`requestCount()`), und
+mit dem Produktivkonstruktor ginge sie ins echte Netz. Tests der
+Kontingentzeile schalten sie gezielt ein; `init()` in tst_mainwindow schaltet
+sie wieder aus.
+
+#### Vormerken bei "nicht gefunden"
+
+Meldet der Tageswerte-Abruf `symbolNotFound` (Parser 1.2.0), merkt
+`onDailyValuesUpdated()` die ISIN der Aktie mit
+`ShareTickerRepository::markNeedsSearch()` vor und ergänzt die
+Fehlermeldung um den Hinweis darauf. Gesucht wird erst beim nächsten Lauf,
+das Kürzel bleibt unverändert, "Alle aktualisieren" bricht wie bisher ab.
+
+#### Starthinweis
+
+Nach dem Laden eines Portfolios (Programmstart und "Portfolio öffnen") baut
+`checkTickerListAtStartup()` die Übersicht (`TickerListPanel::loadOverview()`)
+und schreibt je Befund einen Eintrag ins Status-Log: Papiere ohne gültige
+ISIN, offene Suchen (nur mit Schlüssel), Ticker existiert nicht mehr.
+
+Bei freigeschalteten Start-Dialogen folgt ein gemeinsamer Hinweis
+"Datenquellen prüfen" (Text aus `buildTickerStartupMessage()`, Listen nach
+zehn Einträgen gekürzt). Mit Schlüssel wartet er auf das Kontingent, damit
+er die Zeile "Heute noch verfügbar: ..." nennen kann. Sind die Tages-Abrufe
+verbraucht und kein Zusatz-Kontingent übrig, und betrifft der Hinweis nur
+offene Suchen, kommt kein Dialog (F1). Gibt es offene Suchen und Kontingent,
+öffnet "Ticker-Liste aktualisieren" den Dialog "API-Einstellungen" auf dem
+Reiter EODHD und startet "Offene aktualisieren"; sonst hat der Hinweis nur
+"OK". Er erscheint bei jedem Start, solange etwas offen ist.
+
+### Schritt 3 (offen)
+
 - Schritt 3 (v1.38.0): Aktien-Dialoge mit Auswahlliste statt Freitext für
   EODHD-Tageswerte, "Ticker suchen" bzw. "Liste neu laden", "Testabruf",
   Währungswarnung, ISIN als Pflicht (im Editieren-Dialog nur editierbar,
-  wenn leer); "eigene URL" bleibt als Ausweg.
+  wenn leer); "eigene URL" bleibt als Ausweg. Nach "Ticker suchen", "Liste
+  neu laden" und "Testabruf" wird das Kontingent neu ins Status-Log
+  geschrieben.
 
 ## Offene Punkte
 
@@ -6303,7 +6412,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Ticker-Kürzel ermitteln und Datenquellen prüfen in "Aktie hinzufügen" und "Aktie editieren" | Feature | Hoch | In Arbeit nach Konzept "Ticker-Liste je ISIN (EODHD)": Schritt 1 (Datenschicht) mit v1.36.1 umgesetzt; als Nächstes Schritt 2 (Reiter EODHD, Starthinweis, Kontingent, v1.37.0), danach Schritt 3 (Aktien-Dialoge, v1.38.0) |
+| Ticker-Kürzel ermitteln und Datenquellen prüfen in "Aktie hinzufügen" und "Aktie editieren" | Feature | Hoch | In Arbeit nach Konzept "Ticker-Liste je ISIN (EODHD)": Schritt 1 (Datenschicht, v1.36.1) und Schritt 2 (Reiter EODHD, Starthinweis, Kontingent, v1.37.0) umgesetzt; als Nächstes Schritt 3 (Aktien-Dialoge, v1.38.0) |
 | Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
@@ -6349,7 +6458,7 @@ Schritte:
 | Schritt | Inhalt | Version | Stand |
 | --- | --- | --- | --- |
 | 1 | Datenschicht: Tabellen, Repository, Such- und Nutzer-Status-Parser, TickerCatalog, IsinValidator, Tests | App 1.36.1, Database 1.6.0, Parser 1.2.0 | umgesetzt 16.12.2026 |
-| 2 | Reiter EODHD: Ticker-Liste, Etappen-Lauf, Starthinweis, Kontingent im Status-Log, Warnschwelle | App 1.37.0 | offen |
+| 2 | Reiter EODHD: Ticker-Liste, Etappen-Lauf, Starthinweis, Kontingent im Status-Log, Warnschwelle | App 1.37.0 | umgesetzt 16.12.2026 |
 | 3 | Aktien-Dialoge: ISIN-Pflicht, Auswahlliste, Suche, Testabruf, Währungswarnung | App 1.38.0 | offen |
 
 Der Punkt wird mit Schritt 3 erledigt.

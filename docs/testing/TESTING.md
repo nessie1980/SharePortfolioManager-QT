@@ -55,6 +55,8 @@ ctest --output-on-failure
 ./bin/tst_shareapiurl
 ./bin/tst_isinvalidator
 ./bin/tst_tickercatalog
+./bin/tst_eodhduserstatusquery
+./bin/tst_tickerlistupdater
 ./bin/tst_chartpointsearch
 ./bin/tst_splitpricejumpdetector
 ./bin/tst_splitaudit
@@ -530,8 +532,8 @@ ARCHITECTURE.md für Details.
 
 Laden und Parsen von `WebSites.xml` und `Documents.xml` — `tst_websitesconfig` und `tst_documentsconfig`.
 
-Seit dem 26.08.2026 liegt hier ausserdem `tst_appsettings` (seit 12.12.2026
-19 Tests; die zwei neuen pruefen die API-URL-Vorlagen, siehe unten): Setzen und Zuruecklesen von Logger-Farben, -Leveln und
+Seit dem 26.08.2026 liegt hier ausserdem `tst_appsettings` (seit 16.12.2026
+23 Tests; zwei pruefen die API-URL-Vorlagen, vier die EODHD-Warnschwelle, siehe unten): Setzen und Zuruecklesen von Logger-Farben, -Leveln und
 -Komponenten, der Sound-Optionen, des Yahoo- und (seit v1.33.0) des
 EODHD-API-Schluessels (`test_apiSettings_saveEodhdKey_writesIniAndSurvivesReload`
 prueft den INI-Schluessel `API/KeyEodhd` und das Neuladen), der
@@ -558,6 +560,16 @@ obwohl sie weder Dialog noch MainWindow beruehren. Das Ziel laeuft mit einer
 keinen Offscreen-QPA; `Qt6::Gui` kommt allein wegen `QColor` dazu,
 `Qt6::Sql`/`Database` allein wegen des einen Tests, der einen Portfolio-Pfad
 oeffnet.
+
+Warnschwelle EODHD-Zusatz-Kontingent (v1.37.0, siehe ARCHITECTURE.md,
+"Ticker-Liste je ISIN (EODHD)"):
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_eodhdExtraLimitWarning_defaultIs200_notInIni` | Standard 200, kein Eintrag in der INI |
+| `test_eodhdExtraLimitWarning_deviation_writesIniAndSurvivesReload` | Abweichung steht als `API/Eodhd/ExtraLimitWarning` in der INI und übersteht das Neuladen; zurück auf 200 entfernt den Eintrag |
+| `test_eodhdExtraLimitWarning_missingEntryAfterReload_isDefaultAgain` | Fehlt der Eintrag, liefert `load()` wieder 200 statt des alten Werts |
+| `test_eodhdExtraLimitWarning_negativeIsZero` | Negative Werte zählen als 0 |
 
 @note Weil `AppSettings` ein prozessweiter Singleton ist, setzen die Tests
 jeden geaenderten Wert am Ende wieder auf den Ausgangswert zurueck — das
@@ -1934,7 +1946,8 @@ Klasse unter Test: `ApiSettingsForm`, dazu `ShareApiUrl::storeTemplate()`/`effec
 
 @note Dritter Schritt der zentralen API-URL-Vorlagen (siehe ARCHITECTURE.md,
 "Zentrale URL-Vorlagen und Kuerzel je Aktie"). Eigene Executable analog
-`tst_traysettingsform` — weder Datenbank noch `MainWindow`. `initTestCase()`
+`tst_traysettingsform` — kein `MainWindow`; die Datenbank (In-Memory) erst
+seit v1.37.0 für die Gruppe "Ticker-Liste" (siehe unten). `initTestCase()`
 lenkt `AppSettings` auf eine INI im `QTemporaryDir`, `init()` setzt
 Schluessel und Vorlagen vor jedem Test zurueck. Die Felder tragen feste
 `objectName()`s je Quelle (`keyEdit_Yahoo`, `urlEditDaily_Eodhd`,
@@ -1956,6 +1969,23 @@ Schluessel und Vorlagen vor jedem Test zurueck. Die Felder tragen feste
 | `test_save_writesKeysAndOnlyDeviations` | Schlüssel und Yahoo-Kurs-Vorlage geändert, Speichern | Schlüssel gespeichert, nur die geänderte Vorlage in der INI, `effectiveTemplate()` liefert sie |
 | `test_save_backToDefault_removesIniEntry` | gespeicherte Abweichung, "Standard", Speichern | Eintrag aus der INI entfernt |
 | `test_cancel_changesNothing` | Schlüssel geändert, Abbrechen | Einstellungen unverändert |
+
+Gruppe "Ticker-Liste" im Reiter EODHD (v1.37.0). Seitdem braucht das
+Ziel die Datenbank (In-Memory), den Parser und den
+FakeNetworkAccessManager; `init()` schliesst eine offene Datenbank und
+setzt die Warnschwelle auf 200 zurueck.
+
+| Test | Beschreibung | Prüft |
+|------|--------------|-------|
+| `test_tickerPanel_onlyInEodhdTab` | Dialog öffnen | Gruppe `groupTickerList` nur im Reiter EODHD |
+| `test_tickerPanel_withoutPortfolio_onlyQuotaAndThreshold` | ohne Portfolio, mit Schlüssel | "Kein Portfolio geöffnet", Übersicht und Lauf-Knöpfe gesperrt, Warnschwelle nutzbar; ohne `startEodhdServices()` keine Abfrage |
+| `test_tickerPanel_withoutKey_saysSo` | ohne Schlüssel, dann eintippen | Hinweis "Kein EODHD-Schlüssel", verschwindet mit dem eingetippten Schlüssel |
+| `test_threshold_savedWithSave_onlyDeviation` | Warnschwelle 1000 bzw. zurück auf 200, Speichern | Wert in AppSettings und INI; 200 entfernt den Eintrag |
+| `test_threshold_notSavedOnCancel` | Warnschwelle geändert, Abbrechen | bleibt 200 |
+| `test_quota_colorFollowsThreshold` | Tag verbraucht, 150 Zusatz | Text "EODHD-Status: 20 von 20 …", rot bei Schwelle 200, orange bei Schwelle 100, nur eine Anfrage |
+| `test_overview_showsPortfolio` | drei Aktien (ohne ISIN, nie gesucht, Ticker weg) | drei Zeilen, Zählung und Zusammenfassung |
+| `test_runOpen_searchesOpenIsins_blocksClosingWhileRunning` | "Offene aktualisieren" über das Fake-Netz | während des Laufs "Speichern"/"Abbrechen" gesperrt, `reject()` schließt nicht; danach Ergebniszeile, Ticker gespeichert, nichts mehr offen; 4 Anfragen (Status, 2 Suchen, Status) |
+| `test_runWithoutServices_isRefused` | Lauf ohne `startEodhdServices()` | kein Lauf |
 
 ---
 
@@ -4495,6 +4525,49 @@ nach Nessies echter Suche fuer IE00B4L5Y983, ergaenzt um weitere Boersen.
 | `test_quotaMessage_withoutExtra_noBracket` | Ohne Zusatz-Kontingent keine Klammer |
 | `test_quotaMessage_overDaily_remainingNotNegative` | Mehr verbraucht als erlaubt: "noch 0" |
 | `test_quotaMessage_failed` | "EODHD-Status: Abfrage fehlgeschlagen." |
+| `test_quotaExhausted` (v1.37.0) | Erschöpft nur ohne Tages- und ohne Zusatz-Abrufe |
+| `test_isinsToSearch_open_markedFirstThenNever_skipsInvalidAndDuplicates` (v1.37.0) | Offen: erst vorgemerkte, dann nie gesuchte; Alle: jede gültige ISIN einmal |
+| `test_isinsToSearch_nothingOpen_isEmpty` (v1.37.0) | Alles gesucht: leere Liste |
+| `test_overview_hintsAndCounts` (v1.37.0) | Alle Hinweise und Zählungen, Vorschlag nur bei eindeutiger Börse, Sortierung nach Name |
+| `test_overview_summary` (v1.37.0) | Zusammenfassung "Stand: …", Nullen weggelassen |
+
+### EodhdUserStatusQuery (tests/utils/tst_eodhduserstatusquery.cpp)
+
+Executable: `tst_eodhduserstatusquery`
+Klasse unter Test: `EodhdUserStatusQuery`
+
+Neu 16.12.2026 (v1.37.0). Fake-Netz aus tests/parser, keine Datenbank.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_statusUrl` | URL ohne Schlüssel |
+| `test_ok_deliversCounters` | echte Antwort: Zähler, Schlüssel als `api_token` |
+| `test_withoutKey_noRequest` | ohne Schlüssel keine Anfrage |
+| `test_secondStartWhileRunning_isRefused` | keine zweite Abfrage parallel |
+| `test_http401_isFailure` | HTTP 401: fehlgeschlagen |
+| `test_answerWithoutCounters_isFailure` | Antwort ohne Zähler: fehlgeschlagen |
+
+### TickerListUpdater (tests/utils/tst_tickerlistupdater.cpp)
+
+Executable: `tst_tickerlistupdater`
+Klasse unter Test: `TickerListUpdater`
+
+Neu 16.12.2026 (v1.37.0). Fake-Netz und In-Memory-Datenbank; Antworten
+nach Nessies echten Abrufen vom 15.12.2026.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_searchUrl` | Such-URL ohne Schlüssel |
+| `test_start_withoutKeyOrIsins_returnsFalse` | kein Lauf ohne Schlüssel oder ISINs |
+| `test_start_whileRunning_returnsFalse` | kein zweiter Lauf |
+| `test_run_savesEachIsin_foundAndNone` | Treffer und leere Liste gespeichert, doppelte und leere ISINs übersprungen, Signale |
+| `test_run_resetsNeedsSearchFlag` | Merker "neu suchen" nach der Suche zurückgesetzt |
+| `test_run_quotaExhausted_stopsAndKeepsRestOpen` | HTTP 402: Ende, Rest offen und ungesucht |
+| `test_run_http429_countsAsQuota` | HTTP 429 zählt als Kontingent |
+| `test_run_http401_stopsWithError_keyNotInText` | HTTP 401: Fehler mit Grund, ohne Schlüssel |
+| `test_run_unexpectedAnswer_stopsWithError` | unerwartete Antwort: Fehler, nichts gespeichert |
+| `test_cancel_finishesCurrentIsinThenStops` | Abbruch: laufende ISIN gespeichert, Rest offen |
+| `test_describe_completed` / `test_describe_cancelled_namesOpen` | Texte der Ergebniszeile |
 
 ### Refresh-Flow (Kursdaten-Abruf) — teilweise umgesetzt (07.07.2026)
 
@@ -4580,6 +4653,26 @@ jedem Test zurueck.
 | `test_onRefreshAll_eodhdHttp401_abortsQueueWithClearMessage_viaFakeNetwork` | 4 Aktien, Aktie B bekommt HTTP 401 "Unauthenticated" | Genau 2 Anfragen (C und D nie), A gespeichert, Meldung "API-Schlüssel ungültig oder abgelaufen ... — Anbieter: Unauthenticated", Key nicht im Status-Log |
 | `test_onRefreshShare_eodhdWithSymbol_requestsTemplateUrl_viaFakeNetwork` (**12.12.2026**, v1.34.0) | Aktie mit Tageswerte-Kürzel `EUNL.XETRA` (eigene URL bleibt gespeichert) | Genau eine Anfrage an `https://eodhd.com/api/eod/EUNL.XETRA?fmt=json&from=1900-01-01&api_token=<key>`, 2 Tageswerte gespeichert |
 | `test_onRefreshAll_symbolForSourceWithoutTemplate_abortsBeforeRequest_viaFakeNetwork` (**12.12.2026**, v1.34.0) | Kürzel bei Quelle Regex (nur per Hand in der DB möglich) | Keine Anfrage, Meldung "Tageswerte: Die Quelle Regex arbeitet bei den Tageswerten nicht mit Vorlagen …", Lauf endet |
+
+Ticker-Liste (v1.37.0, siehe ARCHITECTURE.md, "Ticker-Liste je ISIN
+(EODHD)"). `init()` schaltet die EODHD-Statusabfrage wieder aus
+(`MainWindow::setEodhdStatusQueryEnabled(false)`) und setzt die
+Warnschwelle zurueck.
+
+| Test | Beschreibung | Prüft |
+|------|--------------|-------|
+| `test_onRefreshShare_eodhdTickerNotFound_marksIsinForNewSearch_viaFakeNetwork` | HTTP 404 "Ticker Not Found." | ISIN vorgemerkt, keine Ticker, URL der Aktie unverändert, Meldung nennt die ISIN; genau eine Anfrage (Statusabfrage aus) |
+| `test_onRefreshShare_otherEodhdError_doesNotMarkIsin_viaFakeNetwork` | HTTP 401 | nichts vorgemerkt |
+| `test_eodhdStatus_atStartAndAfterRefresh_writesQuotaLine_viaFakeNetwork` | Statusabfrage eingeschaltet | Zeile "EODHD-Status: 1 von 20 …" beim Start und erneut nach dem Abruf; 3 Anfragen, Schlüssel nicht im Status-Log |
+| `test_eodhdStatus_queryFails_writesFailureLine_viaFakeNetwork` | `/api/user` mit HTTP 401 | "EODHD-Status: Abfrage fehlgeschlagen." |
+| `test_eodhdStatus_withoutKey_noQueryAndNoLine_viaFakeNetwork` | eingeschaltet, kein Schlüssel | keine Anfrage, keine Zeile |
+| `test_buildTickerStartupMessage_nothingToReport_isEmpty` | nichts offen | leerer Text (kein Dialog) |
+| `test_buildTickerStartupMessage_allThreeBlocks` | ISIN fehlt, offene Suchen, Ticker weg | alle drei Blöcke, Vorschlag nur wenn eindeutig, Kontingentzeile am Ende |
+| `test_buildTickerStartupMessage_withoutSearches_omitsOpenBlock` | ohne Schlüssel | kein Block "Ticker-Liste EODHD" |
+| `test_buildTickerStartupMessage_quotaExhausted_saysSo` | Kontingent erschöpft | Hinweis statt Angebot |
+| `test_buildTickerStartupMessage_longList_isShortened` | 13 Papiere ohne ISIN | zehn genannt, "… und 3 weitere" |
+| `test_startup_tickerListFindings_writeStatusLines` | Programmstart mit Portfolio-Datei | Einträge "ohne gültige ISIN" und "1 Papier(e) offen"; keine Anfrage |
+| `test_startup_withoutKey_noOpenSearchLine` | ohne Schlüssel, nur gültige ISIN | kein Eintrag zur Ticker-Liste |
 
 ### Grid-Selektion während "Alle aktualisieren" — erledigt (07.07.2026)
 
