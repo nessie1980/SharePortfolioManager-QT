@@ -6,10 +6,13 @@
 #include "../../../libs/parser/src/DataTypes.h"
 
 #include <QGroupBox>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 
+class EodhdExchangeListQuery;
 class EodhdUserStatusQuery;
+class QComboBox;
 class QLabel;
 class QNetworkAccessManager;
 class QPushButton;
@@ -100,6 +103,40 @@ public:
     /// Zuletzt geladene Übersicht (für Tests und den Dialog).
     const TickerCatalog::Overview& overview() const { return m_overview; }
 
+    // ── Auswahl im Grid (v1.39.0) ─────────────────────────────────────────
+
+    /// Eine im Grid gewählte, noch nicht gespeicherte Änderung.
+    struct PendingChange
+    {
+        QString guid;
+        QString name;
+        QString oldSymbol;
+        QString newSymbol;
+    };
+
+    /// Offene Änderungen, nach Name sortiert.
+    QList<PendingChange> pendingChanges() const;
+
+    /// Text der Sicherheitsabfrage ("SAP SE: SAP.F -> SAP.XETRA", je Zeile).
+    static QString describeChanges(const QList<PendingChange>& changes);
+
+    /**
+     * @brief Offene Änderungen in die Datenbank schreiben.
+     *
+     * Je Aktie nur, wenn ihre Tageswerte noch über EODHD mit dem alten Kürzel
+     * kommen (sonst wurde sie inzwischen anders geändert und bleibt).
+     * @return Anzahl der umgestellten Aktien; -1 bei einem Datenbankfehler.
+     */
+    int applyPendingChanges();
+
+    /// Ticker einer Zeile wählen wie im Grid (für Tests): Aktie @p guid.
+    bool chooseTicker(const QString& guid, const QString& symbol);
+
+    // ── Börsenliste (v1.39.0) ─────────────────────────────────────────────
+
+    /// "Börsenliste laden": /api/exchanges-list abfragen und speichern.
+    bool loadExchangeList();
+
 signals:
     /// Ein Lauf hat begonnen (true) bzw. ist beendet (false).
     void runningChanged(bool running);
@@ -110,6 +147,10 @@ private:
     void showQuota();
     void updateButtons();
     void setRunText(const QString& text, int colorIndex = 1);
+    QComboBox* buildTickerCombo(const TickerCatalog::OverviewRow& row);
+    void onGridTickerChosen(const QString& guid, const QString& stored, const QString& chosen);
+    void updatePendingLabel();
+    void updateExchangeLabel();
 
     bool m_portfolioOpen   = false;
     bool m_servicesStarted = false;
@@ -128,6 +169,14 @@ private:
 
     EodhdUserStatusQuery* m_quotaQuery = nullptr;
     TickerListUpdater*    m_updater    = nullptr;
+    EodhdExchangeListQuery* m_exchangeQuery = nullptr;
+
+    /// Im Grid gewählt, noch nicht gespeichert: GUID -> neues Kürzel (v1.39.0).
+    QHash<QString, QString> m_pending;
+
+    QLabel*       m_exchangeLabel     = nullptr;
+    QPushButton*  m_btnLoadExchanges  = nullptr;
+    QLabel*       m_pendingLabel      = nullptr;
 
     QLabel*       m_quotaLabel     = nullptr;
     QSpinBox*     m_thresholdSpin  = nullptr;

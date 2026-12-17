@@ -118,14 +118,35 @@ public:
                                  qint64 extraLimit, qint64 threshold);
 
     /**
-     * @brief Text of the quota line in the status log.
+     * @brief Text of the quota line in the status log and the EODHD tab.
      *
-     * "EODHD-Status: 1 von 20 Abrufen heute verbraucht, noch 19
-     * (+ 100.486 Zusatz-Kontingent)"; without extra quota the bracket is
-     * left out. On failure: "EODHD-Status: Abfrage fehlgeschlagen."
+     * "EODHD-Status: " followed by quotaStatusText(), e.g. "EODHD-Status:
+     * Verfügbare 19 Abrufe von 20 Abrufen (+ 100.486 Zusatzkontingent)", or
+     * "EODHD-Status: Abfrage fehlgeschlagen." (same wording as the group box
+     * "EODHD-Status" of the startup dialogs since v1.39.0).
      */
     static QString quotaMessage(bool queryOk, int usedToday, int dailyRateLimit,
                                 qint64 extraLimit);
+
+    /**
+     * @brief Quota line of the startup dialogs (v1.39.0, Nessie 17.12.2026).
+     *
+     * "Verfügbare 20 Abrufe von 20 Abrufen (+ 100.459 Zusatzkontingent)";
+     * without extra quota the bracket is left out. Remaining daily calls are
+     * never negative.
+     */
+    static QString quotaAvailableText(int usedToday, int dailyRateLimit, qint64 extraLimit);
+
+    /**
+     * @brief Quota text without prefix (v1.39.0).
+     *
+     * quotaAvailableText(), or "Abfrage fehlgeschlagen." if the query
+     * failed. Content of the group box "EODHD-Status" in the startup
+     * dialogs; quotaMessage() puts "EODHD-Status: " in front for the
+     * status log, so both say the same.
+     */
+    static QString quotaStatusText(bool queryOk, int usedToday, int dailyRateLimit,
+                                   qint64 extraLimit);
 
     /// Default of the warning threshold for the extra quota.
     static constexpr qint64 kDefaultExtraLimitWarning = 200;
@@ -142,6 +163,7 @@ public:
     /// What the ticker list needs to know about one share of the portfolio.
     struct ShareRef
     {
+        QString guid;                 ///< Aktie (v1.39.0, für die Auswahl im Reiter EODHD)
         QString name;                 ///< Display name
         QString isin;                 ///< ISIN as stored (may be empty or invalid)
         QString dailySymbol;          ///< Stored daily-values symbol, e.g. "EUNL.XETRA"
@@ -188,6 +210,12 @@ public:
         RowHint   hint = RowHint::None;
         QString   suggestion;    ///< for TickerGone: suggestionFor(), may be empty
         QString   hintText;      ///< German text for the "Hinweis" column
+        QString   guid;          ///< share (v1.39.0)
+        QList<ShareTicker> tickers;  ///< found tickers of the ISIN, sorted() (v1.39.0)
+        /// The ticker may be changed in the EODHD tab (v1.39.0): only if the
+        /// daily values already come from EODHD with a symbol. Shares with
+        /// another source or with an own URL are view-only (Nessie, 17.12.2026).
+        bool      selectable = false;
     };
 
     /// Overview of the portfolio and the counts for the summary line.

@@ -23,6 +23,8 @@
 #include "../../repositories/ShareSplitRepository.h"
 #include "../../repositories/ShareTickerRepository.h"
 #include "../../utils/EodhdUserStatusQuery.h"
+#include "../../utils/EodhdExchangeListQuery.h"
+#include "../../utils/ExchangeCatalog.h"
 #include "../../utils/TickerCatalog.h"
 #include "../../utils/TickerListUpdater.h"
 #include "../../repositories/BuyRepository.h"
@@ -74,6 +76,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <algorithm>
+#include <utility>
 #include "../OwnMessageBoxForm/OwnMessageBox.h"
 #include "../BackupProgressForm/BackupProgressDialog.h"
 #include <QTime>
@@ -195,6 +198,17 @@ void MainWindow::initialize()
     connect(m_eodhdStatusQuery, &EodhdUserStatusQuery::finished,
             this, &MainWindow::onEodhdStatusQueried);
 
+    // Börsenliste (v1.39.0), gleiche Test-Naht.
+    m_exchangeListQuery = m_networkManagerForTesting
+        ? new EodhdExchangeListQuery(m_networkManagerForTesting, this)
+        : new EodhdExchangeListQuery(this);
+    connect(m_exchangeListQuery, &EodhdExchangeListQuery::finished, this,
+            [this](bool ok, int count, const QString& error) {
+        addStatusMessage(EodhdExchangeListQuery::describe(ok, count, error),
+                         ok ? MessageType::Info : MessageType::Warning);
+        queryEodhdStatus();
+    });
+
     // Show startup info in status message area
     addStatusMessage(tr("Anwendung gestartet."), MessageType::Info);
 
@@ -266,6 +280,9 @@ void MainWindow::initialize()
     // nicht ob ein Portfolio offen ist oder eine Aktie EODHD nutzt
     // (Nessies Vorgabe 15.12.2026).
     queryEodhdStatus();
+
+    // Börsenliste fehlt (v1.39.0): bei jedem Start fragen.
+    checkExchangeListAtStartup();
 }
 
 // ── setupActions ──────────────────────────────────────────────────────────────
@@ -1144,10 +1161,99 @@ void MainWindow::openApiSettings(ShareParsingType source, bool startOpenTickerRu
     if (accepted)
         addStatusMessage(tr("API-Einstellungen gespeichert."), MessageType::Info);
 
+    // Im Reiter EODHD umgestellte Ticker (v1.39.0): Tabellen neu.
+    if (accepted && dialog.changedShareCount() > 0)
+        populatePortfolioTables();
+
     // Neuer Schlüssel bzw. neue Warnschwelle oder Abrufe im Dialog:
     // Kontingent neu ins Status-Log (Nessies Vorgabe 15.12.2026).
     if (accepted || !summaries.isEmpty())
         queryEodhdStatus();
+}
+
+void MainWindow::checkExchangeListAtStartup()
+{
+    // Nur mit Schlüssel — ohne liefe die Abfrage ins Leere (Nessie, 17.12.2026).
+    const QString key = AppSettings::instance().apiKeyEodhd().trimmed();
+    if (key.isEmpty() || ExchangeCatalog::instance().fileExists())
+        return;
+
+    addStatusMessage(tr("EODHD-Börsenliste fehlt — die Tooltips der Ticker zeigen nur die "
+                        "Börsencodes. Laden über \"API-Einstellungen\", Reiter EODHD."),
+                     MessageType::Info);
+
+    // Frage nur mit freigeschalteten Start-Dialogen und EODHD-Abfragen; bei
+    // "Nein" wird beim nächsten Start wieder gefragt (Nessies Vorgabe).
+    if (!m_showStartupWarnings || !s_eodhdStatusQueryEnabled)
+        return;
+
+    // Die Frage nennt die verfügbaren Abrufe (Nessie 17.12.2026): auf das
+    // Kontingent warten. queryEodhdStatus() lief in initialize() direkt
+    // davor; läuft keine Abfrage, ließ sie sich nicht starten.
+    if (m_eodhdStatusQuery && m_eodhdStatusQuery->isRunning()) {
+        m_exchangeQuestionPending = true;
+        return;
+    }
+    QTimer::singleShot(0, this, [this]() { showExchangeListQuestion(false, 0, 0, 0); });
+}
+
+void MainWindow::showExchangeListQuestion(bool quotaOk, int usedToday, int dailyRateLimit,
+                                          qint64 extraLimit)
+{
+    const QString apiKey = AppSettings::instance().apiKeyEodhd().trimmed();
+    if (apiKey.isEmpty() || ExchangeCatalog::instance().fileExists())
+        return;
+
+    // Kein Abruf mehr möglich: Laden würde scheitern, also nicht fragen.
+    if (quotaOk && TickerCatalog::quotaExhausted(usedToday, dailyRateLimit, extraLimit)) {
+        addStatusMessage(tr("EODHD-Börsenliste nicht geladen — das Kontingent für heute ist "
+                            "erschöpft; beim nächsten Start wird erneut gefragt."),
+                         MessageType::Info);
+        return;
+    }
+
+    // Gruppenboxen "Hinweis" und "EODHD-Status", darunter die Frage
+    // (Nessies Vorgabe 17.12.2026). Der Status hat denselben Wortlaut wie im
+    // Status-Log, nur die Warnfarben.
+    const QList<OwnMessageBox::Section> sections{
+        {tr("Hinweis"),
+         tr("Die Liste der Börsen von EODHD ist noch nicht geladen.\n"
+            "Sie liefert die ausgeschriebenen Börsenplatznamen."),
+         QColor()},
+        {tr("EODHD-Status"),
+         TickerCatalog::quotaStatusText(quotaOk, usedToday, dailyRateLimit, extraLimit),
+         quotaColor(quotaOk, usedToday, dailyRateLimit, extraLimit)}};
+    const bool load = OwnMessageBox::question(
+        this, tr("EODHD-Börsenliste"), sections,
+        tr("Jetzt laden? Das Laden kostet einen Abruf Ihres Kontingents."));
+    if (load)
+        m_exchangeListQuery->start(apiKey);
+    else
+        addStatusMessage(tr("EODHD-Börsenliste nicht geladen — beim nächsten Start wird "
+                            "erneut gefragt."), MessageType::Info);
+}
+
+QColor MainWindow::quotaColor(bool quotaOk, int usedToday, int dailyRateLimit,
+                              qint64 extraLimit)
+{
+    // In den Dialogen nur die Warnfarben; normal = Farbe des übrigen Texts
+    // (Nessie 17.12.2026).
+    const TickerCatalog::QuotaLevel level = TickerCatalog::quotaLevel(
+        quotaOk, usedToday, dailyRateLimit, extraLimit,
+        AppSettings::instance().eodhdExtraLimitWarning());
+    if (level == TickerCatalog::QuotaLevel::Normal)
+        return {};
+    return messageColor(quotaMessageType(level));
+}
+
+MainWindow::MessageType MainWindow::quotaMessageType(TickerCatalog::QuotaLevel level)
+{
+    switch (level) {
+    case TickerCatalog::QuotaLevel::Normal:   return MessageType::Info;
+    case TickerCatalog::QuotaLevel::Warning:  return MessageType::Warning;
+    case TickerCatalog::QuotaLevel::Critical: return MessageType::Error;
+    }
+    return MessageType::Info;
 }
 
 void MainWindow::reportDataSourceActivity(const QStringList& messages,
@@ -1170,10 +1276,16 @@ void MainWindow::queryEodhdStatus()
     const QString key = AppSettings::instance().apiKeyEodhd().trimmed();
     if (key.isEmpty() || m_eodhdStatusQuery->isRunning())
         return;
-    if (!m_eodhdStatusQuery->start(key) && m_tickerHintPending) {
-        // Abfrage ließ sich nicht starten: Starthinweis ohne Kontingent.
-        m_tickerHintPending = false;
-        QTimer::singleShot(0, this, [this]() { showTickerStartupHint(false, 0, 0, 0); });
+    if (!m_eodhdStatusQuery->start(key) && (m_tickerHintPending || m_exchangeQuestionPending)) {
+        // Abfrage ließ sich nicht starten: wartende Startdialoge ohne Kontingent.
+        const bool hint     = std::exchange(m_tickerHintPending, false);
+        const bool question = std::exchange(m_exchangeQuestionPending, false);
+        QTimer::singleShot(0, this, [this, hint, question]() {
+            if (hint)
+                showTickerStartupHint(false, 0, 0, 0);
+            if (question)
+                showExchangeListQuestion(false, 0, 0, 0);
+        });
     }
 }
 
@@ -1188,23 +1300,22 @@ void MainWindow::onEodhdStatusQueried(bool ok, const ParserLib::ApiUserStatus& s
         ok, used, status.dailyRateLimit, status.extraLimit,
         AppSettings::instance().eodhdExtraLimitWarning());
 
-    MessageType type = MessageType::Info;
-    switch (level) {
-    case TickerCatalog::QuotaLevel::Normal:   type = MessageType::Info;    break;
-    case TickerCatalog::QuotaLevel::Warning:  type = MessageType::Warning; break;
-    case TickerCatalog::QuotaLevel::Critical: type = MessageType::Error;   break;
-    }
     addStatusMessage(TickerCatalog::quotaMessage(ok, used, status.dailyRateLimit,
                                                  status.extraLimit),
-                     type);
+                     quotaMessageType(level));
 
-    // Wartender Starthinweis der Ticker-Liste (v1.37.0).
-    if (m_tickerHintPending) {
-        m_tickerHintPending = false;
+    // Wartende Startdialoge: erst der Hinweis der Ticker-Liste (v1.37.0),
+    // dann die Frage zur Börsenliste (v1.39.0).
+    if (m_tickerHintPending || m_exchangeQuestionPending) {
+        const bool hint     = std::exchange(m_tickerHintPending, false);
+        const bool question = std::exchange(m_exchangeQuestionPending, false);
         const int daily = status.dailyRateLimit;
         const qint64 extra = status.extraLimit;
-        QTimer::singleShot(0, this, [this, ok, used, daily, extra]() {
-            showTickerStartupHint(ok, used, daily, extra);
+        QTimer::singleShot(0, this, [this, hint, question, ok, used, daily, extra]() {
+            if (hint)
+                showTickerStartupHint(ok, used, daily, extra);
+            if (question)
+                showExchangeListQuestion(ok, used, daily, extra);
         });
     }
 }
@@ -1213,8 +1324,7 @@ void MainWindow::onEodhdStatusQueried(bool ok, const ParserLib::ApiUserStatus& s
 
 QString MainWindow::buildTickerStartupMessage(const TickerCatalog::Overview& overview,
                                               bool includeSearches,
-                                              bool quotaExhausted,
-                                              const QString& quotaLine)
+                                              bool quotaExhausted)
 {
     using H = TickerCatalog::RowHint;
     constexpr int kMaxListed = 10;   // längere Listen kürzen, Rest im Reiter EODHD
@@ -1267,8 +1377,6 @@ QString MainWindow::buildTickerStartupMessage(const TickerCatalog::Overview& ove
     }
     if (blocks.isEmpty())
         return {};
-    if (!quotaLine.isEmpty())
-        blocks << quotaLine;
     return blocks.join(QStringLiteral("\n\n"));
 }
 
@@ -1330,15 +1438,7 @@ void MainWindow::showTickerStartupHint(bool quotaOk, int usedToday, int dailyRat
     if (!others && (!searches || exhausted))
         return;
 
-    QString quotaLine;
-    if (quotaOk) {
-        const QLocale german(QLocale::German, QLocale::Germany);
-        quotaLine = tr("Heute noch verfügbar: %1 Abrufe")
-                        .arg(german.toString(std::max(0, dailyRateLimit - usedToday)));
-        if (extraLimit > 0)
-            quotaLine += tr(" (+ %1 Zusatz-Kontingent)").arg(german.toString(extraLimit));
-    }
-    const QString message = buildTickerStartupMessage(view, searches, exhausted, quotaLine);
+    const QString message = buildTickerStartupMessage(view, searches, exhausted);
     if (message.isEmpty())
         return;
 
@@ -1348,11 +1448,20 @@ void MainWindow::showTickerStartupHint(bool quotaOk, int usedToday, int dailyRat
     dialog.setWindowTitle(tr("Datenquellen prüfen"));
     dialog.setModal(true);
     auto* layout = new QVBoxLayout(&dialog);
-    auto* text = new QLabel(message, &dialog);
-    text->setTextFormat(Qt::PlainText);
-    text->setWordWrap(true);
-    text->setMinimumWidth(520);
-    layout->addWidget(text);
+    // Gruppenboxen "Hinweis" und "EODHD-Status" (Nessies Vorgabe 17.12.2026),
+    // gebaut wie in OwnMessageBox. Der Status hat denselben Wortlaut wie im
+    // Status-Log, nur die Warnfarben; ohne EODHD-Schlüssel gibt es ihn nicht.
+    layout->addWidget(OwnMessageBox::createSectionBox({tr("Hinweis"), message, QColor()},
+                                                      &dialog));
+    if (hasKey) {
+        QGroupBox* status = OwnMessageBox::createSectionBox(
+            {tr("EODHD-Status"),
+             TickerCatalog::quotaStatusText(quotaOk, usedToday, dailyRateLimit, extraLimit),
+             quotaColor(quotaOk, usedToday, dailyRateLimit, extraLimit)},
+            &dialog);
+        status->setObjectName(QStringLiteral("tickerHintQuota"));
+        layout->addWidget(status);
+    }
     auto* buttons = new QHBoxLayout;
     buttons->addStretch(1);
     QPushButton* update = nullptr;
@@ -1372,7 +1481,7 @@ void MainWindow::showTickerStartupHint(bool quotaOk, int usedToday, int dailyRat
         openApiSettings(ShareParsingType::ApiEodhd, /*startOpenTickerRun=*/true);
 }
 
-void MainWindow::addStatusMessage(const QString& message, MessageType type)
+QColor MainWindow::messageColor(MessageType type)
 {
     // Map MessageType to AppSettings color index:
     // 0=Start, 1=Info, 2=Warning, 3=Error, 4=FatalError, 5=Success
@@ -1385,9 +1494,12 @@ void MainWindow::addStatusMessage(const QString& message, MessageType type)
     case MessageType::FatalError: colorIndex = 4; break;
     default:                      colorIndex = 1; break;
     }
+    return AppSettings::instance().logColorAt(colorIndex);
+}
 
-    const QColor color = AppSettings::instance().logColorAt(colorIndex);
-    const QString colorName = color.name();
+void MainWindow::addStatusMessage(const QString& message, MessageType type)
+{
+    const QString colorName = messageColor(type).name();
     const QString timestamp = QTime::currentTime().toString(QStringLiteral("hh:mm:ss"));
 
     // Move cursor to end and insert colored HTML.

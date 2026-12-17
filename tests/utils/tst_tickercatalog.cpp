@@ -193,20 +193,48 @@ private slots:
     void test_quotaMessage_withExtra_germanThousands()
     {
         QCOMPARE(TickerCatalog::quotaMessage(true, 1, 20, 100486),
-                 QStringLiteral("EODHD-Status: 1 von 20 Abrufen heute verbraucht, noch 19 "
-                                "(+ 100.486 Zusatz-Kontingent)"));
+                 QStringLiteral("EODHD-Status: Verfügbare 19 Abrufe von 20 Abrufen "
+                                "(+ 100.486 Zusatzkontingent)"));
     }
 
     void test_quotaMessage_withoutExtra_noBracket()
     {
         QCOMPARE(TickerCatalog::quotaMessage(true, 3, 20, 0),
-                 QStringLiteral("EODHD-Status: 3 von 20 Abrufen heute verbraucht, noch 17"));
+                 QStringLiteral("EODHD-Status: Verfügbare 17 Abrufe von 20 Abrufen"));
     }
 
     void test_quotaMessage_overDaily_remainingNotNegative()
     {
         QVERIFY(TickerCatalog::quotaMessage(true, 25, 20, 150)
-                    .startsWith(QStringLiteral("EODHD-Status: 25 von 20 Abrufen heute verbraucht, noch 0 ")));
+                    .startsWith(QStringLiteral("EODHD-Status: Verfügbare 0 Abrufe von 20 Abrufen ")));
+    }
+
+    // ── quotaAvailableText (v1.39.0) ──────────────────────────────────────
+
+    void test_quotaAvailableText_withExtra()
+    {
+        QCOMPARE(TickerCatalog::quotaAvailableText(0, 20, 100459),
+                 QStringLiteral("Verfügbare 20 Abrufe von 20 Abrufen (+ 100.459 Zusatzkontingent)"));
+    }
+
+    void test_quotaAvailableText_withoutExtra_overDailyNotNegative()
+    {
+        QCOMPARE(TickerCatalog::quotaAvailableText(3, 20, 0),
+                 QStringLiteral("Verfügbare 17 Abrufe von 20 Abrufen"));
+        QCOMPARE(TickerCatalog::quotaAvailableText(25, 20, 0),
+                 QStringLiteral("Verfügbare 0 Abrufe von 20 Abrufen"));
+    }
+
+    void test_quotaStatusText_isStatusLogTextWithoutPrefix()
+    {
+        QCOMPARE(TickerCatalog::quotaStatusText(true, 0, 20, 0),
+                 QStringLiteral("Verfügbare 20 Abrufe von 20 Abrufen"));
+        QCOMPARE(TickerCatalog::quotaStatusText(false, 0, 0, 0),
+                 QStringLiteral("Abfrage fehlgeschlagen."));
+        for (bool ok : {true, false})
+            QCOMPARE(TickerCatalog::quotaMessage(ok, 1, 20, 100486),
+                     QStringLiteral("EODHD-Status: ")
+                         + TickerCatalog::quotaStatusText(ok, 1, 20, 100486));
     }
 
     void test_quotaMessage_failed()

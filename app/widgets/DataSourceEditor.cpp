@@ -4,6 +4,7 @@
 
 #include "../utils/ShareApiSource.h"
 #include "../utils/IsinValidator.h"
+#include "../utils/ExchangeCatalog.h"
 #include "../utils/TickerCatalog.h"
 #include "../utils/TickerListUpdater.h"
 #include "../repositories/ShareTickerRepository.h"
@@ -600,12 +601,16 @@ void DataSourceEditor::rebuildTickerCombo()
                                QString());
     }
 
+    const ExchangeCatalog& exchanges = ExchangeCatalog::instance();
     for (const ShareTicker& ticker : std::as_const(m_tickers)) {
         if (ticker.isEuro())
             m_tickerCombo->addItem(tickerItemText(ticker), ticker.symbol());
         else
             m_tickerCombo->addItem(IconProvider::icon(IconProvider::SearchInfo),
                                    tickerItemText(ticker), ticker.symbol());
+        // Börse ausgeschrieben, Währung, Art, letzter Schlusskurs (v1.39.0).
+        m_tickerCombo->setItemData(m_tickerCombo->count() - 1,
+                                   exchanges.tickerTooltip(ticker), Qt::ToolTipRole);
     }
 
     int index = 0;
@@ -616,6 +621,7 @@ void DataSourceEditor::rebuildTickerCombo()
         }
     }
     m_tickerCombo->setCurrentIndex(index);
+    m_tickerCombo->setToolTip(m_tickerCombo->itemData(index, Qt::ToolTipRole).toString());
     m_tickerCombo->setEnabled(!m_tickers.isEmpty() && !m_busy);
 }
 

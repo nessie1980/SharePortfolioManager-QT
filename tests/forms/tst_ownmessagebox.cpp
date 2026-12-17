@@ -318,6 +318,77 @@ private slots:
         QVERIFY(found);
     }
 
+    // ── Farbiger Zusatz (v1.39.0) ─────────────────────────────────────────────
+
+    void test_sections_noneByDefault()
+    {
+        OwnMessageBox dlg(OwnMessageBox::Type::Question,
+                          QStringLiteral("Frage"), QStringLiteral("Jetzt laden?"));
+        QVERIFY(dlg.sectionBoxes().isEmpty());
+        QCOMPARE(dlg.messageLabel()->text(), QStringLiteral("Jetzt laden?"));
+        QVERIFY(!dlg.messageLabel()->isHidden());
+    }
+
+    void test_sections_titlesTextsColorsInOrder()
+    {
+        OwnMessageBox dlg(OwnMessageBox::Type::Question,
+                          QStringLiteral("Frage"), QStringLiteral("Jetzt laden?"));
+        dlg.setSections({{QStringLiteral("Hinweis"), QStringLiteral("Zeile 1\nZeile 2"), QColor()},
+                         {QStringLiteral("EODHD-Status"),
+                          QStringLiteral("Verfügbare 0 Abrufe von 20 Abrufen"),
+                          QColor(0xff, 0x80, 0x00)}});
+        const QList<QGroupBox*> boxes = dlg.sectionBoxes();
+        QCOMPARE(boxes.size(), 2);
+        QCOMPARE(boxes.at(0)->title(), QStringLiteral("Hinweis"));
+        QCOMPARE(boxes.at(1)->title(), QStringLiteral("EODHD-Status"));
+
+        auto* hint = boxes.at(0)->findChild<QLabel*>(QStringLiteral("sectionText"));
+        auto* status = boxes.at(1)->findChild<QLabel*>(QStringLiteral("sectionText"));
+        QVERIFY(hint && status);
+        QCOMPARE(hint->text(), QStringLiteral("Zeile 1\nZeile 2"));
+        QVERIFY(hint->styleSheet().isEmpty());
+        QCOMPARE(status->text(), QStringLiteral("Verfügbare 0 Abrufe von 20 Abrufen"));
+        QVERIFY2(status->styleSheet().contains(QStringLiteral("#ff8000")),
+                 qPrintable(status->styleSheet()));
+
+        // Dialog mindestens so breit wie die Boxen (fix6: zu schmal, Text
+        // rechts abgeschnitten).
+        QVERIFY2(dlg.minimumWidth() >= OwnMessageBox::kSectionTextWidth,
+                 qPrintable(QString::number(dlg.minimumWidth())));
+        QVERIFY(dlg.width() >= OwnMessageBox::kSectionTextWidth);
+
+        // Frage bleibt unter den Boxen sichtbar.
+        QCOMPARE(dlg.messageLabel()->text(), QStringLiteral("Jetzt laden?"));
+        QVERIFY(!dlg.messageLabel()->isHidden());
+    }
+
+    void test_sections_textGetsHeightForItsWidth()
+    {
+        // Langer Text: das Label muss mindestens die Höhe für seine Breite
+        // haben, sonst wird er abgeschnitten (Fehler aus fix4).
+        const QString longText = QStringLiteral("Wort ").repeated(80);
+        QGroupBox* box = OwnMessageBox::createSectionBox(
+            {QStringLiteral("Hinweis"), longText, QColor()}, nullptr, 300);
+        auto* label = box->findChild<QLabel*>(QStringLiteral("sectionText"));
+        QVERIFY(label);
+        QCOMPARE(label->width(), 300);
+        QVERIFY(label->minimumHeight() >= label->heightForWidth(300));
+        QVERIFY(label->minimumHeight() > label->fontMetrics().height() * 2);
+        delete box;
+    }
+
+    void test_sections_emptyListRemovesBoxes_emptyQuestionHidden()
+    {
+        OwnMessageBox dlg(OwnMessageBox::Type::Question,
+                          QStringLiteral("Frage"), QString());
+        dlg.setSections({{QStringLiteral("Hinweis"), QStringLiteral("x"), QColor()}});
+        QCOMPARE(dlg.sectionBoxes().size(), 1);
+        QVERIFY(dlg.messageLabel()->isHidden());
+        dlg.setSections({});
+        QVERIFY(dlg.sectionBoxes().isEmpty());
+        QVERIFY(!dlg.messageLabel()->isHidden());
+    }
+
     void test_multilineMessage_doesNotCrash()
     {
         const QString msg = QStringLiteral("Zeile 1\nZeile 2\nZeile 3");

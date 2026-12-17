@@ -7,6 +7,8 @@
 #include "../../utils/TickerCatalog.h"
 
 #include <QDialog>
+
+#include <functional>
 #include <QList>
 #include <QMap>
 
@@ -118,6 +120,18 @@ public:
     /// Gruppe "Ticker-Liste" im Reiter EODHD.
     TickerListPanel* tickerListPanel() const { return m_tickerPanel; }
 
+    /**
+     * @brief Sicherheitsabfrage vor dem Umstellen von Tickern (v1.39.0).
+     *
+     * Bekommt den Text mit allen Änderungen und liefert true für "Ja".
+     * Standard ist OwnMessageBox::question(); Tests setzen eine Funktion,
+     * weil ein modaler Dialog den Testlauf anhielte.
+     */
+    void setConfirmHandler(std::function<bool(const QString&)> handler);
+
+    /// Anzahl der beim letzten "Speichern" umgestellten Aktien (v1.39.0).
+    int changedShareCount() const { return m_changedShares; }
+
 public slots:
     /// Während einer Ticker-Suche wird nicht geschlossen (v1.37.0).
     void reject() override;
@@ -157,4 +171,6 @@ private:
     QPushButton* m_btnSave   = nullptr;
     QPushButton* m_btnCancel = nullptr;
     TickerListPanel* m_tickerPanel = nullptr;  ///< nur im Reiter EODHD (v1.37.0)
+    std::function<bool(const QString&)> m_confirm;  ///< Sicherheitsabfrage (v1.39.0)
+    int m_changedShares = 0;
 };

@@ -1022,6 +1022,12 @@ private slots:
         QCOMPARE(combo->itemData(1).toString(), QStringLiteral("EUNL.F"));
         QCOMPARE(combo->itemData(2).toString(), QStringLiteral("IWDA.LSE"));
         QVERIFY(combo->itemText(0).startsWith(QStringLiteral("EUNL.XETRA — XETRA · EUR · ETF")));
+        // Tooltip je Eintrag (v1.39.0): Börse ausgeschrieben bzw. Code mit
+        // Hinweis, Währung und Art, letzter Schlusskurs aus der Suche.
+        const QString tip = combo->itemData(0, Qt::ToolTipRole).toString();
+        QVERIFY2(tip.startsWith(QStringLiteral("EUNL.XETRA\nBörse: ")), qPrintable(tip));
+        QVERIFY2(tip.contains(QStringLiteral("Währung: EUR · Art: ETF")), qPrintable(tip));
+        QVERIFY2(tip.contains(QStringLiteral("Letzter Schlusskurs: 124,33 (15.12.2026)")), qPrintable(tip));
         QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));   // vorgewählt
         QVERIFY(daily->isComplete());
         QCOMPARE(tickerButton(daily, "tickerSearchButton")->text(), QStringLiteral("Liste neu laden"));

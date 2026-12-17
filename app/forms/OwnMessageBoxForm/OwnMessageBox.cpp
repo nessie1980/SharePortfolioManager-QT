@@ -53,8 +53,18 @@ void OwnMessageBox::setupUi(const QString& message)
     m_msgLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_msgLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
-    contentRow->addWidget(m_iconLabel);
-    contentRow->addWidget(m_msgLabel);
+    // Gruppenboxen über der Meldung (v1.39.0, setSections()).
+    m_sectionsLayout = new QVBoxLayout();
+    m_sectionsLayout->setSpacing(8);
+    m_sectionsLayout->setContentsMargins(0, 0, 0, 0);
+
+    auto* textColumn = new QVBoxLayout();
+    textColumn->setSpacing(10);
+    textColumn->addLayout(m_sectionsLayout);
+    textColumn->addWidget(m_msgLabel);
+
+    contentRow->addWidget(m_iconLabel, 0, Qt::AlignTop);
+    contentRow->addLayout(textColumn);
     mainLayout->addLayout(contentRow);
 
     // ── Separator ─────────────────────────────────────────────────────────
@@ -126,4 +136,70 @@ bool OwnMessageBox::question(QWidget*       parent,
 {
     OwnMessageBox dlg(Type::Question, title, message, parent);
     return dlg.exec() == QDialog::Accepted;
+}
+
+bool OwnMessageBox::question(QWidget*              parent,
+                             const QString&        title,
+                             const QList<Section>& sections,
+                             const QString&        question)
+{
+    OwnMessageBox dlg(Type::Question, title, question, parent);
+    dlg.setSections(sections);
+    return dlg.exec() == QDialog::Accepted;
+}
+
+QGroupBox* OwnMessageBox::createSectionBox(const Section& section, QWidget* parent,
+                                           int textWidth)
+{
+    auto* box = new QGroupBox(section.title, parent);
+    auto* layout = new QVBoxLayout(box);
+
+    auto* label = new QLabel(section.text, box);
+    label->setObjectName(QStringLiteral("sectionText"));
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    if (section.color.isValid())
+        label->setStyleSheet(QStringLiteral("color: %1;").arg(section.color.name()));
+    // Feste Breite und passende Höhe: sonst bekommt umbrechender Text in
+    // verschachtelten Layouts zu wenig Höhe (abgeschnittener Text, v1.39.0).
+    label->setFixedWidth(textWidth);
+    label->setMinimumHeight(label->heightForWidth(textWidth));
+    layout->addWidget(label);
+    return box;
+}
+
+void OwnMessageBox::setSections(const QList<Section>& sections)
+{
+    qDeleteAll(m_sectionBoxes);
+    m_sectionBoxes.clear();
+    for (const Section& section : sections) {
+        QGroupBox* box = createSectionBox(section, this);
+        m_sectionsLayout->addWidget(box);
+        m_sectionBoxes << box;
+    }
+
+    // Neben Gruppenboxen dieselbe feste Breite und Höhe für die Meldung.
+    if (sections.isEmpty()) {
+        m_msgLabel->setMinimumWidth(0);
+        m_msgLabel->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_msgLabel->setMinimumHeight(0);
+        m_msgLabel->setVisible(true);
+    } else {
+        m_msgLabel->setFixedWidth(kSectionTextWidth);
+        m_msgLabel->setMinimumHeight(m_msgLabel->text().isEmpty()
+                                         ? 0 : m_msgLabel->heightForWidth(kSectionTextWidth));
+        m_msgLabel->setVisible(!m_msgLabel->text().isEmpty());
+    }
+    // Mit Gruppenboxen darf der Dialog nie kleiner als sein Inhalt werden:
+    // sonst blieb er bei der Breite aus dem Aufbau ohne Boxen, und der Text
+    // wurde rechts abgeschnitten (v1.39.0). Ohne Boxen wie bisher (mind. 360).
+    if (sections.isEmpty()) {
+        layout()->setSizeConstraint(QLayout::SetDefaultConstraint);
+        setMinimumSize(360, 0);
+    } else {
+        layout()->setSizeConstraint(QLayout::SetMinimumSize);
+    }
+    layout()->invalidate();
+    layout()->activate();
+    adjustSize();
 }

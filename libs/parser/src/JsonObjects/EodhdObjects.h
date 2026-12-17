@@ -216,6 +216,43 @@ struct UserStatus
 };
 
 /**
+ * @brief Answer of /api/exchanges-list (since 1.3.0).
+ *
+ * A JSON array with one object per exchange: Name, Code, OperatingMIC,
+ * Country, Currency, CountryISO2, CountryISO3. Entries without Code are
+ * skipped. Anything other than an array (e.g. "Unauthenticated") is invalid.
+ */
+struct ExchangeList
+{
+    QList<ExchangeInfo> exchanges;     ///< In the order delivered
+    bool                valid = false; ///< true if the body was a JSON array
+
+    bool isValid() const { return valid; }
+
+    static ExchangeList fromJson(const QByteArray& data)
+    {
+        ExchangeList result;
+        const QJsonDocument doc = QJsonDocument::fromJson(data);
+        if (!doc.isArray())
+            return result;
+        result.valid = true;
+        const QJsonArray array = doc.array();
+        for (const QJsonValue& value : array) {
+            const QJsonObject obj = value.toObject();
+            ExchangeInfo info;
+            info.code         = obj.value(QStringLiteral("Code")).toString().trimmed();
+            info.name         = obj.value(QStringLiteral("Name")).toString().trimmed();
+            info.operatingMic = obj.value(QStringLiteral("OperatingMIC")).toString().trimmed();
+            info.country      = obj.value(QStringLiteral("Country")).toString().trimmed();
+            info.currency     = obj.value(QStringLiteral("Currency")).toString().trimmed();
+            if (!info.code.isEmpty())
+                result.exchanges.append(info);
+        }
+        return result;
+    }
+};
+
+/**
  * @brief True if an EODHD answer body says the symbol is unknown (since 1.2.0).
  *
  * Real answer of /api/eod for an unknown ticker (15.12.2026): the plain

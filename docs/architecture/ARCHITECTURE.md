@@ -6127,7 +6127,7 @@ nach einem Reset unbelegt ist.
 
 ---
 
-## Ticker-Liste je ISIN (EODHD) (v1.36.1 bis v1.38.0, 16.12.2026)
+## Ticker-Liste je ISIN (EODHD) (v1.36.1 bis v1.39.0, 16./17.12.2026)
 
 Konzept von Nessie am 16.12.2026 freigegeben. Ziel: Für jedes Papier die
 möglichen EODHD-Ticker einmal per ISIN abfragen und in der
@@ -6159,13 +6159,14 @@ Aktien-Dialogen).
   Zusatz-Kontingent ist eine Einstellung der Installation (settings.ini),
   Standard 200 (Schritt 2).
 
-### EODHD-Aufrufe (Parser 1.2.0)
+### EODHD-Aufrufe (Parser 1.2.0 und 1.3.0)
 
 | Zweck | Endpunkt | Parsing-Typ | Ergebnis in ParserInfoState |
 | --- | --- | --- | --- |
 | Ticker zu einer ISIN | /api/search/ISIN | EodhdSearch | tickerSearchHits |
 | Kontingent | /api/user | EodhdUserStatus | apiUserStatus |
 | Tageswerte (vorhanden) | /api/eod/TICKER | EodhdHistoryData | dailyValuesList, neu symbolNotFound |
+| Börsenliste (seit 1.3.0) | /api/exchanges-list/ | EodhdExchangeList | exchanges |
 
 - Die Suche liefert ein JSON-Array mit einem Eintrag je Handelslinie. Eine
   leere Liste `[]` heißt "nichts gefunden" und endet mit `Finished`, nicht
@@ -6263,10 +6264,13 @@ TickerCatalog:
 | verbraucht | unter Schwelle | Critical | rot (Fehler) |
 | Abfrage fehlgeschlagen | ohne | Critical | rot (Fehler) |
 
-Text: "EODHD-Status: 1 von 20 Abrufen heute verbraucht, noch 19 (+ 100.486
-Zusatz-Kontingent)"; ohne Zusatz-Kontingent entfällt die Klammer, bei
+Text: "EODHD-Status: Verfügbare 19 Abrufe von 20 Abrufen (+ 100.486
+Zusatzkontingent)"; ohne Zusatzkontingent entfällt die Klammer, bei
 Fehlschlag "EODHD-Status: Abfrage fehlgeschlagen.". Zahlen mit deutschem
-Tausenderpunkt.
+Tausenderpunkt. Seit v1.39.0 derselbe Wortlaut wie in den Startdialogen
+(`TickerCatalog::quotaAvailableText()`, Nessie 17.12.2026); bis v1.38.0
+lautete er "1 von 20 Abrufen heute verbraucht, noch 19 (+ 100.486
+Zusatz-Kontingent)".
 
 IsinValidator: zwei Buchstaben Länderkennung, neun Zeichen aus Ziffern und
 Großbuchstaben, eine Prüfziffer. Prüfziffer: Buchstaben in Zahlen umsetzen
@@ -6379,7 +6383,23 @@ ISIN, offene Suchen (nur mit Schlüssel), Ticker existiert nicht mehr.
 Bei freigeschalteten Start-Dialogen folgt ein gemeinsamer Hinweis
 "Datenquellen prüfen" (Text aus `buildTickerStartupMessage()`, Listen nach
 zehn Einträgen gekürzt). Mit Schlüssel wartet er auf das Kontingent, damit
-er die Zeile "Heute noch verfügbar: ..." nennen kann. Sind die Tages-Abrufe
+er es nennen kann (seit v1.39.0 in einer eigenen Gruppenbox, siehe unten).
+
+Aufbau der Startdialoge "Datenquellen prüfen" und "EODHD-Börsenliste"
+(Nessie 17.12.2026): eine Gruppenbox "Hinweis" mit dem eigentlichen Hinweis
+und, sobald ein EODHD-Schlüssel hinterlegt ist, eine Gruppenbox
+"EODHD-Status". Deren Inhalt ist der Text der Zeile "EODHD-Status: ..." im
+Status-Log ohne den Vorsatz (`TickerCatalog::quotaStatusText()`), also auch
+"Abfrage fehlgeschlagen.". Ist das Kontingent normal, hat er die Farbe des
+übrigen Texts; nur die Warnfarben (orange, rot) kommen vom Status-Log
+(`MainWindow::quotaColor()`). Die Boxen baut
+`OwnMessageBox::createSectionBox()`; OwnMessageBox nimmt sie als Liste von
+`OwnMessageBox::Section` (Titel, Text, Farbe) entgegen, die Frage steht
+darunter. Jedes Textfeld bekommt eine feste Breite und die Höhe für diese
+Breite, weil umbrechender Text in verschachtelten Layouts sonst zu wenig
+Höhe bekam und abgeschnitten wurde; mit Gruppenboxen bekommt das Layout
+der OwnMessageBox `QLayout::SetMinimumSize`, damit der Dialog nie schmaler
+als die Boxen wird. Sind die Tages-Abrufe
 verbraucht und kein Zusatz-Kontingent übrig, und betrifft der Hinweis nur
 offene Suchen, kommt kein Dialog (F1). Gibt es offene Suchen und Kontingent,
 öffnet "Ticker-Liste aktualisieren" den Dialog "API-Einstellungen" auf dem
@@ -6443,6 +6463,81 @@ MainWindow reicht seinen QNetworkAccessManager über
 `setNetworkAccessManager()` an beide Dialoge weiter (Test-Naht wie bei den
 Kursabrufen).
 
+### Erweiterung: Börsennamen und Auswahl im Reiter EODHD (v1.39.0)
+
+Wunsch und Festlegungen Nessie 16. und 17.12.2026.
+
+#### Börsenliste und Tooltip
+
+`ExchangeCatalog` (app/utils) hält die Antwort von `/api/exchanges-list`
+(Code, voller Name, MIC, Land, Währung) als Datei `eodhd-exchanges.json`
+neben der settings.ini. Sie gehört zur Installation, nicht zum Portfolio,
+und ist deshalb auch ohne geöffnetes Portfolio da. Geschrieben wird mit
+QSaveFile, so dass eine halb geschriebene Datei nie die alte ersetzt. Ein
+Exemplar je Prozess; es liest die Datei beim ersten Zugriff und neu, wenn
+sich der Pfad ändert (andere INI).
+
+`EodhdExchangeListQuery` lädt die Liste (Parser 1.3.0, `EodhdExchangeList`)
+und speichert sie. Der Aufruf kostet bei EODHD einen Abruf (Nessies Test,
+17.12.2026); geladen wird deshalb nur auf Wunsch:
+
+- Knopf "Börsenliste laden" im Reiter EODHD (auch ohne Portfolio, mit
+  Schlüssel), daneben "Börsenliste: 72 Börsen, Stand ..." bzw. "nicht
+  geladen".
+- Fehlt die Datei und ist ein Schlüssel hinterlegt, schreibt MainWindow beim
+  Start einen Eintrag ins Status-Log und fragt bei freigeschalteten
+  Start-Dialogen, ob die Liste jetzt geladen werden soll. Bei "Nein" wird
+  beim nächsten Start wieder gefragt, weil die Namen gebraucht werden.
+- Die Frage wartet wie der Hinweis "Datenquellen prüfen" auf das
+  Kontingent und kommt nach ihm. Ist das Kontingent erschöpft, kommt keine
+  Frage, nur ein Eintrag im Status-Log.
+- Aufbau (Nessie 17.12.2026): Gruppenbox "Hinweis" mit "Die Liste der Börsen
+  von EODHD ist noch nicht geladen. / Sie liefert die ausgeschriebenen
+  Börsenplatznamen.", Gruppenbox "EODHD-Status" mit dem Kontingent, darunter
+  die Frage "Jetzt laden? Das Laden kostet einen Abruf Ihres Kontingents."
+
+Tooltip je Ticker (`ExchangeCatalog::tickerTooltip()`), in der Auswahlliste
+der Aktien-Dialoge und in der Dropdown-Liste des Grids:
+
+@code
+EUNL.XETRA
+Börse: XETRA Stock Exchange
+Währung: EUR · Art: ETF
+Letzter Schlusskurs: 124,33 (15.12.2026)
+@endcode
+
+Ohne Liste steht bei der Börse der Code mit dem Hinweis "Börsenliste nicht
+geladen", ein unbekannter Code mit "nicht in der Börsenliste". Das Land
+speichert share_tickers nicht, deshalb gibt es ohne Liste nur den Code. Die
+Namen sind englisch (offener Punkt "Börsennamen auf Deutsch").
+
+#### Ticker im Grid wählen
+
+Die Übersicht im Reiter EODHD hat die Spalte "Gefundene Ticker" mit einer
+Dropdown-Liste je Papier, sortiert wie in den Dialogen, Fremdwährung mit
+Währung im Text. Damit ist die Festlegung F4 (gewählt wird nur in den
+Aktien-Dialogen) für diesen Fall aufgehoben.
+
+- Wählbar nur bei Papieren, deren Tageswerte schon über EODHD mit Kürzel
+  kommen (`OverviewRow::selectable`). Bei allen anderen, auch EODHD mit
+  "eigene URL", ist die Liste nur zum Ansehen: geschlossen zeigt sie die
+  Anzahl ("6 Ticker"), eine Auswahl springt zurück. Die eigene URL bleibt
+  unverändert.
+- Ein gespeichertes Kürzel, das nicht mehr in der Liste steht, steht oben
+  "(existiert nicht mehr)", wie im Dialog.
+- Gewählte Ticker sind offen, bis "Speichern" geklickt wird: "Gewählt" zeigt
+  fett "alt → neu", darunter die Zahl der offenen Änderungen. Wählt man das
+  gespeicherte Kürzel wieder, ist die Änderung weg.
+- "Speichern" fragt immer erst nach, mit der Liste aller Änderungen ("SAP SE:
+  SAP.F → SAP.XETRA"). "Nein" speichert gar nichts, auch keine anderen
+  Einstellungen, und der Dialog bleibt offen. "Ja" stellt jede Aktie um,
+  deren Tageswerte noch über EODHD mit dem alten Kürzel kommen
+  (`TickerListPanel::applyPendingChanges()`); was inzwischen anders ist,
+  bleibt. Die Abfrage läuft über `ApiSettingsForm::setConfirmHandler()`,
+  Standard OwnMessageBox::question(); Tests setzen eine Funktion.
+- Je umgestellter Aktie eine Zeile im Status-Log; MainWindow baut danach die
+  Tabellen neu auf.
+
 ## Offene Punkte
 
 ### Übersicht und Priorität (Stand 16.12.2026)
@@ -6474,6 +6569,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 | Aktien ohne verfügbare Tageswert-Quelle dauerhaft ausnehmen | Feature | Ruht | Der Fall tritt in einem realen Depot auf |
 | Übersetzung ist vollständig offen | Feature | Ruht | Entscheidung, ob Englisch ein Ziel ist |
 | Spin-offs und Kapitalmaßnahmen mit Barkomponente | Feature | Ruht | Bewusst nicht abgedeckt; erst bei einem realen Fall |
+| Börsennamen auf Deutsch: Namen der EODHD-Börsenliste übersetzen | Feature | Niedrig | Angelegt 17.12.2026 mit v1.39.0; bis dahin zeigen die Tooltips die englischen Namen von EODHD (Nessie: vorerst kein Problem, später eine saubere Lösung) |
 | Fremdwährung umrechnen: Tageswerte in USD, GBX o. Ä. in EUR | Feature | Niedrig | Angelegt 16.12.2026 mit v1.36.1; bis dahin nur die Währungswarnung der Ticker-Liste; Einstufung vorläufig, von Nessie zu bestätigen |
 | Farben zentral und benannt: positive/negative Werte, Hinweise, Fehler | Refactor | Niedrig | Angelegt 14.12.2026; Einstufung von Nessie bestätigt; vorher die Grundsatzfrage "Log-Farben oder eigene Anzeigefarben" klären (siehe Abschnitt) |
 | Manuelles Theme, GitHub-Release-Automatisierung, konfigurierbare Locale | Backlog-Idee | Ruht | Keine konkrete Anfrage |
@@ -6482,6 +6578,20 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
+
+### Börsennamen auf Deutsch (offen, 17.12.2026)
+
+Anlass (Nessie, 17.12.2026): Die Tooltips der Ticker nennen die Börse mit
+dem Namen aus `/api/exchanges-list` von EODHD, und der ist englisch ("XETRA
+Stock Exchange", "USA Stocks"). Nessie wählte diese Quelle (statt einer
+festen deutschen Tabelle) und will die Übersetzung später sauber lösen.
+
+Offene Fragen vor dem Entwurf:
+
+- Feste deutsche Namen je Code im Code oder als eigene Datei, mit dem
+  EODHD-Namen als Rückfall für unbekannte Codes?
+- Oder über das Übersetzungssystem von Qt, falls die Anwendung ohnehin
+  übersetzt wird (offener Punkt "Übersetzung ist vollständig offen")?
 
 ### Fremdwährung umrechnen (offen, 16.12.2026)
 

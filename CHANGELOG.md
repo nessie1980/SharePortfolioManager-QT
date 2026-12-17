@@ -8,6 +8,43 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.39.0] - 2026-12-17
+
+Erweiterung der Ticker-Liste je ISIN (EODHD): ausgeschriebene Börsennamen und
+Auswahl der Ticker im Reiter EODHD.
+
+### Added
+
+- Tooltip je Ticker in der Auswahlliste von "Aktie hinzufügen"/"Aktie
+  editieren" und im Grid des Reiters EODHD: Kürzel, Börse ausgeschrieben,
+  Währung und Art, letzter Schlusskurs.
+- EODHD-Börsenliste (`/api/exchanges-list`) als Datei `eodhd-exchanges.json`
+  neben der settings.ini; Knopf "Börsenliste laden" im Reiter EODHD. Fehlt die
+  Datei und ist ein EODHD-Schlüssel hinterlegt, fragt die Anwendung bei jedem
+  Start, ob sie jetzt geladen werden soll.
+- Grid im Reiter EODHD: Spalte "Gefundene Ticker" mit Dropdown je Papier.
+  Bei Papieren, deren Tageswerte schon über EODHD mit Kürzel kommen, lässt
+  sich der Ticker dort wählen; "Speichern" stellt nach einer
+  Sicherheitsabfrage alle geänderten Papiere um. Bei allen anderen Papieren
+  (auch EODHD mit eigener URL) ist die Liste nur zum Ansehen.
+- Startdialoge "Datenquellen prüfen" und "EODHD-Börsenliste" mit den
+  Gruppenboxen "Hinweis" und "EODHD-Status". Der Status hat denselben
+  Wortlaut wie die Zeile im Status-Log, bei Warnung orange bzw. rot, sonst
+  in der Textfarbe. Die Frage zur Börsenliste wartet dafür auf das
+  Kontingent und entfällt, wenn es erschöpft ist. `OwnMessageBox` nimmt
+  dafür Gruppenboxen (Titel, Text, Farbe) entgegen.
+- Neue Klassen `ExchangeCatalog` und `EodhdExchangeListQuery`, Test
+  `tst_exchangecatalog`; Erweiterungen in `tst_parser`, `tst_ownmessagebox`,
+  `tst_tickercatalog`, `tst_apisettingsform`, `tst_shareaddform` und
+  `tst_mainwindow`.
+
+### Changed
+
+- Die Zeile "EODHD-Status: ..." im Status-Log und im Reiter EODHD hat
+  denselben Wortlaut wie die Startdialoge (bisher "1 von 20 Abrufen heute
+  verbraucht, noch 19 (+ ... Zusatz-Kontingent)").
+- Parser 1.2.0 -> 1.3.0: Parsing-Typ `EodhdExchangeList`.
+
 ## [1.38.0] - 2026-12-16
 
 Ticker-Liste je ISIN (EODHD), Schritt 3 von 3: Auswahl in den

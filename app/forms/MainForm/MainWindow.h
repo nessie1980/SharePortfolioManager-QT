@@ -41,6 +41,7 @@
 
 class QNetworkAccessManager;
 class EodhdUserStatusQuery;
+class EodhdExchangeListQuery;
 
 /**
  * @brief Main application window.
@@ -325,13 +326,26 @@ public:
      * @param overview         Übersicht aus TickerListPanel::loadOverview().
      * @param includeSearches  Offene Suchen erwähnen (nur mit Schlüssel).
      * @param quotaExhausted   Kontingent heute erschöpft: Hinweis statt Angebot.
-     * @param quotaLine        "Heute noch verfügbar: ..." oder leer.
-     * @return Fertiger Text, oder leer, wenn nichts zu melden ist.
+     * @return Fertiger Text, oder leer, wenn nichts zu melden ist. Die Zeile
+     *         zum Kontingent steht seit v1.39.0 nicht mehr im Text, sondern
+     *         farbig darunter (showTickerStartupHint()).
      */
     static QString buildTickerStartupMessage(const TickerCatalog::Overview& overview,
                                              bool includeSearches,
-                                             bool quotaExhausted,
-                                             const QString& quotaLine);
+                                             bool quotaExhausted);
+
+    /**
+     * @brief Farbe der Kontingent-Zeile in den Startdialogen (v1.39.0).
+     *
+     * Nur die Warnfarben wie bei "EODHD-Status: ..." im Status-Log (nach
+     * TickerCatalog::quotaLevel() mit der Warnschwelle aus den
+     * Einstellungen, Farben aus den Log-Farben). Ist alles normal, eine
+     * ungültige Farbe: die Zeile hat dann die Farbe des übrigen Texts
+     * (Nessie 17.12.2026). Als `public static` herausgezogen, damit die
+     * Zuordnung ohne modalen Dialog prüfbar ist.
+     */
+    static QColor quotaColor(bool quotaOk, int usedToday, int dailyRateLimit,
+                             qint64 extraLimit);
 
     /**
      * @brief Baut den Text des Hinweises zur Depotnummer-Migration.
@@ -648,6 +662,29 @@ private:
      * Dialog.
      */
     void queryEodhdStatus();
+
+    /**
+     * @brief Fehlt die EODHD-Börsenliste (eodhd-exchanges.json) und ist ein
+     * Schlüssel hinterlegt, ein Eintrag im Status-Log und bei jedem Start die
+     * Frage, ob sie jetzt geladen werden soll (v1.39.0, Nessie 17.12.2026).
+     *
+     * Die Frage wartet auf das Kontingent (onEodhdStatusQueried()), weil sie
+     * die verfügbaren Abrufe nennt; kommt nach dem Starthinweis der
+     * Ticker-Liste.
+     */
+    void checkExchangeListAtStartup();
+
+    /**
+     * @brief Stellt die Frage zur Börsenliste (v1.39.0).
+     *
+     * Mit bekanntem Kontingent steht darunter "Verfügbare ... Abrufe",
+     * farbig wie die Zeile im Status-Log. Ist das Kontingent erschöpft,
+     * kommt keine Frage, nur ein Eintrag im Status-Log.
+     * @param quotaOk  true, wenn das Kontingent bekannt ist.
+     */
+    void showExchangeListQuestion(bool quotaOk, int usedToday, int dailyRateLimit,
+                                  qint64 extraLimit);
+
 
     /**
      * @brief Meldungen von "Ticker suchen", "Liste neu laden" und "Testabruf"
@@ -1161,6 +1198,12 @@ private:
     void addStatusMessage(const QString& message,
                           MessageType type = MessageType::Info);
 
+    /// Farbe einer Meldungsart aus den Log-Farben der Einstellungen.
+    static QColor messageColor(MessageType type);
+
+    /// Meldungsart der Kontingent-Zeile nach TickerCatalog::quotaLevel().
+    static MessageType quotaMessageType(TickerCatalog::QuotaLevel level);
+
     // ── Toolbar ───────────────────────────────────────────────────────────
     QToolBar*     m_toolBar               = nullptr;
 
@@ -1236,8 +1279,13 @@ private:
     /// EODHD-Statusabfrage (v1.37.0), in initialize() angelegt.
     EodhdUserStatusQuery*  m_eodhdStatusQuery = nullptr;
 
+    /// Abfrage der EODHD-Börsenliste (v1.39.0), in initialize() angelegt.
+    EodhdExchangeListQuery* m_exchangeListQuery = nullptr;
+
     /// Starthinweis Ticker-Liste wartet auf das Kontingent (v1.37.0).
     bool                    m_tickerHintPending = false;
+    /// Frage zur Börsenliste wartet auf das Kontingent (v1.39.0).
+    bool                    m_exchangeQuestionPending = false;
     /// Übersicht für den Starthinweis, von checkTickerListAtStartup() gefüllt.
     TickerCatalog::Overview m_tickerHintOverview;
 

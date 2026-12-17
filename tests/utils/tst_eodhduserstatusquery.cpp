@@ -36,7 +36,10 @@ private:
             outcome.ok     = ok;
             outcome.status = status;
         });
-        QTest::qWaitFor([&] { return outcome.done; }, 2000);
+        // Ergebnis von qWaitFor() nicht verwerfen ([[nodiscard]] seit Qt 6):
+        // bei Zeitüberschreitung bleibt outcome.done false, die Tests prüfen das.
+        if (!QTest::qWaitFor([&] { return outcome.done; }, 2000))
+            qWarning("EodhdUserStatusQuery: keine Antwort innerhalb von 2 s");
         QObject::disconnect(conn);
         return outcome;
     }

@@ -34,11 +34,13 @@ qt_add_executable(tst_mainwindow tst_mainwindow.cpp
     ../../app/forms/ApiSettingsForm/ApiSettingsForm.cpp
     ../../app/forms/ApiSettingsForm/TickerListPanel.h
     ../../app/forms/ApiSettingsForm/TickerListPanel.cpp
+    ../../app/utils/EodhdExchangeListQuery.cpp
     ../../app/forms/ShareAddForm/ModelShareAdd.cpp
     ../../app/forms/ShareAddForm/PresenterShareAdd.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp
     ../../app/widgets/DataSourceEditor.h
     ../../app/widgets/DataSourceEditor.cpp
+    ../../app/utils/ExchangeCatalog.cpp
     ../../app/forms/ShareEditForm/IViewShareEdit.h
     ../../app/forms/ShareEditForm/IModelShareEdit.h
     ../../app/forms/ShareEditForm/ModelShareEdit.h
@@ -425,6 +427,7 @@ qt_add_executable(tst_shareaddform tst_shareaddform.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp
     ../../app/widgets/DataSourceEditor.h
     ../../app/widgets/DataSourceEditor.cpp
+    ../../app/utils/ExchangeCatalog.cpp
     # Ticker-Auswahl EODHD im DataSourceEditor (v1.38.0)
     ../../app/repositories/ShareTickerRepository.cpp
     ../../app/utils/TickerCatalog.cpp
@@ -521,6 +524,7 @@ qt_add_executable(tst_shareeditform tst_shareeditform.cpp
     ../../app/forms/ShareEditForm/ViewShareEdit.cpp
     ../../app/widgets/DataSourceEditor.h
     ../../app/widgets/DataSourceEditor.cpp
+    ../../app/utils/ExchangeCatalog.cpp
     # Ticker-Auswahl EODHD im DataSourceEditor (v1.38.0)
     ../../app/repositories/ShareTickerRepository.cpp
     ../../app/utils/TickerCatalog.cpp
@@ -736,6 +740,7 @@ qt_add_executable(tst_apisettingsform tst_apisettingsform.cpp
     ../../app/forms/ApiSettingsForm/ApiSettingsForm.cpp
     ../../app/forms/ApiSettingsForm/TickerListPanel.h
     ../../app/forms/ApiSettingsForm/TickerListPanel.cpp
+    ../../app/utils/EodhdExchangeListQuery.cpp
     ../../app/config/AppSettings.cpp
     ../../app/IconProvider.cpp
     # Seit v1.37.0 (Gruppe "Ticker-Liste"): Übersicht aus der Datenbank,
@@ -746,6 +751,10 @@ qt_add_executable(tst_apisettingsform tst_apisettingsform.cpp
     ../../app/utils/TickerCatalog.cpp
     ../../app/utils/EodhdUserStatusQuery.cpp
     ../../app/utils/TickerListUpdater.cpp
+    # v1.39.0: Börsenliste und Sicherheitsabfrage beim Umstellen der Ticker.
+    ../../app/utils/ExchangeCatalog.cpp
+    ../../app/forms/OwnMessageBoxForm/OwnMessageBox.h
+    ../../app/forms/OwnMessageBoxForm/OwnMessageBox.cpp
     ../parser/FakeNetworkAccessManager.h
     ../parser/FakeNetworkAccessManager.cpp
     ${FORM_TEST_RESOURCES}
@@ -1436,11 +1445,13 @@ qt_add_executable(tst_backupform tst_backupform.cpp
     ../../app/forms/ApiSettingsForm/ApiSettingsForm.cpp
     ../../app/forms/ApiSettingsForm/TickerListPanel.h
     ../../app/forms/ApiSettingsForm/TickerListPanel.cpp
+    ../../app/utils/EodhdExchangeListQuery.cpp
     ../../app/forms/ShareAddForm/ModelShareAdd.cpp
     ../../app/forms/ShareAddForm/PresenterShareAdd.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp
     ../../app/widgets/DataSourceEditor.h
     ../../app/widgets/DataSourceEditor.cpp
+    ../../app/utils/ExchangeCatalog.cpp
     ../../app/forms/ShareEditForm/IViewShareEdit.h
     ../../app/forms/ShareEditForm/IModelShareEdit.h
     ../../app/forms/ShareEditForm/ModelShareEdit.h

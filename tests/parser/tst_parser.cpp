@@ -1102,6 +1102,83 @@ private slots:
         QCOMPARE(lastState.httpStatusCode, 401);
         QVERIFY(!lastState.symbolNotFound);
     }
+
+    // ── EODHD-Börsenliste (Parser 1.3.0) ──────────────────────────────────
+
+    static QByteArray eodhdExchangesJson()
+    {
+        // Aufbau laut EODHD-Doku (/api/exchanges-list), gekürzt.
+        return QByteArrayLiteral(R"JSON([
+            {"Name":"USA Stocks","Code":"US","OperatingMIC":"XNAS, XNYS, OTCM","Country":"USA","Currency":"USD","CountryISO2":"US","CountryISO3":"USA"},
+            {"Name":"XETRA Stock Exchange","Code":"XETRA","OperatingMIC":"XETR","Country":"Germany","Currency":"EUR","CountryISO2":"DE","CountryISO3":"DEU"},
+            {"Name":"Europe Fund Virtual Exchange","Code":"EUFUND","OperatingMIC":null,"Country":"Unknown","Currency":"EUR","CountryISO2":"","CountryISO3":""},
+            {"Name":"ohne Code","Code":"","Country":"Germany"}
+        ])JSON");
+    }
+
+    void test_eodhd_exchangeList_json_readsEntries_skipsWithoutCode()
+    {
+        const auto list = JsonObjects::Eodhd::ExchangeList::fromJson(eodhdExchangesJson());
+        QVERIFY(list.isValid());
+        QCOMPARE(list.exchanges.size(), 3);
+        QCOMPARE(list.exchanges.at(1).code, QStringLiteral("XETRA"));
+        QCOMPARE(list.exchanges.at(1).name, QStringLiteral("XETRA Stock Exchange"));
+        QCOMPARE(list.exchanges.at(1).operatingMic, QStringLiteral("XETR"));
+        QCOMPARE(list.exchanges.at(1).country, QStringLiteral("Germany"));
+        QCOMPARE(list.exchanges.at(1).currency, QStringLiteral("EUR"));
+        QVERIFY(list.exchanges.at(2).operatingMic.isEmpty());   // null
+    }
+
+    void test_eodhd_exchangeList_json_errorBodies_areInvalid()
+    {
+        QVERIFY(!JsonObjects::Eodhd::ExchangeList::fromJson("Unauthenticated").isValid());
+        QVERIFY(!JsonObjects::Eodhd::ExchangeList::fromJson(R"JSON({"message":"x"})JSON").isValid());
+        QVERIFY(JsonObjects::Eodhd::ExchangeList::fromJson("[]").isValid());
+    }
+
+    void test_webMode_eodhdExchangeList_finishes_viaFakeNetwork()
+    {
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/exchanges-list/?fmt=json");
+        const QUrl requestUrl("https://eodhd.com/api/exchanges-list/?fmt=json&api_token=secret-key");
+        fakeNam.setResponse(requestUrl, eodhdExchangesJson());
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QStringLiteral("secret-key"), "UTF-8",
+                                              ParsingType::EodhdExchangeList,
+                                              QStringLiteral("api_token")));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+
+        QCOMPARE(lastState.lastErrorCode, ParserErrorCode::Finished);
+        QCOMPARE(lastState.exchanges.size(), 3);
+        QVERIFY(!parser.isBusy());
+    }
+
+    void test_webMode_eodhdExchangeList_errorText_reportsJsonError_viaFakeNetwork()
+    {
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        const QUrl url("https://eodhd.com/api/exchanges-list/?fmt=json");
+        fakeNam.setResponse(url, QByteArrayLiteral("Unauthenticated"));
+
+        Parser parser(&fakeNam);
+        parser.setParsingValues(ParsingValues(url, QString(), "UTF-8",
+                                              ParsingType::EodhdExchangeList));
+        ParserInfoState lastState;
+        connect(&parser, &Parser::parserUpdated, [&](const ParserInfoState& s) {
+            lastState = s;
+        });
+        QSignalSpy spy(&parser, &Parser::parserUpdated);
+        QVERIFY(parser.startParsing());
+        QVERIFY(spy.wait(1000));
+        QCOMPARE(lastState.lastErrorCode, ParserErrorCode::JsonError);
+        QCOMPARE(lastState.providerMessage, QStringLiteral("Unauthenticated"));
+    }
 };
 
 QTEST_MAIN(TestParser)

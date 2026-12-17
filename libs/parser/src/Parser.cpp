@@ -185,6 +185,9 @@ void Parser::onDownloadFinished()
     case ParsingType::EodhdUserStatus:
         doEodhdUserStatusParsing(rawData);
         break;
+    case ParsingType::EodhdExchangeList:
+        doEodhdExchangeListParsing(rawData);
+        break;
     }
 }
 
@@ -546,6 +549,22 @@ void Parser::doEodhdUserStatusParsing(const QByteArray& data)
     }
 
     m_infoState.apiUserStatus = status;
+    finish();
+}
+
+void Parser::doEodhdExchangeListParsing(const QByteArray& data)
+{
+    const auto list = JsonObjects::Eodhd::ExchangeList::fromJson(data);
+
+    if (!list.isValid()) {
+        // Reset m_busy before emitting — see finish().
+        m_infoState.providerMessage = maskApiKey(extractProviderMessage(data));
+        m_busy = false;
+        setState(ParserErrorCode::JsonError, 0);
+        return;
+    }
+
+    m_infoState.exchanges = list.exchanges;
     finish();
 }
 

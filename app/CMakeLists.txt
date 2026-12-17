@@ -101,6 +101,11 @@ set(APP_SOURCES
     utils/EodhdUserStatusQuery.cpp
     utils/TickerListUpdater.h
     utils/TickerListUpdater.cpp
+    # EODHD-Börsenliste (v1.39.0): Datei eodhd-exchanges.json und Abruf.
+    utils/ExchangeCatalog.h
+    utils/ExchangeCatalog.cpp
+    utils/EodhdExchangeListQuery.h
+    utils/EodhdExchangeListQuery.cpp
     utils/SplitPriceJumpDetector.h
     utils/SplitPriceJumpDetector.cpp
     utils/SplitAudit.h

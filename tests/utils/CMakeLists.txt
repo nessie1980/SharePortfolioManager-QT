@@ -620,3 +620,28 @@ target_link_libraries(tst_tickerlistupdater
 set_target_properties(tst_tickerlistupdater PROPERTIES AUTOMOC ON)
 
 add_test(NAME tst_tickerlistupdater COMMAND tst_tickerlistupdater)
+
+# ── ExchangeCatalog / EodhdExchangeListQuery tests ──────────────────────────────
+# EODHD-Börsenliste (v1.39.0): Datei eodhd-exchanges.json, Börsennamen und
+# Tooltip der Ticker, Abruf über das Fake-Netz aus tests/parser. AppSettings
+# nur wegen des Standardpfads neben der settings.ini (Tests setzen ihn selbst).
+qt_add_executable(tst_exchangecatalog tst_exchangecatalog.cpp
+    ../../app/utils/ExchangeCatalog.cpp
+    ../../app/utils/EodhdExchangeListQuery.cpp
+    ../../app/config/AppSettings.cpp
+    ../parser/FakeNetworkAccessManager.h
+    ../parser/FakeNetworkAccessManager.cpp
+)
+
+target_include_directories(tst_exchangecatalog
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../libs/parser/src
+)
+
+target_link_libraries(tst_exchangecatalog
+    PRIVATE Qt6::Test Qt6::Core Qt6::Gui Qt6::Network Parser
+)
+
+set_target_properties(tst_exchangecatalog PROPERTIES AUTOMOC ON)
+
+add_test(NAME tst_exchangecatalog COMMAND tst_exchangecatalog)

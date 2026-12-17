@@ -7,10 +7,15 @@
 #include "../../repositories/ShareRepository.h"
 #include "../../repositories/ShareTickerRepository.h"
 #include "../../utils/EodhdUserStatusQuery.h"
+#include "../../utils/EodhdExchangeListQuery.h"
+#include "../../utils/ExchangeCatalog.h"
 #include "../../utils/IsinValidator.h"
 #include "../../utils/TickerListUpdater.h"
+#include "../../IconProvider.h"
 
 #include <QDateTime>
+#include <QComboBox>
+#include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -30,7 +35,7 @@ static_assert(AppSettings::kDefaultEodhdExtraLimitWarning == TickerCatalog::kDef
 
 namespace {
 
-enum Column { ColName = 0, ColIsin, ColChosen, ColCurrency, ColSearched, ColHint, ColCount };
+enum Column { ColName = 0, ColIsin, ColChosen, ColFound, ColCurrency, ColSearched, ColHint, ColCount };
 
 QString provider()
 {
@@ -88,7 +93,8 @@ TickerListPanel::TickerListPanel(bool portfolioOpen, QWidget* parent)
     m_table = new QTableWidget(0, ColCount, this);
     m_table->setObjectName(QStringLiteral("tickerTable"));
     m_table->setHorizontalHeaderLabels({ tr("Aktie"), tr("ISIN"), tr("Gewählt"),
-                                         tr("Whg"), tr("Gesucht"), tr("Hinweis") });
+                                         tr("Gefundene Ticker"), tr("Whg"), tr("Gesucht"),
+                                         tr("Hinweis") });
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -97,6 +103,12 @@ TickerListPanel::TickerListPanel(bool portfolioOpen, QWidget* parent)
     m_table->horizontalHeader()->setSectionResizeMode(ColHint, QHeaderView::Stretch);
     m_table->setMinimumHeight(180);
     layout->addWidget(m_table, 1);
+
+    // Offene Auswahl im Grid (v1.39.0), übernommen mit "Speichern".
+    m_pendingLabel = new QLabel(this);
+    m_pendingLabel->setObjectName(QStringLiteral("tickerPendingLabel"));
+    m_pendingLabel->setWordWrap(true);
+    layout->addWidget(m_pendingLabel);
 
     // ── Läufe ────────────────────────────────────────────────────────────
     auto* buttons = new QHBoxLayout;
@@ -121,6 +133,21 @@ TickerListPanel::TickerListPanel(bool portfolioOpen, QWidget* parent)
     m_runLabel->setWordWrap(true);
     layout->addWidget(m_runLabel);
 
+    // ── Börsenliste (v1.39.0) ─────────────────────────────────────────────
+    auto* exchangeRow = new QHBoxLayout;
+    m_exchangeLabel = new QLabel(this);
+    m_exchangeLabel->setObjectName(QStringLiteral("exchangeListLabel"));
+    m_exchangeLabel->setWordWrap(true);
+    m_btnLoadExchanges = new QPushButton(tr("Börsenliste laden"), this);
+    m_btnLoadExchanges->setObjectName(QStringLiteral("btnLoadExchangeList"));
+    m_btnLoadExchanges->setToolTip(
+        tr("Lädt die Liste der Börsen von EODHD (ausgeschriebene Namen für die Tooltips) "
+           "und speichert sie als %1 neben der settings.ini. Kostet einen EODHD-Abruf.").arg(ExchangeCatalog::fileName()));
+    exchangeRow->addWidget(m_exchangeLabel, 1);
+    exchangeRow->addWidget(m_btnLoadExchanges, 0);
+    layout->addLayout(exchangeRow);
+    connect(m_btnLoadExchanges, &QPushButton::clicked, this, &TickerListPanel::loadExchangeList);
+
     connect(m_btnUpdateOpen, &QPushButton::clicked, this,
             [this]() { startRun(TickerCatalog::SearchScope::Open); });
     connect(m_btnUpdateAll, &QPushButton::clicked, this,
@@ -129,6 +156,7 @@ TickerListPanel::TickerListPanel(bool portfolioOpen, QWidget* parent)
 
     reloadOverview();
     showQuota();
+    updateExchangeLabel();
     updateButtons();
 }
 
@@ -147,6 +175,19 @@ void TickerListPanel::startServices(QNetworkAccessManager* networkManager)
 
     connect(m_quotaQuery, &EodhdUserStatusQuery::finished,
             this, &TickerListPanel::onQuotaQueried);
+
+    m_exchangeQuery = networkManager ? new EodhdExchangeListQuery(networkManager, this)
+                                     : new EodhdExchangeListQuery(this);
+    connect(m_exchangeQuery, &EodhdExchangeListQuery::finished, this,
+            [this](bool ok, int count, const QString& error) {
+        const QString text = EodhdExchangeListQuery::describe(ok, count, error);
+        setRunText(text, ok ? 5 : 3);
+        m_runSummaries.append(text);
+        updateExchangeLabel();
+        reloadOverview();   // Tooltips mit den neuen Namen
+        updateButtons();
+        queryQuota();
+    });
 
     connect(m_updater, &TickerListUpdater::progress, this,
             [this](int done, int total, const QString& isin) {
@@ -265,16 +306,28 @@ void TickerListPanel::reloadOverview()
         const QString searched = r.searchedAt.isValid()
             ? r.searchedAt.toLocalTime().toString(QStringLiteral("dd.MM.yyyy"))
             : QStringLiteral("—");
+        // "Gewählt": bei offener Auswahl "alt → neu" (v1.39.0).
+        QString chosenText = r.chosen.isEmpty() ? QStringLiteral("—") : r.chosen;
+        if (m_pending.contains(r.guid))
+            chosenText = QStringLiteral("%1 → %2").arg(r.chosen, m_pending.value(r.guid));
         const QStringList cells = {
             r.name,
             r.isin.isEmpty() ? QStringLiteral("—") : r.isin,
-            r.chosen.isEmpty() ? QStringLiteral("—") : r.chosen,
+            chosenText,
+            r.tickers.isEmpty() ? QStringLiteral("—") : QString(),
             r.currency.isEmpty() ? QStringLiteral("—") : r.currency,
             searched,
             r.hintText
         };
         for (int col = 0; col < ColCount; ++col)
             m_table->setItem(row, col, new QTableWidgetItem(cells.at(col)));
+        if (m_pending.contains(r.guid)) {
+            QFont bold = m_table->item(row, ColChosen)->font();
+            bold.setBold(true);
+            m_table->item(row, ColChosen)->setFont(bold);
+        }
+        if (!r.tickers.isEmpty())
+            m_table->setCellWidget(row, ColFound, buildTickerCombo(r));
 
         using H = TickerCatalog::RowHint;
         if (r.hint == H::NeverSearched || r.hint == H::NeedsSearch || r.hint == H::NoHits)
@@ -283,6 +336,7 @@ void TickerListPanel::reloadOverview()
             m_table->item(row, ColHint)->setForeground(alertColor);
     }
     m_table->setEnabled(true);
+    updatePendingLabel();
 }
 
 TickerCatalog::Overview TickerListPanel::loadOverview()
@@ -291,6 +345,7 @@ TickerCatalog::Overview TickerListPanel::loadOverview()
     QStringList isins;
     for (const ShareObject& share : ShareRepository().findAll()) {
         TickerCatalog::ShareRef ref;
+        ref.guid           = share.guid();
         ref.name           = share.name();
         ref.isin           = share.isin();
         ref.dailySymbol    = share.dailyValuesSymbol();
@@ -398,6 +453,9 @@ void TickerListPanel::updateButtons()
     m_btnUpdateOpen->setEnabled(canRun);
     m_btnUpdateAll->setEnabled(canRun);
     m_btnCancelRun->setEnabled(running);
+    // Börsenliste gehört zur Installation: auch ohne Portfolio (v1.39.0).
+    m_btnLoadExchanges->setEnabled(m_servicesStarted && !m_apiKey.isEmpty() && !running
+                                   && !(m_exchangeQuery && m_exchangeQuery->isRunning()));
 }
 
 void TickerListPanel::setRunText(const QString& text, int colorIndex)
@@ -405,4 +463,152 @@ void TickerListPanel::setRunText(const QString& text, int colorIndex)
     m_runLabel->setText(text);
     m_runLabel->setStyleSheet(QStringLiteral("color: %1;")
                                   .arg(AppSettings::instance().logColorAt(colorIndex).name()));
+}
+
+// ── Auswahl im Grid (v1.39.0) ─────────────────────────────────────────────────
+
+QComboBox* TickerListPanel::buildTickerCombo(const TickerCatalog::OverviewRow& row)
+{
+    auto* combo = new QComboBox;
+    combo->setObjectName(QStringLiteral("gridTickerCombo_") + row.guid);
+    combo->setProperty("shareGuid", row.guid);
+    const ExchangeCatalog& exchanges = ExchangeCatalog::instance();
+
+    const auto addTicker = [&](const ShareTicker& ticker) {
+        const QString text = ticker.isEuro()
+            ? ticker.symbol()
+            : tr("%1 (%2)").arg(ticker.symbol(), ticker.currency);
+        combo->addItem(text, ticker.symbol());
+        combo->setItemData(combo->count() - 1, exchanges.tickerTooltip(ticker), Qt::ToolTipRole);
+    };
+
+    if (!row.selectable) {
+        // Nur Ansicht: Platzhalter mit der Anzahl, Auswahl springt zurück.
+        combo->addItem(tr("%n Ticker", nullptr, row.tickers.size()), QString());
+        for (const ShareTicker& ticker : row.tickers)
+            addTicker(ticker);
+        combo->setToolTip(tr("Nur zum Ansehen: Die Tageswerte dieses Papiers kommen nicht "
+                             "über EODHD mit Kürzel (andere Quelle oder eigene URL)."));
+        connect(combo, QOverload<int>::of(&QComboBox::activated), combo,
+                [combo](int) { combo->setCurrentIndex(0); });
+        return combo;
+    }
+
+    const QString stored  = row.chosen;
+    const QString current = m_pending.value(row.guid, stored);
+    if (TickerCatalog::indexOfSymbol(row.tickers, stored) < 0) {
+        combo->addItem(IconProvider::icon(IconProvider::SearchFailed),
+                       tr("%1 (existiert nicht mehr)").arg(stored), stored);
+    }
+    for (const ShareTicker& ticker : row.tickers)
+        addTicker(ticker);
+
+    const int index = std::max(0, combo->findData(current));
+    combo->setCurrentIndex(index);
+    combo->setToolTip(combo->itemData(index, Qt::ToolTipRole).toString());
+
+    const QString guid = row.guid;
+    connect(combo, QOverload<int>::of(&QComboBox::activated), this,
+            [this, combo, guid, stored](int i) {
+        // Erst nach dem Signal neu aufbauen: reloadOverview() ersetzt die
+        // Combo, die gerade ihr Signal sendet.
+        const QString chosen = combo->itemData(i).toString();
+        QMetaObject::invokeMethod(this, [this, guid, stored, chosen]() {
+            onGridTickerChosen(guid, stored, chosen);
+        }, Qt::QueuedConnection);
+    });
+    return combo;
+}
+
+void TickerListPanel::onGridTickerChosen(const QString& guid, const QString& stored,
+                                         const QString& chosen)
+{
+    if (chosen.isEmpty() || chosen.compare(stored, Qt::CaseInsensitive) == 0)
+        m_pending.remove(guid);
+    else
+        m_pending.insert(guid, chosen);
+    reloadOverview();
+}
+
+bool TickerListPanel::chooseTicker(const QString& guid, const QString& symbol)
+{
+    for (const TickerCatalog::OverviewRow& row : std::as_const(m_overview.rows)) {
+        if (row.guid != guid)
+            continue;
+        if (!row.selectable || TickerCatalog::indexOfSymbol(row.tickers, symbol) < 0)
+            return false;
+        onGridTickerChosen(guid, row.chosen, symbol);
+        return true;
+    }
+    return false;
+}
+
+QList<TickerListPanel::PendingChange> TickerListPanel::pendingChanges() const
+{
+    QList<PendingChange> changes;
+    for (const TickerCatalog::OverviewRow& row : m_overview.rows) {
+        if (!m_pending.contains(row.guid))
+            continue;
+        changes.append({ row.guid, row.name, row.chosen, m_pending.value(row.guid) });
+    }
+    return changes;
+}
+
+QString TickerListPanel::describeChanges(const QList<PendingChange>& changes)
+{
+    QStringList lines;
+    for (const PendingChange& change : changes)
+        lines << QStringLiteral("%1: %2 → %3").arg(change.name, change.oldSymbol, change.newSymbol);
+    return lines.join(QLatin1Char('\n'));
+}
+
+int TickerListPanel::applyPendingChanges()
+{
+    int changed = 0;
+    ShareRepository repo;
+    for (const PendingChange& change : pendingChanges()) {
+        ShareObject share = repo.findByGuid(change.guid);
+        // Nur, was noch so ist wie beim Wählen (Nessies Vorgabe 17.12.2026:
+        // nur Papiere ändern, die schon EODHD mit Kürzel verwenden).
+        if (!share.isValid()
+            || share.dailyValuesParsingType() != ShareParsingType::ApiEodhd
+            || share.dailyValuesSymbol().compare(change.oldSymbol, Qt::CaseInsensitive) != 0)
+            continue;
+        share.setDailyValuesSymbol(change.newSymbol);
+        if (!repo.update(share))
+            return -1;
+        m_runSummaries.append(tr("Ticker-Liste: %1 umgestellt von %2 auf %3.")
+                                  .arg(change.name, change.oldSymbol, change.newSymbol));
+        ++changed;
+    }
+    m_pending.clear();
+    reloadOverview();
+    return changed;
+}
+
+void TickerListPanel::updatePendingLabel()
+{
+    const int count = m_pending.size();
+    m_pendingLabel->setVisible(count > 0);
+    m_pendingLabel->setText(tr("%n Ticker-Änderung(en) offen — werden mit \"Speichern\" übernommen.",
+                               nullptr, count));
+}
+
+// ── Börsenliste (v1.39.0) ─────────────────────────────────────────────────────
+
+void TickerListPanel::updateExchangeLabel()
+{
+    m_exchangeLabel->setText(ExchangeCatalog::instance().statusText());
+}
+
+bool TickerListPanel::loadExchangeList()
+{
+    if (!m_servicesStarted || m_apiKey.isEmpty() || !m_exchangeQuery
+        || m_exchangeQuery->isRunning())
+        return false;
+    if (!m_exchangeQuery->start(m_apiKey))
+        return false;
+    setRunText(tr("Börsenliste wird geladen …"), 1);
+    updateButtons();
+    return true;
 }

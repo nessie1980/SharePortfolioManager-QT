@@ -137,6 +137,7 @@ private:
     void doEodhdHistoryParsing(const QByteArray& data);
     void doEodhdSearchParsing(const QByteArray& data);
     void doEodhdUserStatusParsing(const QByteArray& data);
+    void doEodhdExchangeListParsing(const QByteArray& data);
 
     /// Append one trading day to m_infoState.dailyValuesList (prices rounded
     /// to 2 decimals like the OnVista/Yahoo parsers). Shared by the history

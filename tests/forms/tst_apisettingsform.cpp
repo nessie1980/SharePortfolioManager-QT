@@ -15,10 +15,13 @@
 #include "../../app/models/ShareObject.h"
 #include "../../app/repositories/ShareRepository.h"
 #include "../../app/repositories/ShareTickerRepository.h"
+#include "../../app/utils/ExchangeCatalog.h"
 #include "../../app/utils/ShareApiUrl.h"
 #include "../parser/FakeNetworkAccessManager.h"
 
 #include <QSignalSpy>
+#include <QFile>
+#include <QComboBox>
 #include <QSpinBox>
 #include <QTableWidget>
 
@@ -67,6 +70,9 @@ private slots:
         AppSettings::instance().setEodhdExtraLimitWarning(200);
         if (Database::instance().isOpen())
             Database::instance().close();
+        // Börsenliste (v1.39.0): neben der Test-INI, vor jedem Test entfernt.
+        ExchangeCatalog::instance().setFilePath(QString());
+        QFile::remove(ExchangeCatalog::defaultFilePath());
         for (ShareParsingType type : ApiSettingsForm::sources())
             for (Usage usage : { Usage::MarketPrice, Usage::DailyValues })
                 ShareApiUrl::storeTemplate(type, usage, QString());
@@ -437,8 +443,8 @@ private slots:
         dialog.startEodhdServices(&nam);
         auto* quota = child<QLabel>(dialog, QStringLiteral("tickerQuotaLabel"));
         QVERIFY(QTest::qWaitFor([&] {
-            return quota->text().startsWith(QStringLiteral("EODHD-Status: 20 von 20")); }, 2000));
-        QVERIFY2(quota->text().contains(QStringLiteral("(+ 150 Zusatz-Kontingent)")),
+            return quota->text().startsWith(QStringLiteral("EODHD-Status: Verfügbare 0 Abrufe von 20 Abrufen")); }, 2000));
+        QVERIFY2(quota->text().contains(QStringLiteral("(+ 150 Zusatzkontingent)")),
                  qPrintable(quota->text()));
 
         const QString red    = AppSettings::instance().logColorAt(3).name();
@@ -527,6 +533,148 @@ private slots:
         QVERIFY(!dialog.startTickerRun(TickerCatalog::SearchScope::All));
         QVERIFY(!dialog.tickerListPanel()->isRunning());
         Database::instance().close();
+    }
+
+    // ── Ticker im Grid wählen, Börsenliste (v1.39.0) ──────────────────────
+
+private:
+    static ShareTicker gridTicker(const QString& exchange, const QString& code,
+                                  const QString& currency)
+    {
+        ShareTicker t;
+        t.exchange = exchange;
+        t.code     = code;
+        t.currency = currency;
+        t.type     = QStringLiteral("ETF");
+        return t;
+    }
+
+    /// seedPortfolio() plus Ticker-Listen für ETF und SAP.
+    static void seedWithTickers()
+    {
+        seedPortfolio();
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        ShareTickerRepository repo;
+        QVERIFY(repo.replaceForIsin(QStringLiteral("EODHD"), QStringLiteral("IE00B4L5Y983"),
+                                    { gridTicker("LSE", "IWDA", "USD"),
+                                      gridTicker("F", "EUNL", "EUR"),
+                                      gridTicker("XETRA", "EUNL", "EUR") }, now));
+        QVERIFY(repo.replaceForIsin(QStringLiteral("EODHD"), QStringLiteral("DE0007164600"),
+                                    { gridTicker("XETRA", "SAP", "EUR") }, now));
+    }
+
+private slots:
+
+    void test_grid_selectableOnlyForEodhdWithSymbol()
+    {
+        seedWithTickers();
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+        auto* etf = child<QComboBox>(dialog, QStringLiteral("gridTickerCombo_g-etf"));
+        auto* sap = child<QComboBox>(dialog, QStringLiteral("gridTickerCombo_g-sap"));
+        QVERIFY(etf);
+        QVERIFY(sap);
+        QVERIFY(!child<QComboBox>(dialog, QStringLiteral("gridTickerCombo_g-xy")));   // keine ISIN
+
+        // ETF: EODHD mit Kürzel — wählbar, aktuell EUNL.XETRA, sortiert.
+        QCOMPARE(etf->count(), 3);
+        QCOMPARE(etf->currentData().toString(), QStringLiteral("EUNL.XETRA"));
+        QCOMPARE(etf->itemText(2), QStringLiteral("IWDA.LSE (USD)"));
+        QVERIFY(etf->itemData(0, Qt::ToolTipRole).toString().contains(QStringLiteral("Börse: ")));
+
+        // SAP: EODHD ohne Kürzel (eigene URL) — nur Ansicht.
+        QCOMPARE(sap->itemText(0), QStringLiteral("1 Ticker"));
+        QVERIFY(!dialog.tickerListPanel()->chooseTicker(QStringLiteral("g-sap"),
+                                                        QStringLiteral("SAP.XETRA")));
+        QVERIFY(dialog.tickerListPanel()->pendingChanges().isEmpty());
+        Database::instance().close();
+    }
+
+    void test_grid_choose_confirmYes_switchesShare()
+    {
+        seedWithTickers();
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+        QString asked;
+        dialog.setConfirmHandler([&](const QString& text) { asked = text; return true; });
+
+        QVERIFY(dialog.tickerListPanel()->chooseTicker(QStringLiteral("g-etf"),
+                                                       QStringLiteral("EUNL.F")));
+        QCOMPARE(dialog.tickerListPanel()->pendingChanges().size(), 1);
+        QVERIFY(!child<QLabel>(dialog, QStringLiteral("tickerPendingLabel"))->isHidden());
+        auto* table = child<QTableWidget>(dialog, QStringLiteral("tickerTable"));
+        bool arrowShown = false;
+        for (int r = 0; r < table->rowCount(); ++r)
+            arrowShown |= table->item(r, 2)->text() == QStringLiteral("EUNL.XETRA → EUNL.F");
+        QVERIFY(arrowShown);
+
+        QSignalSpy accepted(&dialog, &QDialog::accepted);
+        child<QPushButton>(dialog, QStringLiteral("btnSave"))->click();
+        QCOMPARE(accepted.count(), 1);
+        QVERIFY2(asked.contains(QStringLiteral("iShares MSCI World: EUNL.XETRA → EUNL.F")),
+                 qPrintable(asked));
+        QCOMPARE(dialog.changedShareCount(), 1);
+        QCOMPARE(ShareRepository().findByGuid(QStringLiteral("g-etf")).dailyValuesSymbol(),
+                 QStringLiteral("EUNL.F"));
+        QVERIFY(dialog.tickerRunSummaries().last().contains(QStringLiteral("umgestellt")));
+        Database::instance().close();
+    }
+
+    void test_grid_choose_confirmNo_savesNothing()
+    {
+        seedWithTickers();
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+        dialog.setConfirmHandler([](const QString&) { return false; });
+        QVERIFY(dialog.tickerListPanel()->chooseTicker(QStringLiteral("g-etf"),
+                                                       QStringLiteral("IWDA.LSE")));
+        child<QSpinBox>(dialog, QStringLiteral("tickerThresholdSpin"))->setValue(1000);
+
+        QSignalSpy accepted(&dialog, &QDialog::accepted);
+        child<QPushButton>(dialog, QStringLiteral("btnSave"))->click();
+        QCOMPARE(accepted.count(), 0);                     // Dialog bleibt offen
+        QCOMPARE(ShareRepository().findByGuid(QStringLiteral("g-etf")).dailyValuesSymbol(),
+                 QStringLiteral("EUNL.XETRA"));
+        QCOMPARE(AppSettings::instance().eodhdExtraLimitWarning(), qint64(200));
+        QCOMPARE(dialog.tickerListPanel()->pendingChanges().size(), 1);   // Auswahl bleibt
+        Database::instance().close();
+    }
+
+    void test_grid_chooseStoredAgain_removesPending()
+    {
+        seedWithTickers();
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+        QVERIFY(dialog.tickerListPanel()->chooseTicker(QStringLiteral("g-etf"),
+                                                       QStringLiteral("EUNL.F")));
+        QVERIFY(dialog.tickerListPanel()->chooseTicker(QStringLiteral("g-etf"),
+                                                       QStringLiteral("EUNL.XETRA")));
+        QVERIFY(dialog.tickerListPanel()->pendingChanges().isEmpty());
+        QVERIFY(child<QLabel>(dialog, QStringLiteral("tickerPendingLabel"))->isHidden());
+        Database::instance().close();
+    }
+
+    void test_exchangeList_buttonLoadsAndShowsNames()
+    {
+        const QString key = QStringLiteral("secret-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+        ParserTestUtils::FakeNetworkAccessManager nam;
+        nam.setResponse(statusUrl(key), statusJson(1, 0));
+        nam.setResponse(QUrl(QStringLiteral("https://eodhd.com/api/exchanges-list/?fmt=json&api_token=") + key),
+                        QByteArrayLiteral(R"([{"Name":"XETRA Stock Exchange","Code":"XETRA","OperatingMIC":"XETR","Country":"Germany","Currency":"EUR"}])"));
+
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd);   // ohne Portfolio möglich
+        auto* label  = child<QLabel>(dialog, QStringLiteral("exchangeListLabel"));
+        auto* button = child<QPushButton>(dialog, QStringLiteral("btnLoadExchangeList"));
+        QVERIFY(label && button);
+        QVERIFY(label->text().startsWith(QStringLiteral("Börsenliste: nicht geladen")));
+        QVERIFY(!button->isEnabled());                     // vor startEodhdServices()
+
+        dialog.startEodhdServices(&nam);
+        QVERIFY(button->isEnabled());
+        button->click();
+        QVERIFY2(QTest::qWaitFor([&] {
+                     return label->text().startsWith(QStringLiteral("Börsenliste: 1 Börsen")); }, 2000),
+                 qPrintable(label->text()));
+        QVERIFY(ExchangeCatalog::instance().fileExists());
+        QVERIFY(dialog.tickerRunSummaries().contains(
+            QStringLiteral("EODHD-Börsenliste geladen: 1 Börsen.")));
     }
 };
 

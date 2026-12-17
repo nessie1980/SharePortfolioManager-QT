@@ -96,7 +96,8 @@ enum class ParsingType {
     YahooHistoryData,     ///< Deserialize Yahoo Finance daily OHLCV JSON response
     EodhdHistoryData,     ///< Deserialize EODHD /api/eod JSON array (since 1.1.0)
     EodhdSearch,          ///< Deserialize EODHD /api/search JSON array (since 1.2.0)
-    EodhdUserStatus       ///< Deserialize EODHD /api/user JSON object (since 1.2.0)
+    EodhdUserStatus,      ///< Deserialize EODHD /api/user JSON object (since 1.2.0)
+    EodhdExchangeList     ///< Deserialize EODHD /api/exchanges-list JSON array (since 1.3.0)
 };
 
 /**
@@ -119,6 +120,22 @@ struct TickerSearchHit
     bool    isPrimary = false;  ///< Primary listing according to the provider
     double  previousClose = 0.0;  ///< Last close known to the search index
     QDate   previousCloseDate;    ///< Date of previousClose
+};
+
+/**
+ * @brief One exchange of the provider's exchange list (since 1.3.0).
+ *
+ * Filled by ParsingType::EodhdExchangeList. Code is the exchange code used in
+ * tickers ("XETRA", "F", "US", ...); Name is the provider's full English
+ * name. Some codes bundle several venues (e.g. "US": NASDAQ, NYSE, OTC).
+ */
+struct ExchangeInfo
+{
+    QString code;           ///< Exchange code used in the APIs, e.g. "XETRA"
+    QString name;           ///< Full name as delivered, e.g. "XETRA Stock Exchange"
+    QString operatingMic;   ///< ISO 10383 operating MIC(s), comma-separated; may be empty
+    QString country;        ///< Country, "Unknown" for virtual exchanges
+    QString currency;       ///< Default trading currency
 };
 
 /**
@@ -256,6 +273,9 @@ struct ParserInfoState
 
     /// Account counters (ParsingType::EodhdUserStatus, since 1.2.0).
     ApiUserStatus                   apiUserStatus;
+
+    /// Exchanges (ParsingType::EodhdExchangeList, since 1.3.0).
+    QList<ExchangeInfo>             exchanges;
 
     /**
      * @brief The provider does not know the requested symbol (since 1.2.0).

@@ -53,6 +53,7 @@
 #include "../../app/repositories/ShareRepository.h"
 #include "../../app/repositories/ShareTickerRepository.h"
 #include "../../app/utils/TickerCatalog.h"
+#include "../../app/utils/ExchangeCatalog.h"
 #include "../../app/repositories/BuyRepository.h"
 #include "../../app/models/ShareObject.h"
 #include "../../app/repositories/BrokerageRepository.h"
@@ -2481,7 +2482,7 @@ private slots:
         const auto* te = window.findChild<QTextEdit*>();
         QVERIFY(te);
         const QString line = QStringLiteral(
-            "EODHD-Status: 1 von 20 Abrufen heute verbraucht, noch 19 (+ 100.486 Zusatz-Kontingent)");
+            "EODHD-Status: Verfügbare 19 Abrufe von 20 Abrufen (+ 100.486 Zusatzkontingent)");
         QVERIFY2(QTest::qWaitFor([&]{ return te->toPlainText().contains(line); }, 2000),
                  qPrintable(te->toPlainText()));
         QCOMPARE(te->toPlainText().count(QStringLiteral("EODHD-Status:")), 1);
@@ -2560,9 +2561,7 @@ private slots:
         view.total = 2; view.complete = 2;
         view.rows = { tickerRow("A", TickerCatalog::RowHint::None),
                       tickerRow("B", TickerCatalog::RowHint::ForeignCurrency) };
-        QVERIFY(MainWindow::buildTickerStartupMessage(view, true, false,
-                                                      QStringLiteral("Heute noch verfügbar: 19 Abrufe"))
-                    .isEmpty());
+        QVERIFY(MainWindow::buildTickerStartupMessage(view, true, false).isEmpty());
     }
 
     void test_buildTickerStartupMessage_allThreeBlocks()
@@ -2577,8 +2576,7 @@ private slots:
         };
         view.withoutIsin = 2; view.tickerGone = 2; view.neverSearched = 12; view.needsSearch = 2;
 
-        const QString text = MainWindow::buildTickerStartupMessage(
-            view, true, false, QStringLiteral("Heute noch verfügbar: 19 Abrufe (+ 100.486 Zusatz-Kontingent)"));
+        const QString text = MainWindow::buildTickerStartupMessage(view, true, false);
         QVERIFY2(text.contains(QStringLiteral("ISIN fehlt oder ist ungültig bei 2 Papier(en)")), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("• Alt-Fonds A")), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("• XY AG (DE000716460)")), qPrintable(text));
@@ -2587,8 +2585,8 @@ private slots:
                      "2 Kürzel beim Anbieter unbekannt).")), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("• Z Corp (Z.US, vermutlich jetzt ZZ.US)")), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("• LSE weg (CSPX.LSE)")), qPrintable(text));
-        QVERIFY2(text.endsWith(QStringLiteral("Heute noch verfügbar: 19 Abrufe (+ 100.486 Zusatz-Kontingent)")),
-                 qPrintable(text));
+        // Kontingent seit v1.39.0 als eigene, farbige Zeile unter dem Text.
+        QVERIFY2(!text.contains(QStringLiteral("Abrufe")), qPrintable(text));
         QVERIFY(!text.contains(QStringLiteral("erschöpft")));
     }
 
@@ -2597,7 +2595,7 @@ private slots:
         TickerCatalog::Overview view;
         view.rows = { tickerRow("XY AG", TickerCatalog::RowHint::NoValidIsin) };
         view.withoutIsin = 1; view.neverSearched = 5;
-        const QString text = MainWindow::buildTickerStartupMessage(view, false, false, QString());
+        const QString text = MainWindow::buildTickerStartupMessage(view, false, false);
         QVERIFY(!text.isEmpty());
         QVERIFY(!text.contains(QStringLiteral("Ticker-Liste EODHD")));
     }
@@ -2607,7 +2605,7 @@ private slots:
         TickerCatalog::Overview view;
         view.rows = { tickerRow("XY AG", TickerCatalog::RowHint::NoValidIsin) };
         view.withoutIsin = 1; view.neverSearched = 3;
-        const QString text = MainWindow::buildTickerStartupMessage(view, true, true, QString());
+        const QString text = MainWindow::buildTickerStartupMessage(view, true, true);
         QVERIFY2(text.contains(QStringLiteral("Kontingent für heute ist erschöpft")), qPrintable(text));
     }
 
@@ -2617,7 +2615,7 @@ private slots:
         for (int i = 0; i < 13; ++i)
             view.rows << tickerRow(QStringLiteral("Papier %1").arg(i), TickerCatalog::RowHint::NoValidIsin);
         view.withoutIsin = 13;
-        const QString text = MainWindow::buildTickerStartupMessage(view, false, false, QString());
+        const QString text = MainWindow::buildTickerStartupMessage(view, false, false);
         QVERIFY(text.contains(QStringLiteral("• Papier 9")));
         QVERIFY(!text.contains(QStringLiteral("• Papier 10")));
         QVERIFY2(text.contains(QStringLiteral("… und 3 weitere")), qPrintable(text));
@@ -2652,6 +2650,68 @@ private slots:
                  qPrintable(text));
         // Start-Dialoge und Statusabfrage sind in Tests aus: kein Abruf.
         QCOMPARE(fakeNam.requestCount(), 0);
+    }
+
+    // ── Börsenliste beim Start (v1.39.0) ──────────────────────────────────
+
+    void test_startup_exchangeListMissing_withKey_writesStatusLine()
+    {
+        openMemoryDb();
+        ExchangeCatalog::instance().setFilePath(QString());
+        QFile::remove(ExchangeCatalog::defaultFilePath());
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        MainWindow window(&fakeNam);
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY2(te->toPlainText().contains(QStringLiteral("EODHD-Börsenliste fehlt")),
+                 qPrintable(te->toPlainText()));
+        // Start-Dialoge sind in Tests aus: keine Frage, kein Abruf.
+        QCOMPARE(fakeNam.requestCount(), 0);
+    }
+
+    void test_startup_exchangeListMissing_withoutKey_noLine()
+    {
+        openMemoryDb();
+        ExchangeCatalog::instance().setFilePath(QString());
+        QFile::remove(ExchangeCatalog::defaultFilePath());
+
+        MainWindow window;
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY(!te->toPlainText().contains(QStringLiteral("Börsenliste")));
+    }
+
+    void test_startup_exchangeListPresent_noLine()
+    {
+        openMemoryDb();
+        ExchangeCatalog::instance().setFilePath(QString());
+        QVERIFY(ExchangeCatalog::instance().save(
+            { { QStringLiteral("XETRA"), QStringLiteral("XETRA Stock Exchange"),
+                QStringLiteral("XETR"), QStringLiteral("Germany"), QStringLiteral("EUR") } },
+            QDateTime::currentDateTimeUtc()));
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
+
+        MainWindow window;
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY(!te->toPlainText().contains(QStringLiteral("Börsenliste fehlt")));
+        QFile::remove(ExchangeCatalog::defaultFilePath());
+    }
+
+    void test_quotaColor_followsStatusLogColors()
+    {
+        // v1.39.0: Kontingent-Zeile der Startdialoge nur mit den Warnfarben
+        // des Status-Logs (Warnung / Fehler); normal ohne eigene Farbe.
+        auto& settings = AppSettings::instance();
+        const qint64 oldThreshold = settings.eodhdExtraLimitWarning();
+        settings.setEodhdExtraLimitWarning(200);
+        QVERIFY(!MainWindow::quotaColor(true, 5, 20, 100000).isValid());  // normal: Textfarbe
+        QCOMPARE(MainWindow::quotaColor(true, 20, 20, 500),   settings.logColorAt(2));
+        QCOMPARE(MainWindow::quotaColor(true, 20, 20, 100),   settings.logColorAt(3));
+        QCOMPARE(MainWindow::quotaColor(false, 0, 0, 0),      settings.logColorAt(3));
+        settings.setEodhdExtraLimitWarning(oldThreshold);
     }
 
     void test_startup_withoutKey_noOpenSearchLine()

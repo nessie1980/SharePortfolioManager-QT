@@ -132,22 +132,32 @@ TickerCatalog::QuotaLevel TickerCatalog::quotaLevel(bool queryOk, int usedToday,
 QString TickerCatalog::quotaMessage(bool queryOk, int usedToday, int dailyRateLimit,
                                     qint64 extraLimit)
 {
-    if (!queryOk)
-        return QCoreApplication::translate("TickerCatalog",
-                                           "EODHD-Status: Abfrage fehlgeschlagen.");
+    // Gleicher Text wie in der Gruppenbox "EODHD-Status" der Startdialoge
+    // (Nessie 17.12.2026), dort ohne den Vorsatz.
+    return QCoreApplication::translate("TickerCatalog", "EODHD-Status: ")
+           + quotaStatusText(queryOk, usedToday, dailyRateLimit, extraLimit);
+}
 
+QString TickerCatalog::quotaAvailableText(int usedToday, int dailyRateLimit,
+                                         qint64 extraLimit)
+{
     const QLocale german(QLocale::German, QLocale::Germany);
-    const int left = std::max(0, dailyRateLimit - usedToday);
-    QString text = QCoreApplication::translate(
-                       "TickerCatalog",
-                       "EODHD-Status: %1 von %2 Abrufen heute verbraucht, noch %3")
-                       .arg(german.toString(usedToday),
-                            german.toString(dailyRateLimit),
-                            german.toString(left));
+    QString text = QCoreApplication::translate("TickerCatalog",
+                                               "Verfügbare %1 Abrufe von %2 Abrufen")
+                       .arg(german.toString(std::max(0, dailyRateLimit - usedToday)),
+                            german.toString(dailyRateLimit));
     if (extraLimit > 0)
-        text += QCoreApplication::translate("TickerCatalog", " (+ %1 Zusatz-Kontingent)")
+        text += QCoreApplication::translate("TickerCatalog", " (+ %1 Zusatzkontingent)")
                     .arg(german.toString(extraLimit));
     return text;
+}
+
+QString TickerCatalog::quotaStatusText(bool queryOk, int usedToday, int dailyRateLimit,
+                                      qint64 extraLimit)
+{
+    if (!queryOk)
+        return QCoreApplication::translate("TickerCatalog", "Abfrage fehlgeschlagen.");
+    return quotaAvailableText(usedToday, dailyRateLimit, extraLimit);
 }
 
 bool TickerCatalog::quotaExhausted(int usedToday, int dailyRateLimit, qint64 extraLimit)
@@ -220,6 +230,8 @@ TickerCatalog::Overview TickerCatalog::overview(
     Overview result;
     for (const ShareRef& share : shares) {
         OverviewRow row;
+        row.guid       = share.guid;
+        row.selectable = share.dailyFromEodhd && !share.dailySymbol.trimmed().isEmpty();
         row.name   = share.name;
         row.isin   = share.isin.trimmed();
         row.chosen = share.dailyFromEodhd ? share.dailySymbol.trimmed() : QString();
@@ -237,6 +249,7 @@ TickerCatalog::Overview TickerCatalog::overview(
         const QString isin = IsinValidator::normalized(share.isin);
         const TickerSearchState* state = stateFor(states, isin);
         const QList<ShareTicker> tickers = tickersByIsin.value(isin);
+        row.tickers    = sorted(tickers);
         row.searchedAt = state ? state->searchedAt : QDateTime();
 
         const int index = row.chosen.isEmpty() ? -1 : indexOfSymbol(tickers, row.chosen);

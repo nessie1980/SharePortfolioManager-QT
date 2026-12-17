@@ -5,6 +5,9 @@
 #include "../../IconProvider.h"
 #include "../../config/AppSettings.h"
 #include "../../utils/ShareApiSource.h"
+#include "../OwnMessageBoxForm/OwnMessageBox.h"
+
+#include <utility>
 
 #include <QDate>
 #include <QDebug>
@@ -488,6 +491,11 @@ QStringList ApiSettingsForm::tickerRunSummaries() const
     return m_tickerPanel ? m_tickerPanel->runSummaries() : QStringList();
 }
 
+void ApiSettingsForm::setConfirmHandler(std::function<bool(const QString&)> handler)
+{
+    m_confirm = std::move(handler);
+}
+
 void ApiSettingsForm::reject()
 {
     if (m_tickerPanel && m_tickerPanel->isRunning())
@@ -499,6 +507,30 @@ void ApiSettingsForm::onSave()
 {
     if (!isInputValid())
         return;
+
+    // Im Grid gewählte Ticker (v1.39.0): immer erst bestätigen lassen
+    // (Nessies Vorgabe 17.12.2026). "Nein" speichert gar nichts, der Dialog
+    // bleibt offen.
+    if (m_tickerPanel) {
+        const QList<TickerListPanel::PendingChange> changes = m_tickerPanel->pendingChanges();
+        if (!changes.isEmpty()) {
+            const QString text =
+                tr("Folgende Papiere werden auf einen anderen Ticker umgestellt:\n\n%1\n\n"
+                   "Fortfahren?").arg(TickerListPanel::describeChanges(changes));
+            const bool yes = m_confirm
+                ? m_confirm(text)
+                : OwnMessageBox::question(this, tr("Ticker umstellen"), text);
+            if (!yes)
+                return;
+            m_changedShares = m_tickerPanel->applyPendingChanges();
+            if (m_changedShares < 0) {
+                OwnMessageBox::critical(this, tr("Ticker umstellen"),
+                                        tr("Die Ticker konnten nicht gespeichert werden."));
+                return;
+            }
+        }
+    }
+
     applyToSettings();
     accept();
     qInfo() << "[ApiSettingsForm] API-Einstellungen gespeichert.";

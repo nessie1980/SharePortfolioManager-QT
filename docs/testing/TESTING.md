@@ -57,6 +57,7 @@ ctest --output-on-failure
 ./bin/tst_tickercatalog
 ./bin/tst_eodhduserstatusquery
 ./bin/tst_tickerlistupdater
+./bin/tst_exchangecatalog
 ./bin/tst_chartpointsearch
 ./bin/tst_splitpricejumpdetector
 ./bin/tst_splitaudit
@@ -220,6 +221,10 @@ Executable: `tst_parser`
 | `test_webMode_eodhdHistory_http404TickerNotFound_setsSymbolNotFound_viaFakeNetwork` (**16.12.2026**) | HTTP 404 mit "Ticker Not Found." (echte Antwort) | `NetworkError`, Status 404, `symbolNotFound` gesetzt |
 | `test_webMode_eodhdHistory_tickerNotFoundWithHttp200_setsSymbolNotFound_viaFakeNetwork` (**16.12.2026**) | Derselbe Text mit HTTP 200 | `JsonError`, `symbolNotFound` gesetzt |
 | `test_webMode_eodhdHistory_otherHttpError_doesNotSetSymbolNotFound_viaFakeNetwork` (**16.12.2026**) | HTTP 401 | `symbolNotFound` bleibt false |
+| `test_eodhd_exchangeList_json_readsEntries_skipsWithoutCode` (**17.12.2026**, Parser 1.3.0) | Börsenliste laut EODHD-Doku, ein Eintrag ohne Code | Code, Name, MIC (null = leer), Land, Währung; Eintrag ohne Code übersprungen |
+| `test_eodhd_exchangeList_json_errorBodies_areInvalid` (**17.12.2026**) | "Unauthenticated", Objekt, `[]` | nur das Array ist gültig |
+| `test_webMode_eodhdExchangeList_finishes_viaFakeNetwork` (**17.12.2026**) | Abruf mit Schlüssel als `api_token` | `Finished`, drei Börsen |
+| `test_webMode_eodhdExchangeList_errorText_reportsJsonError_viaFakeNetwork` (**17.12.2026**) | "Unauthenticated" mit HTTP 200 | `JsonError`, Anbieter-Text |
 
 @note Umbenennung `test_start_fails_when_busy` → `test_start_fails_when_noRegexListGiven`
 (07.07.2026): Der ursprüngliche Test prüfte trotz seines Namens nie echtes
@@ -1178,6 +1183,10 @@ FakeNetworkAccessManager und linkt Qt6::Network.
 | `test_tickerSearch_fillsListAndPreselectsXetraEur` | Suche über das Fake-Netz: drei Einträge (XETRA, F, LSE), XETRA vorgewählt, Liste gespeichert; USD-Ticker gewählt: Warnung |
 | `test_tickerTestFetch_reportsValues_andNotFoundMarksIsin` | Testabruf: "2 Tageswerte, letzter 08.12.2026 (127,59)"; bei "Ticker Not Found." ISIN vorgemerkt, Kürzel unverändert |
 
+Seit v1.39.0 prüft `test_tickerSearch_fillsListAndPreselectsXetraEur` auch den
+Tooltip je Eintrag (Börse, Währung und Art, letzter Schlusskurs); das Ziel
+kompiliert dafür ExchangeCatalog.cpp mit.
+
 ---
 
 #### tst_buysform — BuysForm
@@ -2016,6 +2025,18 @@ setzt die Warnschwelle auf 200 zurueck.
 | `test_overview_showsPortfolio` | drei Aktien (ohne ISIN, nie gesucht, Ticker weg) | drei Zeilen, Zählung und Zusammenfassung |
 | `test_runOpen_searchesOpenIsins_blocksClosingWhileRunning` | "Offene aktualisieren" über das Fake-Netz | während des Laufs "Speichern"/"Abbrechen" gesperrt, `reject()` schließt nicht; danach Ergebniszeile, Ticker gespeichert, nichts mehr offen; 4 Anfragen (Status, 2 Suchen, Status) |
 | `test_runWithoutServices_isRefused` | Lauf ohne `startEodhdServices()` | kein Lauf |
+
+Ticker im Grid wählen und Börsenliste (v1.39.0). `init()` entfernt die
+Datei eodhd-exchanges.json neben der Test-INI; das Ziel kompiliert dafür
+ExchangeCatalog, EodhdExchangeListQuery und OwnMessageBox mit.
+
+| Test | Beschreibung | Prüft |
+|------|--------------|-------|
+| `test_grid_selectableOnlyForEodhdWithSymbol` | ETF (EODHD mit Kürzel), SAP (EODHD ohne Kürzel), Aktie ohne ISIN | ETF wählbar und sortiert mit Tooltip, SAP nur Ansicht ("1 Ticker"), ohne ISIN keine Liste |
+| `test_grid_choose_confirmYes_switchesShare` | anderen Ticker wählen, "Ja" | "alt → neu" im Grid, Frage nennt die Änderung, Aktie umgestellt, Zeile fürs Status-Log |
+| `test_grid_choose_confirmNo_savesNothing` | anderen Ticker wählen, "Nein" | Dialog bleibt offen, weder Ticker noch Warnschwelle gespeichert, Auswahl bleibt offen |
+| `test_grid_chooseStoredAgain_removesPending` | hin und zurück wählen | keine offene Änderung |
+| `test_exchangeList_buttonLoadsAndShowsNames` | "Börsenliste laden" ohne Portfolio | Knopf erst nach `startEodhdServices()`, Datei geschrieben, Anzeige und Zeile fürs Status-Log |
 
 ---
 
@@ -3212,6 +3233,10 @@ TestOwnMessageBox:
 | `test_isModal` | Dialog ist modal | `isModal()` = true |
 | `test_longMessageText_doesNotCrash` | 500 Zeichen Meldungstext | Kein Absturz, Text korrekt |
 | `test_multilineMessage_doesNotCrash` | Mehrzeiliger Meldungstext | Kein Absturz |
+| `test_sections_noneByDefault` (v1.39.0) | Ohne `setSections()` | keine Gruppenbox, Meldung sichtbar |
+| `test_sections_titlesTextsColorsInOrder` (v1.39.0) | "Hinweis" ohne Farbe, "EODHD-Status" orange | Reihenfolge, Titel, Text, Farbe nur bei gesetzter Farbe; Dialog mindestens so breit wie die Boxen; Frage darunter sichtbar |
+| `test_sections_textGetsHeightForItsWidth` (v1.39.0) | Langer Text, Breite 300 | feste Breite, Mindesthöhe passt zum umbrochenen Text |
+| `test_sections_emptyListRemovesBoxes_emptyQuestionHidden` (v1.39.0) | Ohne Frage, dann leere Liste | leere Frage verborgen; leere Liste entfernt die Boxen |
 
 @note `test_critical_okButtonHasNoIcon`/`test_information_okButtonHasNoIcon`
 (14.08.2026, Nessies Vorgabe): der Ok-Knopf trug zuvor das
@@ -4551,15 +4576,37 @@ nach Nessies echter Suche fuer IE00B4L5Y983, ergaenzt um weitere Boersen.
 | `test_suggestion_noneAtExchange_orStillListed_isEmpty` | Keine passende Börse, Kürzel noch gelistet oder leer: kein Vorschlag |
 | `test_usedToday_staleDate_meansZero` | Zählerstand vom Vortag zählt als 0 |
 | `test_quotaLevel` (datengetrieben, 7 Zeilen) | Alle Farbfälle: grau, orange (auch genau an der Schwelle), rot, Fehlschlag rot |
-| `test_quotaMessage_withExtra_germanThousands` | Text mit Zusatz-Kontingent "100.486" |
-| `test_quotaMessage_withoutExtra_noBracket` | Ohne Zusatz-Kontingent keine Klammer |
-| `test_quotaMessage_overDaily_remainingNotNegative` | Mehr verbraucht als erlaubt: "noch 0" |
+| `test_quotaMessage_withExtra_germanThousands` | "EODHD-Status: Verfügbare 19 Abrufe von 20 Abrufen (+ 100.486 Zusatzkontingent)" (Wortlaut seit v1.39.0) |
+| `test_quotaMessage_withoutExtra_noBracket` | Ohne Zusatzkontingent keine Klammer |
+| `test_quotaMessage_overDaily_remainingNotNegative` | Mehr verbraucht als erlaubt: "Verfügbare 0 Abrufe" |
 | `test_quotaMessage_failed` | "EODHD-Status: Abfrage fehlgeschlagen." |
+| `test_quotaAvailableText_withExtra` (v1.39.0) | "Verfügbare 20 Abrufe von 20 Abrufen (+ 100.459 Zusatzkontingent)" |
+| `test_quotaAvailableText_withoutExtra_overDailyNotNegative` (v1.39.0) | ohne Zusatzkontingent keine Klammer; nie weniger als 0 |
+| `test_quotaStatusText_isStatusLogTextWithoutPrefix` (v1.39.0) | Inhalt der Gruppenbox "EODHD-Status": Kontingent oder "Abfrage fehlgeschlagen."; Status-Log = "EODHD-Status: " + derselbe Text |
 | `test_quotaExhausted` (v1.37.0) | Erschöpft nur ohne Tages- und ohne Zusatz-Abrufe |
 | `test_isinsToSearch_open_markedFirstThenNever_skipsInvalidAndDuplicates` (v1.37.0) | Offen: erst vorgemerkte, dann nie gesuchte; Alle: jede gültige ISIN einmal |
 | `test_isinsToSearch_nothingOpen_isEmpty` (v1.37.0) | Alles gesucht: leere Liste |
 | `test_overview_hintsAndCounts` (v1.37.0) | Alle Hinweise und Zählungen, Vorschlag nur bei eindeutiger Börse, Sortierung nach Name |
 | `test_overview_summary` (v1.37.0) | Zusammenfassung "Stand: …", Nullen weggelassen |
+
+### ExchangeCatalog (tests/utils/tst_exchangecatalog.cpp)
+
+Executable: `tst_exchangecatalog`
+Klassen unter Test: `ExchangeCatalog`, `EodhdExchangeListQuery`
+
+Neu 17.12.2026 (v1.39.0). Datei in einem QTemporaryDir, Abruf über das
+Fake-Netz aus tests/parser.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_withoutFile_emptyAndStatusSaysNotLoaded` | ohne Datei leer, "Börsenliste: nicht geladen" |
+| `test_save_writesFile_andReloadReadsIt` | Speichern und frisch Einlesen, Suche ohne Rücksicht auf Groß-/Kleinschreibung, Stand |
+| `test_brokenFile_isEmpty` | kaputte Datei: leere Liste |
+| `test_exchangeLabel_nameOrFallback` | Name, sonst Code mit Hinweis "nicht geladen" bzw. "nicht in der Börsenliste" |
+| `test_tickerTooltip_format` | Tooltip vierzeilig; ohne Schlusskurs-Datum dreizeilig |
+| `test_query_ok_savesFile` | Abruf speichert die Datei, Meldung "EODHD-Börsenliste geladen: 2 Börsen." |
+| `test_query_http401_failsWithoutFile` | HTTP 401: Fehler mit Grund, keine Datei |
+| `test_query_withoutKey_refused` | ohne Schlüssel keine Anfrage |
 
 ### EodhdUserStatusQuery (tests/utils/tst_eodhduserstatusquery.cpp)
 
@@ -4697,12 +4744,16 @@ Warnschwelle zurueck.
 | `test_eodhdStatus_queryFails_writesFailureLine_viaFakeNetwork` | `/api/user` mit HTTP 401 | "EODHD-Status: Abfrage fehlgeschlagen." |
 | `test_eodhdStatus_withoutKey_noQueryAndNoLine_viaFakeNetwork` | eingeschaltet, kein Schlüssel | keine Anfrage, keine Zeile |
 | `test_buildTickerStartupMessage_nothingToReport_isEmpty` | nichts offen | leerer Text (kein Dialog) |
-| `test_buildTickerStartupMessage_allThreeBlocks` | ISIN fehlt, offene Suchen, Ticker weg | alle drei Blöcke, Vorschlag nur wenn eindeutig, Kontingentzeile am Ende |
+| `test_buildTickerStartupMessage_allThreeBlocks` | ISIN fehlt, offene Suchen, Ticker weg | alle drei Blöcke, Vorschlag nur wenn eindeutig; seit v1.39.0 keine Kontingentzeile im Text |
 | `test_buildTickerStartupMessage_withoutSearches_omitsOpenBlock` | ohne Schlüssel | kein Block "Ticker-Liste EODHD" |
 | `test_buildTickerStartupMessage_quotaExhausted_saysSo` | Kontingent erschöpft | Hinweis statt Angebot |
 | `test_buildTickerStartupMessage_longList_isShortened` | 13 Papiere ohne ISIN | zehn genannt, "… und 3 weitere" |
 | `test_startup_tickerListFindings_writeStatusLines` | Programmstart mit Portfolio-Datei | Einträge "ohne gültige ISIN" und "1 Papier(e) offen"; keine Anfrage |
 | `test_startup_withoutKey_noOpenSearchLine` | ohne Schlüssel, nur gültige ISIN | kein Eintrag zur Ticker-Liste |
+| `test_startup_exchangeListMissing_withKey_writesStatusLine` (v1.39.0) | Börsenliste fehlt, Schlüssel da | Eintrag "EODHD-Börsenliste fehlt"; keine Frage und kein Abruf in Tests |
+| `test_startup_exchangeListMissing_withoutKey_noLine` (v1.39.0) | ohne Schlüssel | kein Eintrag |
+| `test_startup_exchangeListPresent_noLine` (v1.39.0) | Datei vorhanden | kein Eintrag |
+| `test_quotaColor_followsStatusLogColors` (v1.39.0) | Kontingent normal, über Schwelle, unter Schwelle, Abfrage gescheitert | normal ohne Farbe (Textfarbe), sonst Log-Farbe Warnung, Fehler, Fehler |
 
 ### Grid-Selektion während "Alle aktualisieren" — erledigt (07.07.2026)
 

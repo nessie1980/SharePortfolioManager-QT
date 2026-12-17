@@ -10,6 +10,14 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+### Hinzugefügt
+- Parsing-Typ `EodhdExchangeList` für den EODHD-Endpunkt
+  `/api/exchanges-list` (JSON-Array, ein Eintrag je Börse). Ergebnis in
+  `ParserInfoState::exchanges` (`ExchangeInfo`: Code, Name, Operating-MIC,
+  Land, Währung). Einträge ohne Code werden übersprungen; alles außer einem
+  Array ist ungültig und endet mit `JsonError`.
+
 ## [1.2.0] - 2026-12-16
 ### Hinzugefügt
 - Parsing-Typ `EodhdSearch` für den EODHD-Endpunkt `/api/search/{ISIN}`
