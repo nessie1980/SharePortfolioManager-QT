@@ -103,3 +103,11 @@ QList<ShareSplitObject> ModelShareEdit::loadSplits(const QString& shareGuid) con
     // was ViewShareEdit::setSplitInfo() für "zuletzt ..." voraussetzt.
     return m_splitRepo.findByShare(shareGuid);
 }
+
+bool ModelShareEdit::isinUsedByOtherShare(const QString& isin, const QString& exceptGuid) const
+{
+    if (isin.trimmed().isEmpty())
+        return false;
+    const ShareObject other = m_shareRepo.findByIsin(isin.trimmed());
+    return other.isValid() && other.guid() != exceptGuid;
+}

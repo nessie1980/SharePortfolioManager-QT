@@ -1161,6 +1161,23 @@ zugleich, DASS die Warnung kommt, und hält sie aus dem Protokoll heraus —
 sonst stünde in jedem Lauf eine Warnung, die keine ist. Ändert sich der
 Wortlaut der Meldung, schlagen diese beiden Tests fehl; das ist gewollt.
 
+ISIN mit Prüfziffer und Ticker-Auswahl EODHD (v1.38.0, siehe ARCHITECTURE.md,
+"Ticker-Liste je ISIN (EODHD)"). Seitdem kompiliert das Ziel auch
+ShareTickerRepository, TickerCatalog, TickerListUpdater und den
+FakeNetworkAccessManager und linkt Qt6::Network.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_presenterShareAdd_onSave_isinWrongCheckDigit_blocksSave` | falsche Prüfziffer: Meldung nennt sie, nichts gespeichert |
+| `test_presenterShareAdd_onSave_isinBadFormat_blocksSave` | falsches Format: kein Speichern |
+| `test_presenterShareAdd_onSave_isinSavedNormalized` | " de0008404005 " wird als DE0008404005 gespeichert |
+| `test_viewShareAdd_isinEditingFinished_marksCheckDigit` | Feldsymbol beim Verlassen: Tooltip mit erwarteter Prüfziffer bzw. "ISIN gültig" |
+| `test_viewShareAdd_eodhd_templateModeShowsPreview` (angepasst) | Vorschau wie bisher; ein getipptes Kürzel ohne Liste gilt nicht mehr als vollständig |
+| `test_tickerMode_replacesSymbolField` | EODHD-Tageswerte: Auswahl statt Kürzel-Feld, Zeile "Ticker-Liste" sichtbar; nicht bei Kurs oder eigener URL |
+| `test_tickerMode_validIsinNeverSearched_offersSearchOnlyWithKey` | "Ticker suchen" erst mit Schlüssel, Hinweis "Noch keine Ticker-Liste", Auswahl gesperrt |
+| `test_tickerSearch_fillsListAndPreselectsXetraEur` | Suche über das Fake-Netz: drei Einträge (XETRA, F, LSE), XETRA vorgewählt, Liste gespeichert; USD-Ticker gewählt: Warnung |
+| `test_tickerTestFetch_reportsValues_andNotFoundMarksIsin` | Testabruf: "2 Tageswerte, letzter 08.12.2026 (127,59)"; bei "Ticker Not Found." ISIN vorgemerkt, Kürzel unverändert |
+
 ---
 
 #### tst_buysform — BuysForm
@@ -1516,6 +1533,19 @@ das Speichern eines solchen Werts blockiert wird — braucht ein Stub-Paar und
 liegt deshalb in `tst_mainwindow.cpp`, siehe dort
 `test_presenterShareEdit_onSave_forbiddenUpdateType_showsErrorAndDoesNotSave`.
 `tst_shareeditform` selbst arbeitet durchgehend gegen den echten Dialog.
+
+ISIN nachtragen und Ticker-Auswahl (v1.38.0). `StubViewShareEdit` liefert
+die ISIN seitdem aus `isinToReturn`, `StubModelShareEdit` die Doppel-Prüfung
+aus `isinUsedResult`.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_viewShareEdit_isinEditableOnlyWhenEmpty` | ISIN-Feld gesperrt bei vorhandener, offen bei fehlender ISIN |
+| `test_presenterShareEdit_onSave_addedIsinWrongCheckDigit_blocksSave` | nachgetragene ISIN mit falscher Prüfziffer: kein Speichern |
+| `test_presenterShareEdit_onSave_addedIsinDuplicate_blocksSave` | nachgetragene ISIN einer anderen Aktie: kein Speichern |
+| `test_presenterShareEdit_onSave_addedIsin_savedNormalized` | nachgetragene ISIN normalisiert gespeichert |
+| `test_presenterShareEdit_onSave_existingIsin_notRechecked` | vorhandene ungültige ISIN wird nicht geprüft und bleibt |
+| `test_viewShareEdit_storedTickerGone_keptWithHintAndSuggestion` | gespeichertes Kürzel nicht mehr in der Liste: oben vorausgewählt, bleibt gespeichert, Hinweis mit Vorschlag; Wechsel nur durch Auswahl |
 
 ---
 

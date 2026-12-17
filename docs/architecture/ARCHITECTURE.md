@@ -6127,7 +6127,7 @@ nach einem Reset unbelegt ist.
 
 ---
 
-## Ticker-Liste je ISIN (EODHD) (seit v1.36.1, erweitert v1.37.0, 16.12.2026)
+## Ticker-Liste je ISIN (EODHD) (v1.36.1 bis v1.38.0, 16.12.2026)
 
 Konzept von Nessie am 16.12.2026 freigegeben. Ziel: Für jedes Papier die
 möglichen EODHD-Ticker einmal per ISIN abfragen und in der
@@ -6135,9 +6135,9 @@ Portfolio-Datenbank speichern; in "Aktie hinzufügen" und "Aktie editieren"
 wird der EODHD-Ticker dann aus dieser Liste gewählt, mit Warnung bei
 Fremdwährung und einem Testabruf. Umsetzung in drei Schritten, siehe den
 offenen Punkt "Ticker-Kürzel ermitteln und Datenquellen prüfen". Dieser
-Abschnitt beschreibt den Stand nach Schritt 2 (Datenschicht, Reiter EODHD,
-Starthinweis, Kontingent im Status-Log) und die Festlegungen, an die sich
-Schritt 3 hält.
+Abschnitt beschreibt den Stand nach allen drei Schritten (Datenschicht,
+Reiter EODHD mit Starthinweis und Kontingent, Auswahl in den
+Aktien-Dialogen).
 
 ### Festlegungen (Nessie, 14. bis 16.12.2026)
 
@@ -6386,18 +6386,66 @@ offene Suchen, kommt kein Dialog (F1). Gibt es offene Suchen und Kontingent,
 Reiter EODHD und startet "Offene aktualisieren"; sonst hat der Hinweis nur
 "OK". Er erscheint bei jedem Start, solange etwas offen ist.
 
-### Schritt 3 (offen)
+### Schritt 3: Auswahl in den Aktien-Dialogen (v1.38.0)
 
-- Schritt 3 (v1.38.0): Aktien-Dialoge mit Auswahlliste statt Freitext für
-  EODHD-Tageswerte, "Ticker suchen" bzw. "Liste neu laden", "Testabruf",
-  Währungswarnung, ISIN als Pflicht (im Editieren-Dialog nur editierbar,
-  wenn leer); "eigene URL" bleibt als Ausweg. Nach "Ticker suchen", "Liste
-  neu laden" und "Testabruf" wird das Kontingent neu ins Status-Log
-  geschrieben.
+#### ISIN als Pflicht
+
+- "Aktie hinzufügen": Die ISIN muss Format und Prüfziffer bestehen
+  (`IsinValidator`), sonst kein Speichern; beim Verlassen des Feldes zeigt
+  das Feldsymbol das Ergebnis, der Tooltip nennt bei falscher Prüfziffer die
+  erwartete Ziffer. Gespeichert und auf Doppelte geprüft wird die
+  normalisierte Form (getrimmt, Großbuchstaben).
+- "Aktie editieren": Das ISIN-Feld ist nur editierbar, solange die Aktie
+  keine ISIN hat (Nessies Vorgabe G2). Eine nachgetragene ISIN wird wie
+  beim Hinzufügen geprüft, dazu auf Doppelte bei anderen Aktien
+  (`IModelShareEdit::isinUsedByOtherShare()`). Leer bleiben darf sie; eine
+  vorhandene, auch ungültige ISIN aus dem Altbestand wird nicht neu geprüft
+  und unverändert gespeichert.
+
+#### Auswahlliste im DataSourceEditor
+
+Bei den Tageswerten mit Quelle EODHD und ohne "eigene URL" (Ticker-Modus,
+`DataSourceEditor::isTickerMode()`) ersetzt eine Auswahlliste das
+Kürzel-Feld. Das verborgene Kürzel-Feld bleibt der Speicher des gewählten
+Kürzels; `symbol()`, URL-Vorschau und Prüfung arbeiten dadurch unverändert.
+Die Liste kommt aus share_tickers zur ISIN, sortiert nach
+`TickerCatalog::sorted()`; Einträge lauten "EUNL.XETRA — XETRA · EUR · ETF",
+die Hauptbörse mit Zusatz, Fremdwährungen mit Symbol.
+
+- Ein gespeichertes Kürzel, das nicht in der Liste steht, steht oben und
+  ist vorausgewählt: "(existiert nicht mehr)" nach einer Suche, sonst "(noch
+  keine Ticker-Liste)". Es wird nie automatisch ersetzt.
+- "Aktie hinzufügen" verlangt einen Ticker aus der Liste
+  (`isComplete()`), "Aktie editieren" lässt ein gespeichertes Kürzel stehen.
+- Die Zeile unter der Auswahl hat "Ticker suchen" (nie gesucht) bzw. "Liste
+  neu laden" und "Testabruf", beide nur mit Schlüssel und gültiger ISIN bzw.
+  gewähltem Ticker. Die Statuszeile nennt, was fehlt (gültige ISIN,
+  Schlüssel, Liste), "Kürzel beim Anbieter unbekannt", "existiert nicht mehr"
+  mit Vorschlag, und in Fehlerfarbe "Achtung: Ticker liefert USD, keine
+  Umrechnung in EUR." (nur Warnung). Darunter das Ergebnis der letzten Suche
+  bzw. des Testabrufs.
+- Die Suche läuft über `TickerListUpdater` mit einer ISIN und speichert
+  sofort. Ist danach noch nichts gewählt, wird der erste Eintrag vorgewählt
+  (EUR, XETRA bevorzugt).
+- Der Testabruf holt die Tageswerte der letzten 14 Tage über den Parser
+  (`EodhdHistoryData`) und zeigt Anzahl, letztes Datum und Schlusskurs;
+  gespeichert wird nichts. Kennt EODHD das Kürzel nicht, wird die ISIN wie
+  beim Abruf im Hauptfenster zum Neusuchen vorgemerkt.
+- "Ticker-Übernahme Kurs/Tageswerte" (`adoptSymbolFrom()`) greift im
+  Ticker-Modus nicht.
+
+Die Meldungen von Suche und Testabruf sammelt der Editor
+(`activityLog()`, Fehler zusätzlich in `activityProblems()`). Nach dem
+Schließen von "Aktie hinzufügen" bzw. "Aktie editieren" schreibt
+`MainWindow::reportDataSourceActivity()` sie ins Status-Log (Fehler als
+Warnung) und fragt, wenn EODHD gefragt wurde, das Kontingent neu ab.
+MainWindow reicht seinen QNetworkAccessManager über
+`setNetworkAccessManager()` an beide Dialoge weiter (Test-Naht wie bei den
+Kursabrufen).
 
 ## Offene Punkte
 
-### Übersicht und Priorität (Stand 13.12.2026)
+### Übersicht und Priorität (Stand 16.12.2026)
 
 Diese Tabelle ist die einzige Liste der offenen Punkte des Projekts.
 Notizen ausserhalb des Repositorys (Claude-Projekt, Claude Docs) verweisen
@@ -6412,7 +6460,6 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Ticker-Kürzel ermitteln und Datenquellen prüfen in "Aktie hinzufügen" und "Aktie editieren" | Feature | Hoch | In Arbeit nach Konzept "Ticker-Liste je ISIN (EODHD)": Schritt 1 (Datenschicht, v1.36.1) und Schritt 2 (Reiter EODHD, Starthinweis, Kontingent, v1.37.0) umgesetzt; als Nächstes Schritt 3 (Aktien-Dialoge, v1.38.0) |
 | Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
@@ -6435,55 +6482,6 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
-
-### Ticker-Kürzel ermitteln und Datenquellen prüfen (offen, 14.12.2026)
-
-Wunsch (Nessie, 14.12.2026): In den Dialogen "Aktie hinzufügen" und "Aktie
-editieren" soll es eine Möglichkeit geben,
-
-1. das Ticker-Kürzel einer Aktie für die gewählte Quelle zu ermitteln (statt
-   es selbst herauszusuchen, z. B. `ALV.DE` für Yahoo oder `EUNL.XETRA` bzw.
-   `<ISIN>.EUFUND` für EODHD), und
-2. die eingegebenen Daten der Datenquellen zu prüfen, also ob Kürzel bzw.
-   URL bei der Quelle tatsächlich Kurse bzw. Tageswerte liefern.
-
-Reihenfolge (Nessie, 14.12.2026): wird als Nächstes nach dem Umbau des
-Dialogs "API-Einstellungen" angegangen.
-
-Stand 16.12.2026: Die Fragen unten sind beantwortet. Nessie hat das Ermitteln
-und die Währungsprüfung zu einem Feature zusammengelegt; Entwurf und
-Entscheidungen stehen im Abschnitt "Ticker-Liste je ISIN (EODHD)". Drei
-Schritte:
-
-| Schritt | Inhalt | Version | Stand |
-| --- | --- | --- | --- |
-| 1 | Datenschicht: Tabellen, Repository, Such- und Nutzer-Status-Parser, TickerCatalog, IsinValidator, Tests | App 1.36.1, Database 1.6.0, Parser 1.2.0 | umgesetzt 16.12.2026 |
-| 2 | Reiter EODHD: Ticker-Liste, Etappen-Lauf, Starthinweis, Kontingent im Status-Log, Warnschwelle | App 1.37.0 | umgesetzt 16.12.2026 |
-| 3 | Aktien-Dialoge: ISIN-Pflicht, Auswahlliste, Suche, Testabruf, Währungswarnung | App 1.38.0 | offen |
-
-Der Punkt wird mit Schritt 3 erledigt.
-
-Ursprünglich offene Fragen (14.12.2026, inzwischen beantwortet):
-
-- Ermitteln: Woraus wird gesucht (ISIN, WKN oder Name)? Welche Such-
-  Schnittstellen der Anbieter kommen in Frage (Yahoo, EODHD) — ist vor dem
-  Entwurf zu prüfen, auch, ob sie im gebuchten Tarif enthalten sind und wie
-  viele Abrufe sie kosten.
-- Ermitteln bei mehreren Treffern (z. B. mehrere Börsenplätze): Auswahlliste,
-  oder automatisch einen bevorzugten Börsenplatz nehmen?
-- Prüfen: nur auf Knopfdruck oder automatisch nach Eingabe? Was gilt als
-  "in Ordnung" — Antwort ohne Fehler, oder zusätzlich ein plausibler Kurs bzw.
-  mindestens ein Tageswert? Wird das Ergebnis mit den Status-Icons hinter dem
-  Feld angezeigt (wie beim Beleg-Einlesen) und ins Status-Log geschrieben?
-- Gilt das Prüfen auch für Regex-Quellen und eigene URLs oder nur für
-  Vorlagen mit Kürzel?
-- Verhalten ohne hinterlegten API-Schlüssel und bei fehlendem Netz.
-- Darf ein fehlgeschlagener Test das Speichern verhindern, oder ist es nur
-  ein Hinweis?
-
-Umsetzung voraussichtlich gemeinsam in `DataSourceEditor` (beide Dialoge
-nutzen ihn), Abrufe über die vorhandene Parser-Infrastruktur, damit die Tests
-mit `FakeNetworkAccessManager` laufen.
 
 ### Fremdwährung umrechnen (offen, 16.12.2026)
 
@@ -7111,6 +7109,55 @@ Vorschlagsregel) gelten fuer den Code weiter, auch wenn die Arbeit erledigt
 ist. Was von der Aktiensplit-Behandlung bewusst NICHT abgedeckt ist, steht
 weiterhin unter "Offene Punkte" — Spin-offs, Kapitalmassnahmen mit
 Barkomponente und das Parsing der Split-Mitteilungen.
+
+### Ticker-Kürzel ermitteln und Datenquellen prüfen (14.12.2026, erledigt 16.12.2026)
+
+Wunsch (Nessie, 14.12.2026): In den Dialogen "Aktie hinzufügen" und "Aktie
+editieren" soll es eine Möglichkeit geben,
+
+1. das Ticker-Kürzel einer Aktie für die gewählte Quelle zu ermitteln (statt
+   es selbst herauszusuchen, z. B. `ALV.DE` für Yahoo oder `EUNL.XETRA` bzw.
+   `<ISIN>.EUFUND` für EODHD), und
+2. die eingegebenen Daten der Datenquellen zu prüfen, also ob Kürzel bzw.
+   URL bei der Quelle tatsächlich Kurse bzw. Tageswerte liefern.
+
+Reihenfolge (Nessie, 14.12.2026): wird als Nächstes nach dem Umbau des
+Dialogs "API-Einstellungen" angegangen.
+
+Stand 16.12.2026: Die Fragen unten sind beantwortet. Nessie hat das Ermitteln
+und die Währungsprüfung zu einem Feature zusammengelegt; Entwurf und
+Entscheidungen stehen im Abschnitt "Ticker-Liste je ISIN (EODHD)". Drei
+Schritte:
+
+| Schritt | Inhalt | Version | Stand |
+| --- | --- | --- | --- |
+| 1 | Datenschicht: Tabellen, Repository, Such- und Nutzer-Status-Parser, TickerCatalog, IsinValidator, Tests | App 1.36.1, Database 1.6.0, Parser 1.2.0 | umgesetzt 16.12.2026 |
+| 2 | Reiter EODHD: Ticker-Liste, Etappen-Lauf, Starthinweis, Kontingent im Status-Log, Warnschwelle | App 1.37.0 | umgesetzt 16.12.2026 |
+| 3 | Aktien-Dialoge: ISIN-Pflicht, Auswahlliste, Suche, Testabruf, Währungswarnung | App 1.38.0 | umgesetzt 16.12.2026 |
+
+Mit Schritt 3 (v1.38.0) erledigt; Beschreibung im Abschnitt "Ticker-Liste je ISIN (EODHD)".
+
+Ursprünglich offene Fragen (14.12.2026, inzwischen beantwortet):
+
+- Ermitteln: Woraus wird gesucht (ISIN, WKN oder Name)? Welche Such-
+  Schnittstellen der Anbieter kommen in Frage (Yahoo, EODHD) — ist vor dem
+  Entwurf zu prüfen, auch, ob sie im gebuchten Tarif enthalten sind und wie
+  viele Abrufe sie kosten.
+- Ermitteln bei mehreren Treffern (z. B. mehrere Börsenplätze): Auswahlliste,
+  oder automatisch einen bevorzugten Börsenplatz nehmen?
+- Prüfen: nur auf Knopfdruck oder automatisch nach Eingabe? Was gilt als
+  "in Ordnung" — Antwort ohne Fehler, oder zusätzlich ein plausibler Kurs bzw.
+  mindestens ein Tageswert? Wird das Ergebnis mit den Status-Icons hinter dem
+  Feld angezeigt (wie beim Beleg-Einlesen) und ins Status-Log geschrieben?
+- Gilt das Prüfen auch für Regex-Quellen und eigene URLs oder nur für
+  Vorlagen mit Kürzel?
+- Verhalten ohne hinterlegten API-Schlüssel und bei fehlendem Netz.
+- Darf ein fehlgeschlagener Test das Speichern verhindern, oder ist es nur
+  ein Hinweis?
+
+Umsetzung voraussichtlich gemeinsam in `DataSourceEditor` (beide Dialoge
+nutzen ihn), Abrufe über die vorhandene Parser-Infrastruktur, damit die Tests
+mit `FakeNetworkAccessManager` laufen.
 
 ### Kopier-Knöpfe für WKN, ISIN und URLs in "Aktie editieren" (13.12.2026, erledigt 13.12.2026)
 

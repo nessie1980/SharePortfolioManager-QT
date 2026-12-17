@@ -38,6 +38,8 @@ public:
 
     QList<ShareSplitObject> loadSplits(const QString& shareGuid) const override;
 
+    bool isinUsedByOtherShare(const QString& isin, const QString& exceptGuid) const override;
+
     QString lastError() const override { return m_lastError; }
 
 private:

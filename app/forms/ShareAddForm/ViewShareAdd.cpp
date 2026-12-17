@@ -5,6 +5,7 @@
 #include "ModelShareAdd.h"
 #include "../../IconProvider.h"
 #include "../../utils/NumberParser.h"
+#include "../../utils/IsinValidator.h"
 #include "../../utils/ValueFormatter.h"
 #include "../../utils/NumericFieldValidator.h"
 #include "../../config/AppSettings.h"
@@ -88,6 +89,22 @@ void ViewShareAdd::setupUi()
             editor->setShareIdentity(m_isin->text(), m_wkn->text(), shareType());
     };
     connect(m_isin, &QLineEdit::textChanged, this, updateIdentity);
+
+    // ISIN sofort beim Verlassen prüfen (v1.38.0): Format und Prüfziffer.
+    // Leer bleibt ohne Symbol — das meldet wie bei allen Pflichtfeldern
+    // erst "Speichern".
+    connect(m_isin, &QLineEdit::editingFinished, this, [this]() {
+        const QString text = m_isin->text();
+        if (text.trimmed().isEmpty())
+            return;
+        if (IsinValidator::isValid(text)) {
+            setFieldOk(QStringLiteral("isin"), QString(), tr("ISIN gültig"));
+        } else {
+            setFieldError(QStringLiteral("isin"));
+            if (QLabel* label = m_statusLabels.value(QStringLiteral("isin")))
+                label->setToolTip(IsinValidator::errorText(text));
+        }
+    });
     connect(m_wkn,  &QLineEdit::textChanged, this, updateIdentity);
     connect(m_shareType, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, updateIdentity);
@@ -145,6 +162,7 @@ QGroupBox* ViewShareAdd::createGeneralGroup()
     m_inputWidgets["wkn"] = m_wkn;
 
     m_isin = new QLineEdit; m_isin->setMaxLength(12);
+    m_isin->setObjectName(QStringLiteral("isinEdit"));
     m_isin->setPlaceholderText(tr("z.B. DE0008404005"));
     m_statusLabels["isin"] = addRow(grid, row, tr("ISIN:"), m_isin);
     m_inputWidgets["isin"] = m_isin;
@@ -233,6 +251,8 @@ QGroupBox* ViewShareAdd::createDataSourceGroup(const QString& title,
     // Kurze Beschriftungen — die Verwendung steht im Titel der Box
     // (Nessies Vorgabe 13.12.2026).
     addRow(grid, row, tr("Quelle:"), editor->sourceRow());
+    // Ticker-Liste EODHD (v1.38.0), nur bei Tageswerten über EODHD sichtbar.
+    grid->addWidget(editor->tickerRow(), row++, 1, 1, 2);
     m_statusLabels[urlKey] = addRow(grid, row, tr("Webseite:"), editor->urlEdit());
     m_inputWidgets[urlKey] = editor->urlEdit();
 
@@ -851,7 +871,8 @@ void ViewShareAdd::markMissingFieldsAsFailed()
 
     const QList<FieldCheck> checks = {
         { QStringLiteral("wkn"),          lineOk(m_wkn)                                      },
-        { QStringLiteral("isin"),         lineOk(m_isin)                                     },
+        // v1.38.0: nicht nur ausgefüllt, sondern mit gültiger Prüfziffer.
+        { QStringLiteral("isin"),         IsinValidator::isValid(m_isin->text())             },
         { QStringLiteral("name"),         lineOk(m_name)                                     },
         { QStringLiteral("listingDate"),  m_listingDate->date() < QDate::currentDate()       },
         { QStringLiteral("detailsWebsite"), lineOk(m_detailsWebsite)                         },
@@ -994,4 +1015,26 @@ bool ViewShareAdd::hasUnreadableFields(QStringList& fieldKeys) const
     }
 
     return !fieldKeys.isEmpty();
+}
+
+// ── Ticker-Liste EODHD (v1.38.0) ──────────────────────────────────────────────
+
+void ViewShareAdd::setNetworkAccessManager(QNetworkAccessManager* networkManager)
+{
+    m_dailySource->setNetworkAccessManager(networkManager);
+}
+
+QStringList ViewShareAdd::dataSourceActivityLog() const
+{
+    return m_dailySource->activityLog();
+}
+
+QStringList ViewShareAdd::dataSourceActivityProblems() const
+{
+    return m_dailySource->activityProblems();
+}
+
+bool ViewShareAdd::dataSourceUsedNetwork() const
+{
+    return m_dailySource->usedNetwork();
 }

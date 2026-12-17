@@ -1150,6 +1150,19 @@ void MainWindow::openApiSettings(ShareParsingType source, bool startOpenTickerRu
         queryEodhdStatus();
 }
 
+void MainWindow::reportDataSourceActivity(const QStringList& messages,
+                                          const QStringList& problems, bool usedNetwork)
+{
+    // Ticker-Suche und Testabruf aus den Aktien-Dialogen (v1.38.0): ihre
+    // Ergebnisse ins Status-Log, danach das Kontingent neu (Nessies Vorgabe
+    // 15.12.2026: nach "Ticker suchen", "Liste neu laden" und "Testabruf").
+    for (const QString& message : messages)
+        addStatusMessage(message, problems.contains(message) ? MessageType::Warning
+                                                             : MessageType::Info);
+    if (usedNetwork)
+        queryEodhdStatus();
+}
+
 void MainWindow::queryEodhdStatus()
 {
     if (!s_eodhdStatusQueryEnabled || !m_eodhdStatusQuery)
@@ -2301,7 +2314,11 @@ void MainWindow::onSaveAsPortfolio()
 void MainWindow::onAddShare()
 {
     ViewShareAdd dlg(&m_documentsConfig, this);
-    if (dlg.exec() == QDialog::Accepted) {
+    dlg.setNetworkAccessManager(m_networkManagerForTesting);
+    const bool accepted = (dlg.exec() == QDialog::Accepted);
+    reportDataSourceActivity(dlg.dataSourceActivityLog(), dlg.dataSourceActivityProblems(),
+                             dlg.dataSourceUsedNetwork());
+    if (accepted) {
         addStatusMessage(
             tr("Aktie \"%1\" (%2) wurde erfolgreich hinzugefügt.")
                 .arg(dlg.name().trimmed(), dlg.wkn().trimmed()),
@@ -2347,7 +2364,11 @@ void MainWindow::onEditShare()
         addStatusMessage(tr("Wert in die Zwischenablage kopiert: %1").arg(value),
                          MessageType::Info);
     });
-    if (dlg.exec() == QDialog::Accepted) {
+    dlg.setNetworkAccessManager(m_networkManagerForTesting);
+    const bool accepted = (dlg.exec() == QDialog::Accepted);
+    reportDataSourceActivity(dlg.dataSourceActivityLog(), dlg.dataSourceActivityProblems(),
+                             dlg.dataSourceUsedNetwork());
+    if (accepted) {
         addStatusMessage(tr("Aktie wurde gespeichert."), MessageType::Success);
         populatePortfolioTables();
     }
@@ -2673,8 +2694,12 @@ void MainWindow::openCaptureDialog(const QString& pdfText,
                 MessageType::Info);
 
             ViewShareAdd dlg(&m_documentsConfig, this);
+            dlg.setNetworkAccessManager(m_networkManagerForTesting);
             dlg.presenter()->onDocumentSelected(pdfPath);
-            if (dlg.exec() == QDialog::Accepted) {
+            const bool accepted = (dlg.exec() == QDialog::Accepted);
+            reportDataSourceActivity(dlg.dataSourceActivityLog(), dlg.dataSourceActivityProblems(),
+                             dlg.dataSourceUsedNetwork());
+            if (accepted) {
                 addStatusMessage(
                     tr("Aktie \"%1\" (%2) wurde erfolgreich hinzugefügt.")
                         .arg(dlg.name().trimmed(), dlg.wkn().trimmed()),

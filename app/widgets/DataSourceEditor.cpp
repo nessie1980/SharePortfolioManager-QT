@@ -3,11 +3,20 @@
 #include "DataSourceEditor.h"
 
 #include "../utils/ShareApiSource.h"
+#include "../utils/IsinValidator.h"
+#include "../utils/TickerCatalog.h"
+#include "../utils/TickerListUpdater.h"
+#include "../repositories/ShareTickerRepository.h"
+#include "../config/AppSettings.h"
 #include "../IconProvider.h"
+#include "../../libs/parser/src/Parser.h"
 
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QLocale>
+#include <QUrl>
 #include <QDate>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -17,7 +26,32 @@
 #include <QSignalBlocker>
 #include <QWidget>
 
+#include <algorithm>
+
 namespace {
+
+QString tickerProvider()
+{
+    return QString::fromLatin1(TickerListUpdater::kProvider);
+}
+
+/// Eintrag der Auswahlliste: "EUNL.XETRA — XETRA · EUR · ETF (Hauptbörse)".
+QString tickerItemText(const ShareTicker& ticker)
+{
+    QStringList parts;
+    parts << ticker.exchange;
+    if (!ticker.currency.isEmpty())
+        parts << ticker.currency;
+    if (!ticker.type.isEmpty())
+        parts << ticker.type;
+    QString text = QStringLiteral("%1 — %2").arg(ticker.symbol(), parts.join(QStringLiteral(" · ")));
+    if (ticker.isPrimary)
+        text += QCoreApplication::translate("DataSourceEditor", " (Hauptbörse)");
+    return text;
+}
+
+/// Zeitraum des Testabrufs (Nessies Konzept: die letzten 14 Tage).
+constexpr int kTestFetchDays = 14;
 
 QString parsingTypeText(ShareParsingType type)
 {
@@ -43,6 +77,7 @@ DataSourceEditor::DataSourceEditor(ShareApiUrl::Usage usage,
     : QObject(parentWidget)
     , m_usage(usage)
     , m_offerSuggestion(offerSuggestion)
+    , m_requireListedTicker(!offerSuggestion)
 {
     // ── Zeile 1: Quelle, Kürzel, Zusatz, eigene URL ───────────────────────
     m_sourceRow = new QWidget(parentWidget);
@@ -66,9 +101,17 @@ DataSourceEditor::DataSourceEditor(ShareApiUrl::Usage usage,
                                  "Nicht angehakt: die URL entsteht beim Abruf aus der Vorlage "
                                  "der Quelle und dem Kürzel."));
 
+    // Auswahlliste der EODHD-Ticker (v1.38.0), nur im Ticker-Modus sichtbar.
+    m_tickerCombo = new QComboBox(m_sourceRow);
+    m_tickerCombo->setObjectName(QStringLiteral("tickerCombo"));
+    m_tickerCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_tickerCombo->setMinimumContentsLength(24);
+    m_tickerCombo->setVisible(false);
+
     rowLayout->addWidget(m_sourceCombo, 0);
     rowLayout->addWidget(m_symbolLabel, 0);
     rowLayout->addWidget(m_symbolEdit,  2);
+    rowLayout->addWidget(m_tickerCombo, 2);
     rowLayout->addWidget(m_extraLabel,  0);
     rowLayout->addWidget(m_extraEdit,   1);
     rowLayout->addStretch(0);
@@ -106,6 +149,34 @@ DataSourceEditor::DataSourceEditor(ShareApiUrl::Usage usage,
     hintLayout->addStretch(1);
     m_suggestionRow->setVisible(false);
 
+    // ── Zeile 5: Ticker-Liste (nur Tageswerte EODHD, v1.38.0) ─────────────
+    m_tickerRow = new QWidget(parentWidget);
+    m_tickerRow->setObjectName(QStringLiteral("tickerRow"));
+    auto* tickerLayout = new QHBoxLayout(m_tickerRow);
+    tickerLayout->setContentsMargins(0, 0, 0, 0);
+    tickerLayout->setSpacing(6);
+    m_tickerSearchButton = new QPushButton(tr("Ticker suchen"), m_tickerRow);
+    m_tickerSearchButton->setObjectName(QStringLiteral("tickerSearchButton"));
+    m_tickerSearchButton->setToolTip(tr("Fragt EODHD nach allen Tickern zur ISIN (1 Abruf) "
+                                        "und speichert die Liste im Portfolio."));
+    m_tickerTestButton = new QPushButton(tr("Testabruf"), m_tickerRow);
+    m_tickerTestButton->setObjectName(QStringLiteral("tickerTestButton"));
+    m_tickerTestButton->setToolTip(tr("Holt die Tageswerte der letzten %1 Tage für den "
+                                      "gewählten Ticker (1 Abruf). Speichert nichts.")
+                                       .arg(kTestFetchDays));
+    m_tickerStatus = new QLabel(m_tickerRow);
+    m_tickerStatus->setObjectName(QStringLiteral("tickerStatusLabel"));
+    m_tickerStatus->setWordWrap(true);
+    tickerLayout->addWidget(m_tickerSearchButton, 0);
+    tickerLayout->addWidget(m_tickerTestButton, 0);
+    tickerLayout->addWidget(m_tickerStatus, 1);
+    m_tickerRow->setVisible(false);
+
+    connect(m_tickerCombo, QOverload<int>::of(&QComboBox::activated),
+            this, &DataSourceEditor::onTickerChosen);
+    connect(m_tickerSearchButton, &QPushButton::clicked, this, &DataSourceEditor::searchTickers);
+    connect(m_tickerTestButton,   &QPushButton::clicked, this, &DataSourceEditor::testFetch);
+
     connect(m_sourceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { refresh(true); });
     connect(m_ownUrlCheck, &QCheckBox::toggled, this, [this](bool) { refresh(true); });
@@ -121,6 +192,8 @@ DataSourceEditor::DataSourceEditor(ShareApiUrl::Usage usage,
 
     refresh(true);
 }
+
+DataSourceEditor::~DataSourceEditor() = default;
 
 // ── Laden ─────────────────────────────────────────────────────────────────────
 
@@ -204,6 +277,9 @@ bool DataSourceEditor::isComplete() const
         return !url().trimmed().isEmpty();
     if (symbol().isEmpty())
         return false;
+    // Hinzufügen: nur ein Ticker aus der Liste gilt als gewählt (v1.38.0).
+    if (isTickerMode() && m_requireListedTicker)
+        return TickerCatalog::indexOfSymbol(m_tickers, symbol()) >= 0;
     const bool needsExtra =
         ShareApiUrl::templateUsesExtra(ShareApiUrl::effectiveTemplate(source(), m_usage));
     return !needsExtra || !extra().isEmpty();
@@ -227,7 +303,8 @@ QString DataSourceEditor::keyStateText() const
 
 void DataSourceEditor::adoptSymbolFrom(const DataSourceEditor& other)
 {
-    if (other.source() != source() || usesOwnUrl())
+    // Im Ticker-Modus wird nur aus der Liste gewählt (v1.38.0).
+    if (other.source() != source() || usesOwnUrl() || isTickerMode())
         return;
     if (!m_symbolEdit->text().trimmed().isEmpty() || other.symbol().isEmpty())
         return;
@@ -342,6 +419,8 @@ void DataSourceEditor::refresh(bool prefill)
     }
     m_suggestionRow->setVisible(showSuggestion);
 
+    updateTickerUi();
+
     m_refreshing = false;
     emit changed();
 }
@@ -368,4 +447,338 @@ QString DataSourceEditor::previewUrl() const
     const ShareApiUrl::Result r =
         ShareApiUrl::buildDailyValuesUrl(share, today.addYears(-1), today);
     return r.ok() ? r.url : QString();
+}
+
+// ── Ticker-Auswahl EODHD (v1.38.0) ────────────────────────────────────────────
+
+bool DataSourceEditor::isTickerMode() const
+{
+    return m_usage == ShareApiUrl::Usage::DailyValues
+        && source() == ShareParsingType::ApiEodhd
+        && !usesOwnUrl();
+}
+
+QString DataSourceEditor::normalizedIsin() const
+{
+    return IsinValidator::isValid(m_isin) ? IsinValidator::normalized(m_isin) : QString();
+}
+
+QString DataSourceEditor::eodhdKey() const
+{
+    return ShareApiSource::sourceFor(ShareParsingType::ApiEodhd).apiKey.trimmed();
+}
+
+void DataSourceEditor::setNetworkAccessManager(QNetworkAccessManager* networkManager)
+{
+    // Nur vor der ersten Suche bzw. dem ersten Testabruf wirksam.
+    if (!m_updater && !m_testParser)
+        m_networkManager = networkManager;
+}
+
+QString DataSourceEditor::tickerStatusText() const
+{
+    return m_tickerStatus->text();
+}
+
+void DataSourceEditor::reloadTickers()
+{
+    const QString isin = normalizedIsin();
+    m_loadedIsin    = isin;
+    m_tickersLoaded = true;
+    m_tickers.clear();
+    m_tickerState.reset();
+    if (isin.isEmpty())
+        return;
+    ShareTickerRepository repo;
+    m_tickers     = TickerCatalog::sorted(repo.findByIsin(tickerProvider(), isin));
+    m_tickerState = repo.searchState(tickerProvider(), isin);
+}
+
+void DataSourceEditor::updateTickerUi()
+{
+    const bool tickerMode = isTickerMode();
+    m_tickerRow->setVisible(tickerMode);
+    m_tickerCombo->setVisible(tickerMode);
+    if (!tickerMode) {
+        m_symbolLabel->setText(tr("Kürzel:"));
+        return;
+    }
+
+    // Kürzel-Feld bleibt Speicher, sichtbar ist die Auswahl.
+    m_symbolEdit->setVisible(false);
+    m_symbolLabel->setText(tr("Ticker:"));
+
+    if (!m_tickersLoaded || m_loadedIsin != normalizedIsin())
+        reloadTickers();
+
+    rebuildTickerCombo();
+
+    const QString isin     = normalizedIsin();
+    const bool    hasKey   = !eodhdKey().isEmpty();
+    const bool    searched = m_tickerState && m_tickerState->searchedAt.isValid();
+    const QString symbol   = m_symbolEdit->text().trimmed();
+
+    m_tickerSearchButton->setText(searched ? tr("Liste neu laden") : tr("Ticker suchen"));
+    m_tickerSearchButton->setEnabled(!m_busy && hasKey && !isin.isEmpty());
+    m_tickerTestButton->setEnabled(!m_busy && hasKey && !symbol.isEmpty());
+
+    // ── Statuszeile: Zustand der Auswahl, darunter das letzte Ergebnis ────
+    QString state;
+    int     color = 1;
+    const TickerCatalog::SymbolState symbolState =
+        TickerCatalog::symbolState(m_tickers, symbol, searched);
+    if (m_busy) {
+        state = tr("Läuft …");
+    } else if (isin.isEmpty()) {
+        state = tr("Erst eine gültige ISIN eintragen — die Ticker werden über die ISIN gesucht.");
+        color = 2;
+    } else if (!hasKey && (!searched || (m_tickerState && m_tickerState->needsSearch))) {
+        // Der Schlüssel fehlt nur dann als Hauptmeldung, wenn gesucht werden
+        // muss. Eine gespeicherte Liste ist auch ohne Schlüssel lesbar; die
+        // Hinweise dazu (Fremdwährung, existiert nicht mehr) gelten weiter.
+        state = tr("Kein EODHD-Schlüssel — bitte unter \"API-Einstellungen\" eintragen.");
+        color = 3;
+    } else if (m_tickerState && m_tickerState->needsSearch) {
+        state = tr("Der Anbieter kennt das Kürzel nicht mehr — bitte \"Liste neu laden\".");
+        color = 2;
+    } else if (!searched) {
+        state = tr("Noch keine Ticker-Liste — bitte \"Ticker suchen\".");
+        color = 2;
+    } else if (m_tickers.isEmpty()) {
+        state = tr("EODHD kennt zu dieser ISIN keine Ticker — ggf. \"eigene URL\" verwenden.");
+        color = 2;
+    } else if (symbolState == TickerCatalog::SymbolState::NotInList) {
+        const QString suggestion = TickerCatalog::suggestionFor(m_tickers, symbol);
+        state = suggestion.isEmpty()
+            ? tr("Ticker %1 existiert nicht mehr — bitte einen anderen wählen.").arg(symbol)
+            : tr("Ticker %1 existiert nicht mehr — vermutlich jetzt %2, bitte wählen.")
+                  .arg(symbol, suggestion);
+        color = 3;
+    } else if (symbolState == TickerCatalog::SymbolState::InList) {
+        const ShareTicker& chosen = m_tickers.at(TickerCatalog::indexOfSymbol(m_tickers, symbol));
+        if (!chosen.isEuro()) {
+            state = tr("Achtung: Ticker liefert %1, keine Umrechnung in EUR.")
+                        .arg(chosen.currency.isEmpty() ? tr("keine EUR") : chosen.currency);
+            color = 3;
+        }
+    } else if (symbol.isEmpty()) {
+        state = tr("Bitte einen Ticker wählen.");
+        color = 2;
+    }
+
+    QStringList lines;
+    if (!state.isEmpty())
+        lines << state;
+    if (!m_tickerMessage.isEmpty() && !m_busy)
+        lines << m_tickerMessage;
+    m_tickerStatus->setText(lines.join(QLatin1Char('\n')));
+    // Farbe der wichtigeren Zeile: Warnung zur Auswahl vor dem Ergebnis.
+    const int shownColor = !state.isEmpty() ? color : m_tickerMessageColor;
+    m_tickerStatus->setStyleSheet(QStringLiteral("color: %1;")
+                                      .arg(AppSettings::instance().logColorAt(shownColor).name()));
+}
+
+void DataSourceEditor::rebuildTickerCombo()
+{
+    const QSignalBlocker block(m_tickerCombo);
+    m_tickerCombo->clear();
+
+    const QString symbol   = m_symbolEdit->text().trimmed();
+    const bool    searched = m_tickerState && m_tickerState->searchedAt.isValid();
+    const bool    listed   = TickerCatalog::indexOfSymbol(m_tickers, symbol) >= 0;
+
+    // Gespeichertes Kürzel, das nicht (mehr) in der Liste steht, oben und
+    // vorausgewählt — geändert wird nur durch den Benutzer (R5/G1).
+    if (!symbol.isEmpty() && !listed) {
+        m_tickerCombo->addItem(IconProvider::icon(IconProvider::SearchFailed),
+                               searched ? tr("%1 (existiert nicht mehr)").arg(symbol)
+                                        : tr("%1 (noch keine Ticker-Liste)").arg(symbol),
+                               symbol);
+    } else if (symbol.isEmpty()) {
+        m_tickerCombo->addItem(m_tickers.isEmpty() ? tr("— erst suchen —")
+                                                   : tr("— bitte wählen —"),
+                               QString());
+    }
+
+    for (const ShareTicker& ticker : std::as_const(m_tickers)) {
+        if (ticker.isEuro())
+            m_tickerCombo->addItem(tickerItemText(ticker), ticker.symbol());
+        else
+            m_tickerCombo->addItem(IconProvider::icon(IconProvider::SearchInfo),
+                                   tickerItemText(ticker), ticker.symbol());
+    }
+
+    int index = 0;
+    for (int i = 0; i < m_tickerCombo->count(); ++i) {
+        if (m_tickerCombo->itemData(i).toString().compare(symbol, Qt::CaseInsensitive) == 0) {
+            index = i;
+            break;
+        }
+    }
+    m_tickerCombo->setCurrentIndex(index);
+    m_tickerCombo->setEnabled(!m_tickers.isEmpty() && !m_busy);
+}
+
+void DataSourceEditor::onTickerChosen(int index)
+{
+    const QString chosen = m_tickerCombo->itemData(index).toString();
+    m_tickerMessage.clear();
+    m_symbolEdit->setText(chosen);   // löst refresh() aus
+}
+
+void DataSourceEditor::setTickerMessage(const QString& text, int colorIndex)
+{
+    m_tickerMessage      = text;
+    m_tickerMessageColor = colorIndex;
+}
+
+void DataSourceEditor::searchTickers()
+{
+    const QString isin = normalizedIsin();
+    const QString key  = eodhdKey();
+    if (m_busy || isin.isEmpty() || key.isEmpty())
+        return;
+
+    if (!m_updater) {
+        m_updater = m_networkManager ? new TickerListUpdater(m_networkManager, this)
+                                     : new TickerListUpdater(this);
+        connect(m_updater, &TickerListUpdater::finished, this,
+                [this](const TickerListUpdater::Result& result) {
+            m_busy = false;
+            m_usedNetwork = true;
+            reloadTickers();
+            const QString isinNow = m_loadedIsin;
+            if (result.reason == TickerListUpdater::StopReason::Completed) {
+                const QString text = result.found > 0
+                    ? tr("Ticker-Liste %1: %2 Ticker geladen.").arg(isinNow).arg(m_tickers.size())
+                    : tr("Ticker-Liste %1: EODHD kennt keine Ticker zu dieser ISIN.").arg(isinNow);
+                setTickerMessage(text, result.found > 0 ? 5 : 2);
+                m_activityLog << text;
+                // Ohne gewähltes Kürzel den ersten Eintrag vorwählen (EUR,
+                // XETRA bevorzugt — Nessies Konzept, Abschnitt 6). setText()
+                // frischt Vorschau und Anzeige über refresh() auf.
+                if (m_symbolEdit->text().trimmed().isEmpty() && !m_tickers.isEmpty()) {
+                    m_symbolEdit->setText(m_tickers.first().symbol());
+                    return;
+                }
+            } else {
+                const QString text = TickerListUpdater::describe(result);
+                setTickerMessage(text, 3);
+                m_activityLog << text;
+                m_activityProblems << text;
+            }
+            refresh(false);
+        });
+    }
+
+    if (m_updater->start({ isin }, key)) {
+        m_busy = true;
+        m_tickerMessage.clear();
+        refresh(false);
+    }
+}
+
+void DataSourceEditor::testFetch()
+{
+    const QString key    = eodhdKey();
+    const QString symbol = m_symbolEdit->text().trimmed();
+    if (m_busy || key.isEmpty() || symbol.isEmpty())
+        return;
+
+    ShareObject share;
+    share.setIsin(m_isin);
+    share.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+    share.setDailyValuesSymbol(symbol);
+    const QDate today = QDate::currentDate();
+    const ShareApiUrl::Result url =
+        ShareApiUrl::buildDailyValuesUrl(share, today.addDays(-kTestFetchDays), today);
+    if (!url.ok()) {
+        setTickerMessage(tr("Testabruf nicht möglich: %1").arg(url.error), 3);
+        refresh(false);
+        return;
+    }
+
+    if (!m_testParser) {
+        m_testParser = m_networkManager ? std::make_unique<ParserLib::Parser>(m_networkManager)
+                                        : std::make_unique<ParserLib::Parser>();
+        connect(m_testParser.get(), &ParserLib::Parser::parserUpdated,
+                this, &DataSourceEditor::onTestFetchUpdated);
+    }
+    m_testParser->setParsingValues(ParserLib::ParsingValues(
+        QUrl(url.url), key, QStringLiteral("UTF-8"),
+        ParserLib::ParsingType::EodhdHistoryData, QStringLiteral("api_token")));
+
+    m_testSymbol = symbol;
+    m_busy = true;
+    m_tickerMessage.clear();
+    refresh(false);
+    if (!m_testParser->startParsing() && m_busy) {
+        m_busy = false;
+        setTickerMessage(tr("Testabruf konnte nicht gestartet werden."), 3);
+        refresh(false);
+    }
+}
+
+void DataSourceEditor::onTestFetchUpdated(const ParserLib::ParserInfoState& state)
+{
+    using EC = ParserLib::ParserErrorCode;
+    if (!m_busy)
+        return;
+    if (state.lastErrorCode != EC::Finished && state.lastErrorCode >= EC::NoError)
+        return;   // Zwischenstand
+
+    m_busy = false;
+    m_usedNetwork = true;
+    const QLocale german(QLocale::German, QLocale::Germany);
+    QString text;
+    int color = 5;
+
+    if (state.lastErrorCode == EC::Finished) {
+        const QList<ParserLib::DailyValues>& values = state.dailyValuesList;
+        if (values.isEmpty()) {
+            text  = tr("Testabruf %1: keine Tageswerte in den letzten %2 Tagen.")
+                        .arg(m_testSymbol).arg(kTestFetchDays);
+            color = 2;
+        } else {
+            const auto last = std::max_element(values.cbegin(), values.cend(),
+                [](const ParserLib::DailyValues& a, const ParserLib::DailyValues& b) {
+                    return a.date < b.date;
+                });
+            text = tr("Testabruf %1: %2 Tageswerte, letzter %3 (%4).")
+                       .arg(m_testSymbol)
+                       .arg(values.size())
+                       .arg(german.toString(last->date, QStringLiteral("dd.MM.yyyy")),
+                            german.toString(last->closingPrice, 'f', 2));
+        }
+    } else if (state.symbolNotFound) {
+        // Wie beim Abruf im Hauptfenster: ISIN für eine neue Suche vormerken,
+        // nichts ändern (F2).
+        const QString isin = normalizedIsin();
+        if (!isin.isEmpty())
+            ShareTickerRepository().markNeedsSearch(tickerProvider(), isin);
+        m_tickersLoaded = false;
+        text  = tr("Testabruf %1: EODHD kennt das Kürzel nicht — ISIN zur neuen Suche vorgemerkt.")
+                    .arg(m_testSymbol);
+        color = 3;
+    } else {
+        QString reason;
+        if (state.httpStatusCode == 401)
+            reason = tr("API-Schlüssel ungültig oder abgelaufen (HTTP 401)");
+        else if (state.httpStatusCode == 402 || state.httpStatusCode == 429)
+            reason = tr("Kontingent für heute erschöpft (HTTP %1)").arg(state.httpStatusCode);
+        else if (state.httpStatusCode > 0)
+            reason = tr("HTTP %1").arg(state.httpStatusCode);
+        else if (!state.providerMessage.isEmpty())
+            reason = state.providerMessage;
+        else
+            reason = tr("Fehler %1").arg(static_cast<int>(state.lastErrorCode));
+        text  = tr("Testabruf %1 fehlgeschlagen: %2.").arg(m_testSymbol, reason);
+        color = 3;
+    }
+
+    setTickerMessage(text, color);
+    m_activityLog << text;
+    if (color == 3)
+        m_activityProblems << text;
+    refresh(false);
 }

@@ -3,6 +3,7 @@
 #include "PresenterShareEdit.h"
 #include "../../utils/ShareUpdateRules.h"
 #include "../../utils/ShareApiUrl.h"
+#include "../../utils/IsinValidator.h"
 
 #include <QUuid>
 
@@ -40,7 +41,10 @@ void PresenterShareEdit::onSave()
     }
 
     share.setWkn(m_view->wkn().trimmed());
-    share.setIsin(m_view->isin().trimmed());
+    // Nachgetragene ISIN normalisiert (v1.38.0); eine vorhandene ist im
+    // Dialog nicht änderbar und kommt unverändert zurück.
+    if (share.isin().trimmed().isEmpty())
+        share.setIsin(IsinValidator::normalized(m_view->isin()));
     share.setName(m_view->name().trimmed());
     share.setShareType(m_view->shareType());
     share.setCurrency(QStringLiteral("EUR")); // currency kept from original for now
@@ -176,6 +180,19 @@ QString PresenterShareEdit::validateInput() const
         return QObject::tr("WKN darf nicht leer sein.");
     if (m_view->name().trimmed().isEmpty())
         return QObject::tr("Name darf nicht leer sein.");
+
+    // Nachgetragene ISIN (v1.38.0, Nessies Vorgabe G2): gleiche Prüfungen
+    // wie in "Aktie hinzufügen". Leer bleiben darf sie — bestehende Papiere
+    // ohne ISIN bleiben gültig, der Starthinweis meldet sie.
+    const QString enteredIsin = m_view->isin().trimmed();
+    if (!enteredIsin.isEmpty()
+        && m_model->loadShare(m_shareGuid).isin().trimmed().isEmpty()) {
+        if (!IsinValidator::isValid(enteredIsin))
+            return IsinValidator::errorText(enteredIsin);
+        if (m_model->isinUsedByOtherShare(IsinValidator::normalized(enteredIsin), m_shareGuid))
+            return QObject::tr("Die ISIN \"%1\" ist bereits im Portfolio vorhanden.")
+                       .arg(IsinValidator::normalized(enteredIsin));
+    }
 
     // 06.08.2026: Zweite Verteidigungslinie hinter setDailyValuesRequired().
     // Die View sperrt die unzulässigen Radiobuttons nur — ohne diese Prüfung

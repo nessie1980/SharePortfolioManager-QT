@@ -7,6 +7,7 @@
 
 #include <QtTest>
 #include <QComboBox>
+#include <QDateTime>
 #include <QSignalSpy>
 #include <QDate>
 #include <QApplication>
@@ -37,6 +38,7 @@
 #include "../../app/forms/ShareEditForm/PresenterShareEdit.h"
 #include "../../app/models/ShareSplitObject.h"
 #include "../../app/widgets/DataSourceEditor.h"
+#include "../../app/repositories/ShareTickerRepository.h"
 #include <QCheckBox>
 #include <QClipboard>
 #include <QGuiApplication>
@@ -71,7 +73,9 @@ public:
     bool dailyValuesRequiredCalled = false;
 
     QString   wkn()              const override { return QStringLiteral("840400"); }
-    QString   isin()             const override { return QStringLiteral("DE0008404005"); }
+    /// ISIN im Feld — je Test setzbar (v1.38.0, Nachtragen der ISIN).
+    QString   isinToReturn = QStringLiteral("DE0008404005");
+    QString   isin()             const override { return isinToReturn; }
     QString   name()             const override { return QStringLiteral("Test AG"); }
     QDate     listingDate()      const override { return QDate(2000, 1, 1); }
     ShareType shareType()        const override { return ShareType::Share; }
@@ -154,6 +158,11 @@ public:
     QList<ShareSplitObject> splitsToReturn;
 
     QList<ShareSplitObject> loadSplits(const QString&) const override { return splitsToReturn; }
+
+    /// Doppel-Prüfung beim Nachtragen der ISIN (v1.38.0) — je Test setzbar.
+    bool isinUsedResult = false;
+    bool isinUsedByOtherShare(const QString&, const QString&) const override
+        { return isinUsedResult; }
 
     QString lastError()                       const override { return QString(); }
 };
@@ -1213,6 +1222,135 @@ private slots:
         PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
         p.onSave();
         QVERIFY(view.closedCalled);
+    }
+
+    // ── Ticker-Auswahl EODHD (v1.38.0) ────────────────────────────────────
+
+    void test_viewShareEdit_storedTickerGone_keptWithHintAndSuggestion()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ShareTicker eunl;
+        eunl.exchange = QStringLiteral("XETRA"); eunl.code = QStringLiteral("EUNL");
+        eunl.currency = QStringLiteral("EUR");
+        ShareTicker iwda;
+        iwda.exchange = QStringLiteral("LSE"); iwda.code = QStringLiteral("IWDA");
+        iwda.currency = QStringLiteral("USD");
+        QVERIFY(ShareTickerRepository().replaceForIsin(QStringLiteral("EODHD"),
+                                                       QStringLiteral("IE00B4L5Y983"),
+                                                       { eunl, iwda },
+                                                       QDateTime::currentDateTimeUtc()));
+
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        ShareObject s = makeShare(guid);
+        s.setIsin(QStringLiteral("IE00B4L5Y983"));
+        s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        s.setDailyValuesSymbol(QStringLiteral("EUNLX.XETRA"));
+        dlg.loadShare(s);
+
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        QVERIFY(daily->isTickerMode());
+        auto* combo = daily->sourceRow()->findChild<QComboBox*>(QStringLiteral("tickerCombo"));
+        QVERIFY(combo);
+        QCOMPARE(combo->count(), 3);
+        QCOMPARE(combo->currentIndex(), 0);
+        QCOMPARE(combo->itemText(0), QStringLiteral("EUNLX.XETRA (existiert nicht mehr)"));
+
+        // Nichts wird automatisch geändert (F2/G1): Kürzel bleibt, speicherbar.
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNLX.XETRA"));
+        QVERIFY(daily->isComplete());
+        // Die gespeicherte Liste gilt auch ohne EODHD-Schlüssel (der Test
+        // setzt keinen): kein Schlüssel-Hinweis, sondern der Hinweis zur Auswahl.
+        QVERIFY2(daily->tickerStatusText().contains(QStringLiteral("vermutlich jetzt EUNL.XETRA")),
+                 qPrintable(daily->tickerStatusText()));
+        QVERIFY(!daily->tickerStatusText().contains(QStringLiteral("Kein EODHD-Schlüssel")));
+
+        const int index = combo->findData(QStringLiteral("EUNL.XETRA"));
+        combo->setCurrentIndex(index);
+        emit combo->activated(index);
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
+        QVERIFY(!daily->tickerStatusText().contains(QStringLiteral("existiert nicht mehr")));
+    }
+
+    // ── ISIN nachtragen (v1.38.0) ─────────────────────────────────────────
+
+    void test_viewShareEdit_isinEditableOnlyWhenEmpty()
+    {
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        auto* isinEdit = dlg.findChild<QLineEdit*>(QStringLiteral("isinEdit"));
+        QVERIFY(isinEdit);
+
+        dlg.loadShare(makeShare(guid));
+        QVERIFY(!isinEdit->isEnabled());
+        QVERIFY(isinEdit->isReadOnly());
+
+        ShareObject withoutIsin = makeShare(guid);
+        withoutIsin.setIsin(QString());
+        dlg.loadShare(withoutIsin);
+        QVERIFY(isinEdit->isEnabled());
+        QVERIFY(!isinEdit->isReadOnly());
+        QVERIFY(!isinEdit->placeholderText().isEmpty());
+    }
+
+    void test_presenterShareEdit_onSave_addedIsinWrongCheckDigit_blocksSave()
+    {
+        openMemoryDb();
+        StubViewShareEdit  view;
+        view.isinToReturn = QStringLiteral("DE0008404006");
+        StubModelShareEdit model;
+        model.shareToReturn = ShareObject(QStringLiteral("guid-1"), QStringLiteral("TST"),
+                                          QString(), QStringLiteral("Test AG"));
+        PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
+        p.onSave();
+        QVERIFY(!model.saveShareCalled);
+        QVERIFY2(view.lastError.contains(QStringLiteral("Prüfziffer")), qPrintable(view.lastError));
+    }
+
+    void test_presenterShareEdit_onSave_addedIsinDuplicate_blocksSave()
+    {
+        openMemoryDb();
+        StubViewShareEdit  view;
+        StubModelShareEdit model;
+        model.isinUsedResult = true;
+        model.shareToReturn = ShareObject(QStringLiteral("guid-1"), QStringLiteral("TST"),
+                                          QString(), QStringLiteral("Test AG"));
+        PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
+        p.onSave();
+        QVERIFY(!model.saveShareCalled);
+        QVERIFY2(view.lastError.contains(QStringLiteral("bereits im Portfolio")),
+                 qPrintable(view.lastError));
+    }
+
+    void test_presenterShareEdit_onSave_addedIsin_savedNormalized()
+    {
+        openMemoryDb();
+        StubViewShareEdit  view;
+        view.isinToReturn = QStringLiteral(" de0008404005 ");
+        StubModelShareEdit model;
+        model.shareToReturn = ShareObject(QStringLiteral("guid-1"), QStringLiteral("TST"),
+                                          QString(), QStringLiteral("Test AG"));
+        PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
+        p.onSave();
+        QVERIFY(model.saveShareCalled);
+        QCOMPARE(model.savedShare.isin(), QStringLiteral("DE0008404005"));
+    }
+
+    void test_presenterShareEdit_onSave_existingIsin_notRechecked()
+    {
+        // Altbestand mit ungültiger ISIN: nicht editierbar, nicht neu geprüft,
+        // unverändert gespeichert.
+        openMemoryDb();
+        StubViewShareEdit  view;
+        view.isinToReturn = QStringLiteral("DE000TST0001");
+        StubModelShareEdit model;
+        model.shareToReturn = ShareObject(QStringLiteral("guid-1"), QStringLiteral("TST"),
+                                          QStringLiteral("DE000TST0001"), QStringLiteral("Test AG"));
+        PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
+        p.onSave();
+        QVERIFY(model.saveShareCalled);
+        QCOMPARE(model.savedShare.isin(), QStringLiteral("DE000TST0001"));
     }
 
     void test_presenterShareEdit_refreshSummary_callsPopulate()

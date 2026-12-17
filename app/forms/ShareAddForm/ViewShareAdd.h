@@ -20,6 +20,7 @@
 
 class PresenterShareAdd;
 class DataSourceEditor;
+class QNetworkAccessManager;
 
 /**
  * @brief Qt dialog implementing IViewShareAdd — "Aktie hinzufügen".
@@ -56,6 +57,21 @@ public:
      * one of the four sibling dialogs missing it.
      */
     PresenterShareAdd* presenter() const { return m_presenter; }
+
+    // ── Ticker-Liste EODHD (v1.38.0) ──────────────────────────────────────
+
+    /// QNetworkAccessManager für "Ticker suchen" und "Testabruf" (Tests;
+    /// MainWindow reicht seinen durch, sonst eigener).
+    void setNetworkAccessManager(QNetworkAccessManager* networkManager);
+
+    /// Meldungen von Suche und Testabruf, für das Status-Log nach dem Dialog.
+    QStringList dataSourceActivityLog() const;
+
+    /// Die Teilmenge, die einen Fehler meldet.
+    QStringList dataSourceActivityProblems() const;
+
+    /// true, wenn Suche oder Testabruf EODHD gefragt haben (Kontingent neu).
+    bool dataSourceUsedNetwork() const;
 
     // ── IViewShareAdd read accessors ──────────────────────────────────────
     QString  wkn()              const override;

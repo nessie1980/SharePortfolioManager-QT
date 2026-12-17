@@ -36,7 +36,10 @@
 #include "../../app/models/BrokerageObject.h"
 #include "../../app/widgets/DocumentPreviewPanel.h"
 #include "../../app/widgets/DataSourceEditor.h"
+#include "../../app/repositories/ShareTickerRepository.h"
+#include "../parser/FakeNetworkAccessManager.h"
 #include <QCheckBox>
+#include <QPushButton>
 
 #include "../../app/forms/ShareAddForm/IViewShareAdd.h"
 #include "../../app/forms/ShareAddForm/IModelShareAdd.h"
@@ -491,6 +494,74 @@ private slots:
         QVERIFY(view.lastError.contains(view.m_isin));
     }
 
+    // ── ISIN mit Prüfziffer (v1.38.0) ─────────────────────────────────────
+
+    void test_presenterShareAdd_onSave_isinWrongCheckDigit_blocksSave()
+    {
+        openMemoryDb();
+        StubViewShareAdd  view;
+        view.m_isin = QStringLiteral("DE0008404006");
+        StubModelShareAdd model;
+        PresenterShareAdd presenter(&view, &model, &m_docsConfig);
+
+        presenter.onSave();
+
+        QVERIFY(!view.closed);
+        QVERIFY2(view.lastError.contains(QStringLiteral("Prüfziffer")), qPrintable(view.lastError));
+        QVERIFY(model.savedShare.guid().isEmpty());
+    }
+
+    void test_presenterShareAdd_onSave_isinBadFormat_blocksSave()
+    {
+        openMemoryDb();
+        StubViewShareAdd  view;
+        view.m_isin = QStringLiteral("DE00084040");
+        StubModelShareAdd model;
+        PresenterShareAdd presenter(&view, &model, &m_docsConfig);
+
+        presenter.onSave();
+
+        QVERIFY(!view.closed);
+        QVERIFY(!view.lastError.isEmpty());
+        QVERIFY(model.savedShare.guid().isEmpty());
+    }
+
+    void test_presenterShareAdd_onSave_isinSavedNormalized()
+    {
+        openMemoryDb();
+        StubViewShareAdd  view;
+        view.m_isin = QStringLiteral(" de0008404005 ");
+        StubModelShareAdd model;
+        PresenterShareAdd presenter(&view, &model, &m_docsConfig);
+
+        presenter.onSave();
+
+        QVERIFY2(view.closed, qPrintable(view.lastError));
+        QCOMPARE(model.savedShare.isin(), QStringLiteral("DE0008404005"));
+    }
+
+    void test_viewShareAdd_isinEditingFinished_marksCheckDigit()
+    {
+        openMemoryDb();
+        ViewShareAdd dlg(&m_docsConfig);
+        auto* isinEdit = dlg.findChild<QLineEdit*>(QStringLiteral("isinEdit"));
+        QVERIFY(isinEdit);
+
+        auto labelWithTip = [&](const QString& part) {
+            for (QLabel* l : dlg.findChildren<QLabel*>())
+                if (l->toolTip().contains(part)) return true;
+            return false;
+        };
+
+        isinEdit->setText(QStringLiteral("DE0008404006"));
+        emit isinEdit->editingFinished();
+        QVERIFY(labelWithTip(QStringLiteral("Prüfziffer der ISIN stimmt nicht (erwartet 5)")));
+
+        isinEdit->setText(QStringLiteral("DE0008404005"));
+        emit isinEdit->editingFinished();
+        QVERIFY(labelWithTip(QStringLiteral("ISIN gültig")));
+    }
+
     void test_presenterShareAdd_onSave_modelError_showsError()
     {
         openMemoryDb();
@@ -792,7 +863,9 @@ private slots:
 
         symbolEditOf(daily)->setText(QStringLiteral("EUNL.XETRA"));
         QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
-        QVERIFY(daily->isComplete());
+        // Seit v1.38.0 gilt im Hinzufügen-Dialog nur ein Ticker aus der
+        // Ticker-Liste als gewählt; ohne Liste ist die Angabe unvollständig.
+        QVERIFY(!daily->isComplete());
         QVERIFY(daily->urlEdit()->isReadOnly());
         const QString yearAgo =
             QDate::currentDate().addYears(-1).toString(QStringLiteral("yyyy-MM-dd"));
@@ -833,6 +906,188 @@ private slots:
 
         sourceEditor(dlg, "dailyValuesSource")->setSource(ShareParsingType::ApiEodhd);
         QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("LU1508476725.EUFUND"));
+    }
+
+    // ── Ticker-Auswahl EODHD (v1.38.0) ────────────────────────────────────
+
+    static QComboBox* tickerComboOf(DataSourceEditor* editor)
+    {
+        return editor->sourceRow()->findChild<QComboBox*>(QStringLiteral("tickerCombo"));
+    }
+
+    static QPushButton* tickerButton(DataSourceEditor* editor, const char* name)
+    {
+        return editor->tickerRow()->findChild<QPushButton*>(QLatin1String(name));
+    }
+
+    static QByteArray etfSearchJson()
+    {
+        // Echte EODHD-Antwort für IE00B4L5Y983 (15.12.2026), gekürzt.
+        return QByteArrayLiteral(R"([
+            {"Code":"IWDA","Exchange":"LSE","Name":"iShares Core MSCI World","Type":"ETF","Country":"UK","Currency":"USD","ISIN":"IE00B4L5Y983","isPrimary":false,"previousClose":133.71,"previousCloseDate":"2026-12-15"},
+            {"Code":"EUNL","Exchange":"F","Name":"iShares Core MSCI World","Type":"ETF","Country":"Germany","Currency":"EUR","ISIN":"IE00B4L5Y983","isPrimary":false,"previousClose":124.3,"previousCloseDate":"2026-12-15"},
+            {"Code":"EUNL","Exchange":"XETRA","Name":"iShares Core MSCI World","Type":"ETF","Country":"Germany","Currency":"EUR","ISIN":"IE00B4L5Y983","isPrimary":false,"previousClose":124.33,"previousCloseDate":"2026-12-15"}
+        ])");
+    }
+
+    static QUrl testFetchUrl(const QString& symbol, const QString& key)
+    {
+        return QUrl(QStringLiteral("https://eodhd.com/api/eod/%1?fmt=json&from=%2&api_token=%3")
+                        .arg(symbol,
+                             QDate::currentDate().addDays(-14).toString(QStringLiteral("yyyy-MM-dd")),
+                             key));
+    }
+
+    void test_tickerMode_replacesSymbolField()
+    {
+        openMemoryDb();
+        ViewShareAdd dlg(&m_docsConfig);
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        QVERIFY(!daily->isTickerMode());
+        QVERIFY(daily->tickerRow()->isHidden());
+
+        daily->setSource(ShareParsingType::ApiEodhd);
+        QVERIFY(daily->isTickerMode());
+        QVERIFY(!daily->tickerRow()->isHidden());
+        QVERIFY(!tickerComboOf(daily)->isHidden());
+        QVERIFY(symbolEditOf(daily)->isHidden());
+        QVERIFY2(daily->tickerStatusText().contains(QStringLiteral("gültige ISIN")),
+                 qPrintable(daily->tickerStatusText()));
+
+        // Kurs bietet kein EODHD: nie Ticker-Modus.
+        QVERIFY(!sourceEditor(dlg, "marketPriceSource")->isTickerMode());
+
+        // "eigene URL" verlässt den Ticker-Modus.
+        ownUrlCheckOf(daily)->setChecked(true);
+        QVERIFY(!daily->isTickerMode());
+        QVERIFY(daily->tickerRow()->isHidden());
+    }
+
+    void test_tickerMode_validIsinNeverSearched_offersSearchOnlyWithKey()
+    {
+        openMemoryDb();
+        {
+            // Ohne Schlüssel: Suche gesperrt, Hinweis auf den Schlüssel.
+            ViewShareAdd dlg(&m_docsConfig);
+            dlg.findChild<QLineEdit*>(QStringLiteral("isinEdit"))->setText(QStringLiteral("IE00B4L5Y983"));
+            DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+            daily->setSource(ShareParsingType::ApiEodhd);
+
+            QPushButton* search = tickerButton(daily, "tickerSearchButton");
+            QVERIFY(search);
+            QCOMPARE(search->text(), QStringLiteral("Ticker suchen"));
+            QVERIFY(!search->isEnabled());
+            QVERIFY2(daily->tickerStatusText().contains(QStringLiteral("Kein EODHD-Schlüssel")),
+                     qPrintable(daily->tickerStatusText()));
+        }
+
+        // Mit Schlüssel (der Schlüssel wird in "API-Einstellungen" gepflegt,
+        // also vor dem Öffnen des Dialogs gesetzt).
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("k"));
+        ViewShareAdd dlg(&m_docsConfig);
+        dlg.findChild<QLineEdit*>(QStringLiteral("isinEdit"))->setText(QStringLiteral("IE00B4L5Y983"));
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        daily->setSource(ShareParsingType::ApiEodhd);
+        QPushButton* search = tickerButton(daily, "tickerSearchButton");
+        QVERIFY(search->isEnabled());
+        QVERIFY2(daily->tickerStatusText().contains(QStringLiteral("Noch keine Ticker-Liste")),
+                 qPrintable(daily->tickerStatusText()));
+        QVERIFY(!tickerComboOf(daily)->isEnabled());
+        QVERIFY(!tickerButton(daily, "tickerTestButton")->isEnabled());   // nichts gewählt
+        AppSettings::instance().setApiKeyEodhd(QString());
+    }
+
+    void test_tickerSearch_fillsListAndPreselectsXetraEur()
+    {
+        openMemoryDb();
+        const QString key = QStringLiteral("secret-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+        ParserTestUtils::FakeNetworkAccessManager nam;
+        nam.setResponse(QUrl(QStringLiteral("https://eodhd.com/api/search/IE00B4L5Y983?fmt=json&api_token=") + key),
+                        etfSearchJson());
+
+        ViewShareAdd dlg(&m_docsConfig);
+        dlg.setNetworkAccessManager(&nam);
+        dlg.findChild<QLineEdit*>(QStringLiteral("isinEdit"))->setText(QStringLiteral("IE00B4L5Y983"));
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        daily->setSource(ShareParsingType::ApiEodhd);
+
+        tickerButton(daily, "tickerSearchButton")->click();
+        QVERIFY(QTest::qWaitFor([&] { return dlg.dataSourceUsedNetwork(); }, 2000));
+
+        QComboBox* combo = tickerComboOf(daily);
+        QVERIFY(combo->isEnabled());
+        QCOMPARE(combo->count(), 3);
+        QCOMPARE(combo->itemData(0).toString(), QStringLiteral("EUNL.XETRA"));
+        QCOMPARE(combo->itemData(1).toString(), QStringLiteral("EUNL.F"));
+        QCOMPARE(combo->itemData(2).toString(), QStringLiteral("IWDA.LSE"));
+        QVERIFY(combo->itemText(0).startsWith(QStringLiteral("EUNL.XETRA — XETRA · EUR · ETF")));
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));   // vorgewählt
+        QVERIFY(daily->isComplete());
+        QCOMPARE(tickerButton(daily, "tickerSearchButton")->text(), QStringLiteral("Liste neu laden"));
+        QCOMPARE(dlg.dataSourceActivityLog().size(), 1);
+        QVERIFY(dlg.dataSourceActivityProblems().isEmpty());
+        QCOMPARE(ShareTickerRepository().findByIsin(QStringLiteral("EODHD"),
+                                                    QStringLiteral("IE00B4L5Y983")).size(), 3);
+
+        // Fremdwährung wählen: Warnung, gewählt bleibt gewählt.
+        combo->setCurrentIndex(2);
+        emit combo->activated(2);
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("IWDA.LSE"));
+        QVERIFY2(daily->tickerStatusText().contains(
+                     QStringLiteral("Achtung: Ticker liefert USD, keine Umrechnung in EUR.")),
+                 qPrintable(daily->tickerStatusText()));
+        QVERIFY(daily->isComplete());
+        AppSettings::instance().setApiKeyEodhd(QString());
+    }
+
+    void test_tickerTestFetch_reportsValues_andNotFoundMarksIsin()
+    {
+        openMemoryDb();
+        const QString key = QStringLiteral("secret-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+        ShareTicker xetra;
+        xetra.exchange = QStringLiteral("XETRA"); xetra.code = QStringLiteral("EUNL");
+        xetra.currency = QStringLiteral("EUR");
+        ShareTickerRepository().replaceForIsin(QStringLiteral("EODHD"), QStringLiteral("IE00B4L5Y983"),
+                                               { xetra }, QDateTime::currentDateTimeUtc());
+
+        ParserTestUtils::FakeNetworkAccessManager nam;
+        nam.setResponse(testFetchUrl(QStringLiteral("EUNL.XETRA"), key), QByteArrayLiteral(R"([
+            {"date":"2026-12-02","open":129.8,"high":130.76,"low":129.7,"close":130.52,"adjusted_close":130.52,"volume":200496},
+            {"date":"2026-12-08","open":128.32,"high":128.705,"low":127.49,"close":127.59,"adjusted_close":127.59,"volume":186010}
+        ])"));
+
+        ViewShareAdd dlg(&m_docsConfig);
+        dlg.setNetworkAccessManager(&nam);
+        dlg.findChild<QLineEdit*>(QStringLiteral("isinEdit"))->setText(QStringLiteral("IE00B4L5Y983"));
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        daily->setSource(ShareParsingType::ApiEodhd);
+        QComboBox* combo = tickerComboOf(daily);
+        const int xetraIndex = combo->findData(QStringLiteral("EUNL.XETRA"));
+        QVERIFY(xetraIndex >= 0);
+        combo->setCurrentIndex(xetraIndex);
+        emit combo->activated(xetraIndex);
+        QVERIFY(daily->isComplete());
+
+        tickerButton(daily, "tickerTestButton")->click();
+        QVERIFY(QTest::qWaitFor([&] { return dlg.dataSourceUsedNetwork(); }, 2000));
+        QVERIFY2(daily->tickerStatusText().contains(
+                     QStringLiteral("Testabruf EUNL.XETRA: 2 Tageswerte, letzter 08.12.2026 (127,59).")),
+                 qPrintable(daily->tickerStatusText()));
+        QCOMPARE(nam.requestCount(), 1);
+
+        // Unbekanntes Kürzel: ISIN zur neuen Suche vorgemerkt, Kürzel bleibt.
+        nam.setHttpError(testFetchUrl(QStringLiteral("EUNL.XETRA"), key), 404,
+                         QByteArrayLiteral("Ticker Not Found."), QNetworkReply::ContentNotFoundError);
+        tickerButton(daily, "tickerTestButton")->click();
+        QVERIFY(QTest::qWaitFor([&] { return dlg.dataSourceActivityProblems().size() == 1; }, 2000));
+        QVERIFY(ShareTickerRepository().searchState(QStringLiteral("EODHD"),
+                                                    QStringLiteral("IE00B4L5Y983"))->needsSearch);
+        QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
+        QVERIFY2(daily->tickerStatusText().contains(QStringLiteral("Liste neu laden")),
+                 qPrintable(daily->tickerStatusText()));
+        AppSettings::instance().setApiKeyEodhd(QString());
     }
 
     void test_viewShareAdd_sameSource_adoptsSymbol()

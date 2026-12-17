@@ -3,18 +3,26 @@
 #pragma once
 
 #include "../models/ShareObject.h"
+#include "../models/ShareTicker.h"
 #include "../utils/ShareApiUrl.h"
 
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
+
+#include <memory>
+#include <optional>
 
 class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QNetworkAccessManager;
 class QPushButton;
 class QWidget;
+class TickerListUpdater;
+namespace ParserLib { class Parser; struct ParserInfoState; }
 
 /**
  * @brief Eingabe einer Datenquelle (Kurs ODER Tageswerte) in den Dialogen
@@ -46,6 +54,20 @@ class QWidget;
  * Regel ohne Flag-Spalte: Kürzel gesetzt = Vorlage, Kürzel leer = eigene
  * URL. Die eigene URL bleibt beim Umstellen auf das Kürzel erhalten
  * (url() liefert sie weiter), so dass das Zurückstellen nichts verliert.
+ *
+ * Ticker-Auswahl (v1.38.0, Schritt 3 der Ticker-Liste je ISIN): Bei den
+ * Tageswerten mit Quelle EODHD und ohne "eigene URL" ersetzt eine
+ * Auswahlliste das Kürzel-Feld. Sie zeigt die in share_tickers
+ * gespeicherten Ticker der ISIN (TickerCatalog::sorted(): EUR zuerst,
+ * XETRA vor Frankfurt). Dazu die Zeile tickerRow() mit "Ticker suchen"
+ * bzw. "Liste neu laden", "Testabruf" und einer Statuszeile (Warnung bei
+ * Fremdwährung, Hinweis "existiert nicht mehr" mit Vorschlag). Das
+ * verborgene Kürzel-Feld bleibt der Speicher des gewählten Kürzels, so
+ * dass symbol(), Vorschau und Prüfung unverändert arbeiten.
+ * Im Hinzufügen-Dialog (offerSuggestion false) gilt ein Ticker nur als
+ * gewählt, wenn er in der Liste steht; im Bearbeiten-Dialog darf ein
+ * gespeichertes Kürzel stehen bleiben, auch wenn es nicht (mehr) in der
+ * Liste ist — geändert wird nie automatisch (Nessies Vorgaben F2/G1).
  */
 class DataSourceEditor : public QObject
 {
@@ -62,6 +84,7 @@ public:
                      const QList<ShareParsingType>& offeredSources,
                      bool offerSuggestion,
                      QWidget* parentWidget);
+    ~DataSourceEditor() override;
 
     // ── Zeilen für das Raster des Dialogs ─────────────────────────────────
     QWidget*   sourceRow()     const { return m_sourceRow; }
@@ -102,6 +125,40 @@ public:
     /// Im Umstell-Hinweis angebotenes Kürzel; leer, wenn kein Hinweis sichtbar ist.
     QString suggestedSymbol() const { return m_suggestedSymbol; }
 
+    // ── Ticker-Auswahl EODHD (v1.38.0) ────────────────────────────────────
+
+    /// Zeile mit "Ticker suchen"/"Liste neu laden", "Testabruf" und Status;
+    /// nur im Ticker-Modus sichtbar.
+    QWidget* tickerRow() const { return m_tickerRow; }
+
+    /// true: Tageswerte, Quelle EODHD, keine eigene URL — Auswahlliste aktiv.
+    bool isTickerMode() const;
+
+    /// Text der Statuszeile unter der Auswahl (für Tests).
+    QString tickerStatusText() const;
+
+    /// QNetworkAccessManager für Suche und Testabruf (Tests); sonst eigener.
+    void setNetworkAccessManager(QNetworkAccessManager* networkManager);
+
+    /// Meldungen von Suche und Testabruf, für das Status-Log nach dem Dialog.
+    QStringList activityLog() const { return m_activityLog; }
+
+    /// Die Teilmenge von activityLog(), die einen Fehler meldet (Warnung im Log).
+    QStringList activityProblems() const { return m_activityProblems; }
+
+    /// true, wenn Suche oder Testabruf EODHD gefragt haben (Kontingent neu).
+    bool usedNetwork() const { return m_usedNetwork; }
+
+    /// Ticker-Liste der ISIN neu aus der Datenbank laden.
+    void reloadTickers();
+
+public slots:
+    /// "Ticker suchen" bzw. "Liste neu laden": EODHD-Suche für die ISIN.
+    void searchTickers();
+
+    /// "Testabruf": Tageswerte der letzten 14 Tage für den gewählten Ticker.
+    void testFetch();
+
     // ── Zusammenspiel Kurs/Tageswerte ─────────────────────────────────────
 
     /**
@@ -125,6 +182,15 @@ private:
     /// @p prefill erlaubt die EODHD-Fonds-Vorbelegung des Kürzels.
     void refresh(bool prefill);
     QString previewUrl() const;
+
+    // Ticker-Auswahl (v1.38.0)
+    void updateTickerUi();
+    void rebuildTickerCombo();
+    void onTickerChosen(int index);
+    void onTestFetchUpdated(const ParserLib::ParserInfoState& state);
+    void setTickerMessage(const QString& text, int colorIndex);
+    QString normalizedIsin() const;   ///< leer, wenn die ISIN ungültig ist
+    QString eodhdKey() const;
 
     ShareApiUrl::Usage m_usage;
     bool               m_offerSuggestion = false;
@@ -150,4 +216,29 @@ private:
     QString   m_isin;
     QString   m_wkn;
     ShareType m_shareType = ShareType::Share;
+
+    // ── Ticker-Auswahl (v1.38.0) ──────────────────────────────────────────
+    bool         m_requireListedTicker = false;  ///< Hinzufügen: nur aus der Liste
+    QComboBox*   m_tickerCombo        = nullptr;
+    QWidget*     m_tickerRow          = nullptr;
+    QPushButton* m_tickerSearchButton = nullptr;
+    QPushButton* m_tickerTestButton   = nullptr;
+    QLabel*      m_tickerStatus       = nullptr;
+
+    QList<ShareTicker>               m_tickers;        ///< sortiert
+    std::optional<TickerSearchState> m_tickerState;
+    QString                          m_loadedIsin;     ///< ISIN, zu der m_tickers gehört
+    bool                             m_tickersLoaded = false;
+
+    QString m_tickerMessage;          ///< Ergebnis der letzten Suche / des Testabrufs
+    int     m_tickerMessageColor = 1;
+    bool    m_busy = false;
+    QString m_testSymbol;
+
+    QNetworkAccessManager*             m_networkManager = nullptr;
+    TickerListUpdater*                 m_updater = nullptr;
+    std::unique_ptr<ParserLib::Parser> m_testParser;
+    QStringList                        m_activityLog;
+    QStringList                        m_activityProblems;
+    bool                               m_usedNetwork = false;
 };

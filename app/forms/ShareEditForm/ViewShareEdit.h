@@ -17,6 +17,7 @@
 
 class PresenterShareEdit;
 class DataSourceEditor;
+class QNetworkAccessManager;
 
 /**
  * @brief Qt dialog implementing IViewShareEdit — "Aktie editieren".
@@ -64,6 +65,21 @@ public:
     explicit ViewShareEdit(const QString& shareGuid,
                            DocumentsConfig* config,
                            QWidget* parent = nullptr);
+
+    // ── Ticker-Liste EODHD (v1.38.0) ──────────────────────────────────────
+
+    /// QNetworkAccessManager für "Ticker suchen" und "Testabruf" (Tests;
+    /// MainWindow reicht seinen durch, sonst eigener).
+    void setNetworkAccessManager(QNetworkAccessManager* networkManager);
+
+    /// Meldungen von Suche und Testabruf, für das Status-Log nach dem Dialog.
+    QStringList dataSourceActivityLog() const;
+
+    /// Die Teilmenge, die einen Fehler meldet.
+    QStringList dataSourceActivityProblems() const;
+
+    /// true, wenn Suche oder Testabruf EODHD gefragt haben (Kontingent neu).
+    bool dataSourceUsedNetwork() const;
     ~ViewShareEdit() override = default;
 
     // ── IViewShareEdit read accessors ─────────────────────────────────────

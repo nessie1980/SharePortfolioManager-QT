@@ -83,5 +83,11 @@ public:
     virtual QString firstBuyDate(const QString& shareGuid) const = 0;
 
     /** Human-readable description of the last error. */
+    /**
+     * @brief true, wenn eine ANDERE Aktie als @p exceptGuid die ISIN hat
+     * (v1.38.0, Doppel-Prüfung beim Nachtragen einer ISIN).
+     */
+    virtual bool isinUsedByOtherShare(const QString& isin, const QString& exceptGuid) const = 0;
+
     virtual QString lastError() const = 0;
 };

@@ -172,6 +172,7 @@ QGroupBox* ViewShareEdit::createGeneralGroup()
     m_wkn->setReadOnly(true);
     m_wkn->setEnabled(false);
     m_isin = new QLineEdit;
+    m_isin->setObjectName(QStringLiteral("isinEdit"));
     m_isin->setMaxLength(12);
     m_isin->setReadOnly(true);
     m_isin->setEnabled(false);
@@ -360,6 +361,10 @@ QGroupBox* ViewShareEdit::createDataSourceGroup(const QString& title,
     // Kurze Beschriftungen wie in "Aktie hinzufügen" — die Verwendung steht
     // im Titel der Box (13.12.2026).
     addRow(grid, row, tr("Quelle:"), editor->sourceRow());
+    // Ticker-Liste EODHD (v1.38.0): Suche, Testabruf und Status unter der
+    // Auswahl; nur bei Tageswerten über EODHD sichtbar. Nicht über addRow(),
+    // weil die Statuszeile mehrzeilig werden darf.
+    grid->addWidget(editor->tickerRow(), row++, 1);
     addRow(grid, row, tr("Webseite:"),
            withCopyButton(editor->urlEdit(),
                           editor == m_marketSource ? QStringLiteral("marketUrl")
@@ -597,6 +602,14 @@ void ViewShareEdit::loadShare(const ShareObject& share)
 {
     m_wkn->setText(share.wkn());
     m_isin->setText(share.isin());
+    // v1.38.0 (Nessies Vorgabe G2, 15.12.2026): Die ISIN ist nur editierbar,
+    // solange sie leer ist — nachtragen ja, ändern nein. Geprüft werden
+    // Format, Prüfziffer und Doppelte beim Speichern (PresenterShareEdit).
+    const bool isinMissing = share.isin().trimmed().isEmpty();
+    m_isin->setReadOnly(!isinMissing);
+    m_isin->setEnabled(isinMissing);
+    m_isin->setPlaceholderText(isinMissing ? tr("ISIN nachtragen (Pflicht für die Ticker-Suche)")
+                                           : QString());
     m_name->setText(share.name());
 
     const QDate d = QDate::fromString(share.addDateTime().left(10), Qt::ISODate);
@@ -829,4 +842,26 @@ QString ViewShareEdit::formatRatioPart(double value)
     if (qAbs(value - rounded) < 1e-9)
         return loc.toString(qRound(value));
     return loc.toString(value, 'f', 2);
+}
+
+// ── Ticker-Liste EODHD (v1.38.0) ──────────────────────────────────────────────
+
+void ViewShareEdit::setNetworkAccessManager(QNetworkAccessManager* networkManager)
+{
+    m_dailySource->setNetworkAccessManager(networkManager);
+}
+
+QStringList ViewShareEdit::dataSourceActivityLog() const
+{
+    return m_dailySource->activityLog();
+}
+
+QStringList ViewShareEdit::dataSourceActivityProblems() const
+{
+    return m_dailySource->activityProblems();
+}
+
+bool ViewShareEdit::dataSourceUsedNetwork() const
+{
+    return m_dailySource->usedNetwork();
 }

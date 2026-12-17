@@ -6,6 +6,7 @@
 #include "../../config/DocumentFieldNames.h"
 #include "../../utils/DocumentClassifier.h"
 #include "../../utils/ShareApiUrl.h"
+#include "../../utils/IsinValidator.h"
 
 #include <QTimer>
 #include <QUuid>
@@ -255,7 +256,7 @@ void PresenterShareAdd::onSave()
 
     ShareObject share(shareGuid,
                       m_view->wkn().trimmed(),
-                      m_view->isin().trimmed(),
+                      IsinValidator::normalized(m_view->isin()),
                       m_view->name().trimmed(),
                       m_view->shareType());
     share.setAddDateTime(QDateTime::currentDateTime().toString(Qt::ISODate));
@@ -405,6 +406,13 @@ QString PresenterShareAdd::validateInput() const
     if (m_view->wkn().trimmed().isEmpty())
         return QObject::tr("WKN darf nicht leer sein.");
 
+    // ISIN ist Pflicht, mit Format und Prüfziffer (v1.38.0, Nessies Vorgaben
+    // F3/G2 15.12.2026) — Grundlage der Ticker-Suche.
+    if (!IsinValidator::isValid(m_view->isin())) {
+        m_view->setFieldError(QStringLiteral("isin"));
+        return IsinValidator::errorText(m_view->isin());
+    }
+
     if (m_view->name().trimmed().isEmpty())
         return QObject::tr("Name darf nicht leer sein.");
 
@@ -450,11 +458,10 @@ QString PresenterShareAdd::validateInput() const
         return QObject::tr("Die WKN \"%1\" ist bereits im Portfolio vorhanden.")
                .arg(m_view->wkn().trimmed());
 
-    if (!m_view->isin().trimmed().isEmpty()
-        && m_model->isinExists(m_view->isin().trimmed()))
+    if (m_model->isinExists(IsinValidator::normalized(m_view->isin())))
     {
         return QObject::tr("Die ISIN \"%1\" ist bereits im Portfolio vorhanden.")
-               .arg(m_view->isin().trimmed());
+               .arg(IsinValidator::normalized(m_view->isin()));
     }
 
     return {};

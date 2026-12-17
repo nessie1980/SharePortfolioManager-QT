@@ -425,6 +425,12 @@ qt_add_executable(tst_shareaddform tst_shareaddform.cpp
     ../../app/forms/ShareAddForm/ViewShareAdd.cpp
     ../../app/widgets/DataSourceEditor.h
     ../../app/widgets/DataSourceEditor.cpp
+    # Ticker-Auswahl EODHD im DataSourceEditor (v1.38.0)
+    ../../app/repositories/ShareTickerRepository.cpp
+    ../../app/utils/TickerCatalog.cpp
+    ../../app/utils/TickerListUpdater.cpp
+    ../parser/FakeNetworkAccessManager.h
+    ../parser/FakeNetworkAccessManager.cpp
     ../../app/config/WebSitesConfig.cpp
     ../../app/widgets/OverviewTabWidget.h
     ../../app/widgets/OverviewTabWidget.cpp
@@ -477,7 +483,7 @@ set_target_properties(tst_shareaddform PROPERTIES
 )
 
 target_link_libraries(tst_shareaddform
-    PRIVATE Qt6::Test Qt6::Sql Qt6::Widgets Database Logger Parser
+    PRIVATE Qt6::Test Qt6::Sql Qt6::Widgets Qt6::Network Database Logger Parser
 )
 
 if(Qt6PdfWidgets_FOUND)
@@ -515,6 +521,12 @@ qt_add_executable(tst_shareeditform tst_shareeditform.cpp
     ../../app/forms/ShareEditForm/ViewShareEdit.cpp
     ../../app/widgets/DataSourceEditor.h
     ../../app/widgets/DataSourceEditor.cpp
+    # Ticker-Auswahl EODHD im DataSourceEditor (v1.38.0)
+    ../../app/repositories/ShareTickerRepository.cpp
+    ../../app/utils/TickerCatalog.cpp
+    ../../app/utils/TickerListUpdater.cpp
+    ../parser/FakeNetworkAccessManager.h
+    ../parser/FakeNetworkAccessManager.cpp
     ../../app/forms/ShareSplitsForm/IViewShareSplitEdit.h
     ../../app/forms/ShareSplitsForm/IModelShareSplitEdit.h
     ../../app/forms/ShareSplitsForm/ModelShareSplitEdit.h
@@ -624,7 +636,7 @@ set_target_properties(tst_shareeditform PROPERTIES
 )
 
 target_link_libraries(tst_shareeditform
-    PRIVATE Qt6::Test Qt6::Sql Qt6::Widgets Qt6::Multimedia Database Logger Parser
+    PRIVATE Qt6::Test Qt6::Sql Qt6::Widgets Qt6::Multimedia Qt6::Network Database Logger Parser
 )
 
 if(Qt6PdfWidgets_FOUND)

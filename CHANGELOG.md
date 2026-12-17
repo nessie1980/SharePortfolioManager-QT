@@ -8,6 +8,34 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.38.0] - 2026-12-16
+
+Ticker-Liste je ISIN (EODHD), Schritt 3 von 3: Auswahl in den
+Aktien-Dialogen. Damit ist der offene Punkt "Ticker-Kürzel ermitteln und
+Datenquellen prüfen" erledigt.
+
+### Added
+
+- "Aktie hinzufügen" und "Aktie editieren": Bei Tageswerten über EODHD wird
+  der Ticker aus einer Auswahlliste gewählt (EUR zuerst, XETRA vor
+  Frankfurt), dazu "Ticker suchen" bzw. "Liste neu laden", "Testabruf" (die
+  letzten 14 Tage, speichert nichts) und eine Statuszeile mit Warnung bei
+  Fremdwährung und dem Hinweis "existiert nicht mehr" samt Vorschlag. "eigene
+  URL" bleibt als Ausweg.
+- Ergebnisse von Suche und Testabruf landen nach dem Dialog im Status-Log,
+  danach das EODHD-Kontingent.
+- "Aktie editieren": Eine fehlende ISIN lässt sich nachtragen; geprüft
+  werden Format, Prüfziffer und Doppelte.
+
+### Changed
+
+- "Aktie hinzufügen": Die ISIN muss eine gültige Prüfziffer haben und wird
+  normalisiert gespeichert; das Feldsymbol prüft schon beim Verlassen des
+  Feldes. Bei EODHD-Tageswerten gilt nur ein Ticker aus der Liste als
+  gewählt.
+- Kennt EODHD beim Testabruf das Kürzel nicht, wird die ISIN zur neuen Suche
+  vorgemerkt; das gespeicherte Kürzel bleibt unverändert.
+
 ## [1.37.0] - 2026-12-16
 
 Ticker-Liste je ISIN (EODHD), Schritt 2 von 3: Reiter EODHD, Starthinweis

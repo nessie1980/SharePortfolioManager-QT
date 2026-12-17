@@ -649,6 +649,14 @@ private:
      */
     void queryEodhdStatus();
 
+    /**
+     * @brief Meldungen von "Ticker suchen", "Liste neu laden" und "Testabruf"
+     * aus "Aktie hinzufügen"/"Aktie editieren" ins Status-Log; hat ein Dialog
+     * EODHD gefragt, danach queryEodhdStatus() (v1.38.0).
+     */
+    void reportDataSourceActivity(const QStringList& messages, const QStringList& problems,
+                                  bool usedNetwork);
+
     /// Ergebnis von queryEodhdStatus() ins Status-Log schreiben.
     void onEodhdStatusQueried(bool ok, const ParserLib::ApiUserStatus& status);
 
