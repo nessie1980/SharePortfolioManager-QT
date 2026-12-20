@@ -732,7 +732,8 @@ add_test(NAME tst_traysettingsform COMMAND tst_traysettingsform)
 # tst_traysettingsform. Bis v1.36.x ohne Datenbank; seit v1.37.0 liest die
 # Gruppe "Ticker-Liste" im Reiter EODHD Aktien und Ticker aus der Datenbank
 # (In-Memory) und fragt ueber das Fake-Netz ab — daher Database, Parser und
-# FakeNetworkAccessManager.
+# FakeNetworkAccessManager. Seit v1.40.0 zusaetzlich ShareCalculator samt
+# Repositories: die Uebersicht braucht den Bestand je Aktie.
 # ─────────────────────────────────────────────────────────────────────────────
 
 qt_add_executable(tst_apisettingsform tst_apisettingsform.cpp
@@ -755,6 +756,21 @@ qt_add_executable(tst_apisettingsform tst_apisettingsform.cpp
     ../../app/utils/ExchangeCatalog.cpp
     ../../app/forms/OwnMessageBoxForm/OwnMessageBox.h
     ../../app/forms/OwnMessageBoxForm/OwnMessageBox.cpp
+    # v1.40.0: Bestand je Aktie für die Übersicht (ohne Bestand keine
+    # ISIN-Pflicht) — ShareCalculator mit denselben Abhängigkeiten wie
+    # tst_sharecalculator.
+    ../../app/models/BuyObject.cpp
+    ../../app/models/SaleObject.cpp
+    ../../app/models/BrokerageObject.cpp
+    ../../app/models/DividendObject.cpp
+    ../../app/models/ShareSplitObject.cpp
+    ../../app/repositories/BuyRepository.cpp
+    ../../app/repositories/SaleRepository.cpp
+    ../../app/repositories/BrokerageRepository.cpp
+    ../../app/repositories/DividendRepository.cpp
+    ../../app/repositories/ShareSplitRepository.cpp
+    ../../app/utils/ShareCalculator.cpp
+    ../../app/utils/ShareSplitAdjuster.cpp
     ../parser/FakeNetworkAccessManager.h
     ../parser/FakeNetworkAccessManager.cpp
     ${FORM_TEST_RESOURCES}

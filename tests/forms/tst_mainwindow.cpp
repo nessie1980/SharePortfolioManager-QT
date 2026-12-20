@@ -2631,6 +2631,9 @@ private slots:
         ShareObject noIsin(QStringLiteral("g-noisin"), QStringLiteral("XY0000"), QString(),
                            QStringLiteral("XY AG"));
         QVERIFY(ShareRepository().insert(noIsin));
+        // Bestand (v1.40.0): nur Papiere im Depot brauchen eine ISIN.
+        insertTestBuy(QStringLiteral("g-noisin"), QStringLiteral("depot1"),
+                      QStringLiteral("2026-01-02T10:00:00"), 10.0, 50.0);
         ShareObject sap(QStringLiteral("g-sap"), QStringLiteral("716460"),
                         QStringLiteral("DE0007164600"), QStringLiteral("SAP SE"));
         QVERIFY(ShareRepository().insert(sap));
@@ -2649,6 +2652,34 @@ private slots:
                      "0 Kürzel beim Anbieter unbekannt)")),
                  qPrintable(text));
         // Start-Dialoge und Statusabfrage sind in Tests aus: kein Abruf.
+        QCOMPARE(fakeNam.requestCount(), 0);
+    }
+
+    void test_startup_soldShareWithoutIsin_noIsinLine()
+    {
+        // v1.40.0: komplett verkauftes Papier ohne ISIN — keine Meldung beim
+        // Start (Nessies Vorgabe 20.12.2026).
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/StartupSoldNoIsin.db");
+        QFile::remove(dbPath);
+        QVERIFY(Database::instance().open(dbPath));
+        ShareObject sold(QStringLiteral("g-sold"), QStringLiteral("XY0001"), QString(),
+                         QStringLiteral("Verkauft AG"));
+        QVERIFY(ShareRepository().insert(sold));
+        QVERIFY(BuyRepository().insert(BuyObject(QStringLiteral("buy-sold"),
+                                                 QStringLiteral("g-sold"),
+                                                 QStringLiteral("depot1"),
+                                                 QStringLiteral("ord-sold"),
+                                                 QStringLiteral("2026-01-02T10:00:00"),
+                                                 10.0, 10.0, 50.0)));
+        AppSettings::instance().setPortfolioPath(dbPath);
+        AppSettings::instance().setApiKeyEodhd(QStringLiteral("eodhd-test-key"));
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        MainWindow window(&fakeNam);
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        QVERIFY2(!te->toPlainText().contains(QStringLiteral("ohne gültige ISIN")),
+                 qPrintable(te->toPlainText()));
         QCOMPARE(fakeNam.requestCount(), 0);
     }
 

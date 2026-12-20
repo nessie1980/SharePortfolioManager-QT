@@ -10,6 +10,8 @@
 #include "../../utils/EodhdExchangeListQuery.h"
 #include "../../utils/ExchangeCatalog.h"
 #include "../../utils/IsinValidator.h"
+#include "../../utils/ShareCalculator.h"
+#include "../../utils/ShareUpdateRules.h"
 #include "../../utils/TickerListUpdater.h"
 #include "../../IconProvider.h"
 
@@ -350,6 +352,12 @@ TickerCatalog::Overview TickerListPanel::loadOverview()
         ref.isin           = share.isin();
         ref.dailySymbol    = share.dailyValuesSymbol();
         ref.dailyFromEodhd = (share.dailyValuesParsingType() == ShareParsingType::ApiEodhd);
+        // Bestand (v1.40.0): nur Papiere im Depot brauchen eine gültige ISIN.
+        // Gleiche Regel wie beim Hinweis "Aktien ohne Tageswerte"
+        // (ShareUpdateRules::requiresDailyValues). Kurse spielen für den
+        // Bestand keine Rolle, daher 0/0.
+        ref.held = ShareUpdateRules::requiresDailyValues(
+            ShareCalculator::compute(share.guid(), 0.0, 0.0).volume);
         shares.append(ref);
         if (IsinValidator::isValid(ref.isin)) {
             const QString isin = IsinValidator::normalized(ref.isin);

@@ -8,6 +8,24 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.40.0] - 2026-12-20
+
+Die ISIN-Prüfung der Ticker-Liste gilt nur noch für Papiere mit Bestand.
+
+### Changed
+
+- Papiere ohne Bestand (komplett verkauft oder nie gekauft) brauchen keine
+  gültige ISIN mehr: Der Starthinweis "Datenquellen prüfen" und das
+  Status-Log melden sie nicht mehr. Im Reiter EODHD der API-Einstellungen
+  bleiben sie sichtbar, mit dem neutralen Hinweis "keine ISIN (kein
+  Bestand)" bzw. "ISIN ungültig (kein Bestand)"; die Zusammenfassung zählt
+  sie als "ohne ISIN, kein Bestand". Wird ein solches Papier wieder gekauft,
+  meldet der nächste Start die fehlende ISIN erneut.
+- Den Bestand liefert `ShareCalculator` mit derselben Regel wie der Hinweis
+  "Aktien ohne Tageswerte" (`ShareUpdateRules::requiresDailyValues()`).
+- Tests: `tst_tickercatalog`, `tst_apisettingsform` (jetzt mit
+  `ShareCalculator` und den Repositories) und `tst_mainwindow` erweitert.
+
 ## [1.39.0] - 2026-12-17
 
 Erweiterung der Ticker-Liste je ISIN (EODHD): ausgeschriebene Börsennamen und

@@ -96,7 +96,9 @@ public:
      *
      * Gemeinsam für diese Gruppe und den Starthinweis in MainWindow
      * (v1.37.0). Liest alle Aktien, den Suchstand und die gespeicherten
-     * Ticker-Listen; Logik in TickerCatalog::overview().
+     * Ticker-Listen; Logik in TickerCatalog::overview(). Seit v1.40.0 auch
+     * den Bestand je Aktie (ShareCalculator), damit Papiere ohne Bestand
+     * keine gültige ISIN mehr brauchen.
      */
     static TickerCatalog::Overview loadOverview();
 

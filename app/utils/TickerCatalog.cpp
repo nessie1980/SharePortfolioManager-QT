@@ -238,10 +238,21 @@ TickerCatalog::Overview TickerCatalog::overview(
         ++result.total;
 
         if (!IsinValidator::isValid(share.isin)) {
-            row.hint     = RowHint::NoValidIsin;
-            row.hintText = row.isin.isEmpty() ? trCatalog("keine ISIN")
-                                              : trCatalog("ISIN ungültig");
-            ++result.withoutIsin;
+            if (share.held) {
+                row.hint     = RowHint::NoValidIsin;
+                row.hintText = row.isin.isEmpty() ? trCatalog("keine ISIN")
+                                                  : trCatalog("ISIN ungültig");
+                ++result.withoutIsin;
+            } else {
+                // Kein Bestand mehr (v1.40.0): die ISIN-Prüfung entfällt, die
+                // Zeile bleibt mit neutralem Hinweis sichtbar (Nessies
+                // Vorgabe 20.12.2026). Kauft der Benutzer wieder, meldet der
+                // nächste Start die fehlende ISIN erneut.
+                row.hint     = RowHint::None;
+                row.hintText = row.isin.isEmpty() ? trCatalog("keine ISIN (kein Bestand)")
+                                                  : trCatalog("ISIN ungültig (kein Bestand)");
+                ++result.withoutIsinNotHeld;
+            }
             result.rows.append(row);
             continue;
         }
@@ -303,6 +314,8 @@ QString TickerCatalog::Overview::summary() const
         parts << trCatalog("%1 neu suchen").arg(needsSearch);
     if (withoutIsin > 0)
         parts << trCatalog("%1 ohne gültige ISIN").arg(withoutIsin);
+    if (withoutIsinNotHeld > 0)
+        parts << trCatalog("%1 ohne ISIN, kein Bestand").arg(withoutIsinNotHeld);
     if (tickerGone > 0)
         parts << trCatalog("%1 Ticker existiert nicht mehr").arg(tickerGone);
     return trCatalog("Stand: %1").arg(parts.join(QStringLiteral(", ")));

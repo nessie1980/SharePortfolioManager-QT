@@ -168,6 +168,11 @@ public:
         QString isin;                 ///< ISIN as stored (may be empty or invalid)
         QString dailySymbol;          ///< Stored daily-values symbol, e.g. "EUNL.XETRA"
         bool    dailyFromEodhd = false; ///< Daily values come from EODHD
+        /// true if shares are still in the depot (v1.40.0). Without a holding a missing
+        /// or invalid ISIN is not reported (Nessies Vorgabe 20.12.2026); the
+        /// row stays in the overview with a neutral hint. Default true, so a
+        /// caller that does not know the holding keeps the strict check.
+        bool    held = true;
     };
 
     /// Which ISINs a run of the ticker search covers.
@@ -191,7 +196,8 @@ public:
     /// Hint of one overview row; the first that applies wins.
     enum class RowHint {
         None,            ///< nothing to report
-        NoValidIsin,     ///< no or invalid ISIN — no search possible
+        NoValidIsin,     ///< no or invalid ISIN, share in the depot — no search possible
+                         ///< (without a holding: None with a neutral hintText, v1.40.0)
         NeverSearched,   ///< ISIN never searched
         NeedsSearch,     ///< symbol unknown at the provider, search again
         NoHits,          ///< searched, provider knows no ticker
@@ -226,7 +232,11 @@ public:
         int complete      = 0;       ///< valid ISIN, searched, nothing to search again
         int neverSearched = 0;       ///< shares whose ISIN was never searched
         int needsSearch   = 0;       ///< shares whose ISIN is marked "neu suchen"
-        int withoutIsin   = 0;       ///< shares without a valid ISIN
+        int withoutIsin   = 0;       ///< shares in the depot without a valid ISIN
+        /// Shares without a holding and without a valid ISIN (v1.40.0): shown
+        /// with a neutral hint, not counted in withoutIsin, not reported at
+        /// startup.
+        int withoutIsinNotHeld = 0;
         int tickerGone    = 0;       ///< shares whose chosen ticker is gone
 
         /// "Stand: 34 Papiere, 29 vollständig, ..."; zero counts are left out.

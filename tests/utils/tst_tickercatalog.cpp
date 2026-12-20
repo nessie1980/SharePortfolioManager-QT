@@ -257,13 +257,15 @@ private slots:
 
 private:
     static TickerCatalog::ShareRef ref(const QString& name, const QString& isin,
-                                       const QString& symbol = QString(), bool eodhd = true)
+                                       const QString& symbol = QString(), bool eodhd = true,
+                                       bool held = true)
     {
         TickerCatalog::ShareRef share;
         share.name           = name;
         share.isin           = isin;
         share.dailySymbol    = symbol;
         share.dailyFromEodhd = eodhd;
+        share.held           = held;
         return share;
     }
 
@@ -377,6 +379,49 @@ private slots:
         // Sortiert nach Name.
         QCOMPARE(view.rows.first().name, QStringLiteral("ETF in EUR"));
         QCOMPARE(view.rows.last().name, QStringLiteral("Yahoo-Aktie"));
+    }
+
+    void test_overview_invalidIsinWithoutHolding_neutralHint_notCounted()
+    {
+        // v1.40.0: ohne Bestand entfällt die ISIN-Prüfung; die Zeile bleibt.
+        const QList<TickerCatalog::ShareRef> shares = {
+            ref("Verkauft ohne ISIN", QString(), QString(), true, /*held*/ false),
+            ref("Verkauft ungültig", QStringLiteral("DE000716460"), QString(), true, false),
+            ref("Im Depot ohne ISIN", QString()),
+            ref("Verkauft mit ISIN", sap(), QString(), true, false),
+        };
+        const auto view = TickerCatalog::overview(shares, {}, {});
+        QCOMPARE(view.total, 4);
+        QCOMPARE(view.rows.size(), 4);
+        QCOMPARE(view.withoutIsin, 1);
+        QCOMPARE(view.withoutIsinNotHeld, 2);
+        // Gültige ISIN ohne Bestand: unverändert (vorerst nur die ISIN-Prüfung).
+        QCOMPARE(view.neverSearched, 1);
+        QCOMPARE(view.complete, 0);
+
+        auto rowOf = [&](const QString& name) -> TickerCatalog::OverviewRow {
+            for (const auto& row : view.rows)
+                if (row.name == name) return row;
+            return {};
+        };
+        using H = TickerCatalog::RowHint;
+        QCOMPARE(rowOf("Verkauft ohne ISIN").hint, H::None);
+        QCOMPARE(rowOf("Verkauft ohne ISIN").hintText, QStringLiteral("keine ISIN (kein Bestand)"));
+        QCOMPARE(rowOf("Verkauft ungültig").hint, H::None);
+        QCOMPARE(rowOf("Verkauft ungültig").hintText,
+                 QStringLiteral("ISIN ungültig (kein Bestand)"));
+        QCOMPARE(rowOf("Im Depot ohne ISIN").hint, H::NoValidIsin);
+        QCOMPARE(rowOf("Verkauft mit ISIN").hint, H::NeverSearched);
+        QVERIFY(view.summary().contains(QStringLiteral("2 ohne ISIN, kein Bestand")));
+    }
+
+    void test_overview_heldDefaultsToTrue()
+    {
+        // Wer den Bestand nicht kennt, behält die strenge Prüfung.
+        TickerCatalog::ShareRef share;
+        share.name = QStringLiteral("XY AG");
+        QVERIFY(share.held);
+        QCOMPARE(TickerCatalog::overview({ share }, {}, {}).withoutIsin, 1);
     }
 
     void test_overview_summary()

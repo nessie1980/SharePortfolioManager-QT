@@ -2022,7 +2022,8 @@ setzt die Warnschwelle auf 200 zurueck.
 | `test_threshold_savedWithSave_onlyDeviation` | Warnschwelle 1000 bzw. zurück auf 200, Speichern | Wert in AppSettings und INI; 200 entfernt den Eintrag |
 | `test_threshold_notSavedOnCancel` | Warnschwelle geändert, Abbrechen | bleibt 200 |
 | `test_quota_colorFollowsThreshold` | Tag verbraucht, 150 Zusatz | Text "EODHD-Status: 20 von 20 …", rot bei Schwelle 200, orange bei Schwelle 100, nur eine Anfrage |
-| `test_overview_showsPortfolio` | drei Aktien (ohne ISIN, nie gesucht, Ticker weg) | drei Zeilen, Zählung und Zusammenfassung |
+| `test_overview_showsPortfolio` | drei Aktien (ohne ISIN, nie gesucht, Ticker weg) | drei Zeilen, Zählung und Zusammenfassung; seit v1.40.0 hat die Aktie ohne ISIN einen Kauf (Bestand), sonst würde sie nicht gezählt |
+| `test_overview_withoutHolding_isinNotRequired_rowStays` (v1.40.0) | komplett verkauftes und nie gekauftes Papier, beide ohne ISIN | zwei Zeilen mit "keine ISIN (kein Bestand)", `withoutIsin` 0, `withoutIsinNotHeld` 2, Zusammenfassung nennt sie |
 | `test_runOpen_searchesOpenIsins_blocksClosingWhileRunning` | "Offene aktualisieren" über das Fake-Netz | während des Laufs "Speichern"/"Abbrechen" gesperrt, `reject()` schließt nicht; danach Ergebniszeile, Ticker gespeichert, nichts mehr offen; 4 Anfragen (Status, 2 Suchen, Status) |
 | `test_runWithoutServices_isRefused` | Lauf ohne `startEodhdServices()` | kein Lauf |
 
@@ -4588,6 +4589,8 @@ nach Nessies echter Suche fuer IE00B4L5Y983, ergaenzt um weitere Boersen.
 | `test_isinsToSearch_nothingOpen_isEmpty` (v1.37.0) | Alles gesucht: leere Liste |
 | `test_overview_hintsAndCounts` (v1.37.0) | Alle Hinweise und Zählungen, Vorschlag nur bei eindeutiger Börse, Sortierung nach Name |
 | `test_overview_summary` (v1.37.0) | Zusammenfassung "Stand: …", Nullen weggelassen |
+| `test_overview_invalidIsinWithoutHolding_neutralHint_notCounted` (v1.40.0) | Ohne Bestand: keine oder ungültige ISIN ergibt `None` mit "(kein Bestand)", Zählung in `withoutIsinNotHeld` statt `withoutIsin`, Zeile bleibt; mit Bestand weiter `NoValidIsin`; gültige ISIN ohne Bestand unverändert "nie abgefragt"; Zusammenfassung "2 ohne ISIN, kein Bestand" |
+| `test_overview_heldDefaultsToTrue` (v1.40.0) | `ShareRef::held` ist standardmäßig `true`, die strenge Prüfung bleibt |
 
 ### ExchangeCatalog (tests/utils/tst_exchangecatalog.cpp)
 
@@ -4748,7 +4751,8 @@ Warnschwelle zurueck.
 | `test_buildTickerStartupMessage_withoutSearches_omitsOpenBlock` | ohne Schlüssel | kein Block "Ticker-Liste EODHD" |
 | `test_buildTickerStartupMessage_quotaExhausted_saysSo` | Kontingent erschöpft | Hinweis statt Angebot |
 | `test_buildTickerStartupMessage_longList_isShortened` | 13 Papiere ohne ISIN | zehn genannt, "… und 3 weitere" |
-| `test_startup_tickerListFindings_writeStatusLines` | Programmstart mit Portfolio-Datei | Einträge "ohne gültige ISIN" und "1 Papier(e) offen"; keine Anfrage |
+| `test_startup_tickerListFindings_writeStatusLines` | Programmstart mit Portfolio-Datei | Einträge "ohne gültige ISIN" und "1 Papier(e) offen"; keine Anfrage; seit v1.40.0 hat die Aktie ohne ISIN einen Kauf (Bestand) |
+| `test_startup_soldShareWithoutIsin_noIsinLine` (v1.40.0) | Programmstart, einziges Papier ohne ISIN komplett verkauft | kein Eintrag "ohne gültige ISIN"; keine Anfrage |
 | `test_startup_withoutKey_noOpenSearchLine` | ohne Schlüssel, nur gültige ISIN | kein Eintrag zur Ticker-Liste |
 | `test_startup_exchangeListMissing_withKey_writesStatusLine` (v1.39.0) | Börsenliste fehlt, Schlüssel da | Eintrag "EODHD-Börsenliste fehlt"; keine Frage und kein Abruf in Tests |
 | `test_startup_exchangeListMissing_withoutKey_noLine` (v1.39.0) | ohne Schlüssel | kein Eintrag |

@@ -12,7 +12,9 @@
 #include "../../app/forms/ApiSettingsForm/TickerListPanel.h"
 #include "../../app/config/AppSettings.h"
 #include "../../app/core/Database.h"
+#include "../../app/models/BuyObject.h"
 #include "../../app/models/ShareObject.h"
+#include "../../app/repositories/BuyRepository.h"
 #include "../../app/repositories/ShareRepository.h"
 #include "../../app/repositories/ShareTickerRepository.h"
 #include "../../app/utils/ExchangeCatalog.h"
@@ -349,6 +351,19 @@ private:
         ShareObject xy(QStringLiteral("g-xy"), QStringLiteral("XY0000"),
                        QString(), QStringLiteral("XY AG"));
         QVERIFY(ShareRepository().insert(xy));
+        // Bestand (v1.40.0): ohne Bestand würde die fehlende ISIN nicht
+        // gemeldet — XY AG liegt also noch im Depot.
+        QVERIFY(insertBuy(QStringLiteral("g-xy"), 10.0, 0.0));
+    }
+
+    /// Kauf ohne Kosten; volumeSold == volume heißt "komplett verkauft".
+    static bool insertBuy(const QString& shareGuid, double volume, double volumeSold)
+    {
+        const QString guid = QStringLiteral("buy-") + shareGuid;
+        return BuyRepository().insert(BuyObject(guid, shareGuid, QStringLiteral("depot1"),
+                                                QStringLiteral("ord-") + guid,
+                                                QStringLiteral("2026-01-02T10:00:00"),
+                                                volume, volumeSold, 50.0));
     }
 
     static QString colorOf(const QLabel* label)
@@ -470,6 +485,36 @@ private slots:
         QCOMPARE(dialog.tickerListPanel()->overview().tickerGone, 1);
         QVERIFY(child<QLabel>(dialog, QStringLiteral("tickerSummaryLabel"))->text()
                     .startsWith(QStringLiteral("Stand: 3 Papiere")));
+        Database::instance().close();
+    }
+
+    void test_overview_withoutHolding_isinNotRequired_rowStays()
+    {
+        // v1.40.0: komplett verkauftes Papier ohne ISIN wird nicht gemeldet,
+        // bleibt aber mit neutralem Hinweis in der Tabelle.
+        QVERIFY(Database::instance().open(QStringLiteral(":memory:")));
+        ShareObject sold(QStringLiteral("g-sold"), QStringLiteral("XY0001"),
+                         QString(), QStringLiteral("Verkauft AG"));
+        QVERIFY(ShareRepository().insert(sold));
+        QVERIFY(insertBuy(QStringLiteral("g-sold"), 10.0, 10.0));
+        ShareObject never(QStringLiteral("g-never"), QStringLiteral("XY0002"),
+                          QString(), QStringLiteral("Nie gekauft AG"));
+        QVERIFY(ShareRepository().insert(never));
+
+        ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+        auto* table = child<QTableWidget>(dialog, QStringLiteral("tickerTable"));
+        QVERIFY(table && table->isEnabled());
+        QCOMPARE(table->rowCount(), 2);
+        const TickerCatalog::Overview view = dialog.tickerListPanel()->overview();
+        QCOMPARE(view.withoutIsin, 0);
+        QCOMPARE(view.withoutIsinNotHeld, 2);
+        for (const TickerCatalog::OverviewRow& row : view.rows) {
+            QCOMPARE(row.hint, TickerCatalog::RowHint::None);
+            QCOMPARE(row.hintText, QStringLiteral("keine ISIN (kein Bestand)"));
+        }
+        QVERIFY2(child<QLabel>(dialog, QStringLiteral("tickerSummaryLabel"))->text()
+                     .contains(QStringLiteral("2 ohne ISIN, kein Bestand")),
+                 qPrintable(child<QLabel>(dialog, QStringLiteral("tickerSummaryLabel"))->text()));
         Database::instance().close();
     }
 

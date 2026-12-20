@@ -6153,7 +6153,8 @@ Aktien-Dialogen).
 - Fremdwährung führt nur zu einer Warnung (Umrechnung siehe offener Punkt
   "Fremdwährung umrechnen").
 - Die ISIN wird in den Dialogen Pflicht, mit Prüfziffer; fehlende ISINs
-  meldet der Starthinweis (Schritt 2 und 3).
+  meldet der Starthinweis (Schritt 2 und 3). Seit v1.40.0 nur noch bei
+  Papieren mit Bestand, siehe "Ohne Bestand keine ISIN-Pflicht".
 - Das EODHD-Kontingent erscheint als Eintrag "EODHD-Status: ..." im
   Status-Log, grau, orange oder rot; die Warnschwelle für das
   Zusatz-Kontingent ist eine Einstellung der Installation (settings.ini),
@@ -6405,6 +6406,34 @@ offene Suchen, kommt kein Dialog (F1). Gibt es offene Suchen und Kontingent,
 öffnet "Ticker-Liste aktualisieren" den Dialog "API-Einstellungen" auf dem
 Reiter EODHD und startet "Offene aktualisieren"; sonst hat der Hinweis nur
 "OK". Er erscheint bei jedem Start, solange etwas offen ist.
+
+#### Ohne Bestand keine ISIN-Pflicht (v1.40.0)
+
+Ein Papier ohne Bestand (alle Stücke verkauft oder nie gekauft) braucht
+keine gültige ISIN mehr (Nessies Vorgabe 20.12.2026). Anlass war ein
+verkauftes Papier ohne ISIN, das bei jedem Start gemeldet wurde.
+
+- `TickerCatalog::ShareRef` hat das Feld `held`. `TickerListPanel::loadOverview()`
+  füllt es mit `ShareUpdateRules::requiresDailyValues()` auf
+  `ShareCalculator::compute(guid, 0, 0).volume`, also derselben Regel wie
+  beim Hinweis "Aktien ohne Tageswerte" (Bestand über `kVolumeEpsilon`).
+  Die FIFO-Rechnung läuft dadurch beim Start ein zweites Mal; bewusst die
+  einfache Variante (Nessie 20.12.2026), statt die schon berechneten
+  Bestände aus `populatePortfolioTables()` durchzureichen.
+- `TickerCatalog::overview()`: Ungültige oder fehlende ISIN ohne Bestand
+  ergibt keinen Hinweis `NoValidIsin`, sondern `RowHint::None` mit dem
+  neutralen Text "keine ISIN (kein Bestand)" bzw. "ISIN ungültig (kein
+  Bestand)". Die Zeile bleibt im Reiter EODHD sichtbar, zählt aber nicht in
+  `withoutIsin`, sondern in `withoutIsinNotHeld`; die Zusammenfassung nennt
+  sie als "n ohne ISIN, kein Bestand". Damit entfallen für solche Papiere
+  der Eintrag im Status-Log und der Block im Starthinweis.
+- `held` ist standardmäßig `true`: Wer den Bestand nicht kennt, behält die
+  strenge Prüfung.
+- Kauft der Benutzer das Papier wieder, hat es Bestand, und der nächste
+  Start meldet die fehlende ISIN erneut.
+- Bewusst nur die ISIN-Prüfung: Papiere ohne Bestand mit gültiger ISIN
+  zählen weiter als "nie abgefragt" bzw. "Ticker existiert nicht mehr" und
+  werden bei "Offene aktualisieren" gesucht (Nessie 20.12.2026, vorerst).
 
 ### Schritt 3: Auswahl in den Aktien-Dialogen (v1.38.0)
 
