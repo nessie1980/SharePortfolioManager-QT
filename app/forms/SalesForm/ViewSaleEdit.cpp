@@ -209,9 +209,9 @@ QGroupBox* ViewSaleEdit::createVerkaufsdatenGroup()
     m_inputWidgets[QStringLiteral("orderNumber")] = m_orderNumber;
 
     // ── Verkaufte Anteile ─────────────────────────────────────────────────
-    m_volume = new QLineEdit(QStringLiteral("0,0000"));
+    m_volume = new QLineEdit(ValueFormatter::formatVolumeForInput(0.0));
     m_volume->setAlignment(Qt::AlignRight);
-    m_volume->setValidator(makeNumericValidator(0.0, 9'999'999.0, 4, m_volume));
+    m_volume->setValidator(makeNumericValidator(0.0, 9'999'999.0, ValueFormatter::kVolumeDecimals, m_volume));
     m_statusLabels[QStringLiteral("volume")] =
         addRow(grid, row, tr("Verkaufte Anteile:"), m_volume,
                tr("stk."), QStringLiteral("volume"));
@@ -603,7 +603,7 @@ void ViewSaleEdit::loadSale(const SaleObject& sale)
     // den der Benutzer selbst eintippen koennte. Siehe
     // NumericFieldValidator.h und ARCHITECTURE.md, "Tausendertrennzeichen
     // in Eingabefeldern". Die Anzeigefelder darunter behalten es.
-    m_volume->setText(ValueFormatter::formatForInput(sale.volume(), 4));
+    m_volume->setText(ValueFormatter::formatVolumeForInput(sale.volume()));
     // Kurs ueber ValueFormatter (05.09.2026) — unveraenderte Ausgabe, aber
     // jetzt an derselben Stelle wie alle anderen Kurse der Anwendung.
     m_salePrice->setText(ValueFormatter::formatPriceForInput(sale.salePrice()));
@@ -629,7 +629,7 @@ void ViewSaleEdit::clearForm()
         m_depotNumber->setCurrentIndex(0);
     }
     m_orderNumber->clear();
-    m_volume->setText(QStringLiteral("0,0000"));
+    m_volume->setText(ValueFormatter::formatVolumeForInput(0.0));
     m_salePrice->setText(QStringLiteral("0,0000"));
     m_taxAtSource->setText(QStringLiteral("0,00"));
     m_capitalGainsTax->setText(QStringLiteral("0,00"));

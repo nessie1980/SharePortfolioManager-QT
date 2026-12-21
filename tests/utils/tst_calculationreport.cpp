@@ -243,7 +243,7 @@ private slots:
         QVERIFY2(buys.contains(QLocale().toString(610.0, 'f', 2) + eur), qPrintable(buys));
         QVERIFY2(buys.contains(QLocale().toString(50.0, 'f', 4) + eur), qPrintable(buys));
         QVERIFY2(buys.contains(QStringLiteral("Summe")), qPrintable(buys));
-        QVERIFY2(buys.contains(QLocale().toString(12.0, 'f', 4) + QStringLiteral(" Stk.")),
+        QVERIFY2(buys.contains(QLocale().toString(12.0, 'f', 5) + QStringLiteral(" Stk.")),
                  qPrintable(buys));
         // Ohne Splits keine Spalten in heutiger Skala.
         QVERIFY(!buys.contains(QStringLiteral("Stück heute")));
@@ -282,7 +282,7 @@ private slots:
         const QString sales  = report.mid(from, report.indexOf(QStringLiteral("Dividenden"), from) - from);
 
         QVERIFY2(sales.contains(QStringLiteral("Summe")), qPrintable(sales));
-        QVERIFY2(sales.contains(QLocale().toString(6.0, 'f', 4) + QStringLiteral(" Stk.")), qPrintable(sales));
+        QVERIFY2(sales.contains(QLocale().toString(6.0, 'f', 5) + QStringLiteral(" Stk.")), qPrintable(sales));
         // 4 × 60 + 2 × 70 = 380
         QVERIFY2(sales.contains(QLocale().toString(380.0, 'f', 2) + QStringLiteral(" €")), qPrintable(sales));
     }
@@ -303,7 +303,7 @@ private slots:
         QVERIFY2(divs.contains(QStringLiteral("Kapitalertragst.")), qPrintable(divs));
         QVERIFY2(divs.contains(QStringLiteral("Soli")), qPrintable(divs));
         QVERIFY2(divs.contains(QStringLiteral("Summe")), qPrintable(divs));
-        QVERIFY2(divs.contains(QLocale().toString(12.0, 'f', 4) + QStringLiteral(" Stk.")), qPrintable(divs));
+        QVERIFY2(divs.contains(QLocale().toString(12.0, 'f', 5) + QStringLiteral(" Stk.")), qPrintable(divs));
         // Brutto 12,00, Steuern 1,00 + 2,00 + 0,11 = 3,11, Netto 8,89
         QVERIFY2(divs.contains(QLocale().toString(3.11, 'f', 2) + QStringLiteral(" €")), qPrintable(divs));
         QVERIFY2(divs.contains(QLocale().toString(8.89, 'f', 2) + QStringLiteral(" €")), qPrintable(divs));

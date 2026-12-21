@@ -53,9 +53,8 @@ QString ShareSplitHint::footerText(const QList<ShareSplitObject>& splits,
     // Splits zählen und wie Stückzahl und Preis gegenläufig skalieren, darf
     // es im Projekt nur an einer Stelle geben. Das Produkt aus beiden bleibt
     // dadurch unverändert, was der Text ja gerade zeigen soll.
-    const QLocale loc;
     const QString adjustedVolume =
-        loc.toString(ShareSplitAdjuster::adjustedVolume(volume, splits, date), 'f', 4);
+        ValueFormatter::formatVolume(ShareSplitAdjuster::adjustedVolume(volume, splits, date));
     // Kurs ueber ValueFormatter (05.09.2026): identische Ausgabe wie zuvor,
     // die Genauigkeit haengt jetzt aber projektweit an einer Stelle.
     const QString adjustedPrice =

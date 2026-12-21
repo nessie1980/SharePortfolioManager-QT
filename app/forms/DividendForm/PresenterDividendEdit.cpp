@@ -842,9 +842,9 @@ QString PresenterDividendEdit::validateInput() const
             "vor dem Ex-Tag.\n"
             "Bitte Ex-Tag, Depotnummer und Stückzahl anhand der Abrechnung "
             "prüfen.")
-            .arg(QLocale().toString(volumeCheck.enteredVolume,  'f', 4),
+            .arg(ValueFormatter::formatVolume(volumeCheck.enteredVolume),
                  QLocale().toString(exDate, QLocale::ShortFormat),
-                 QLocale().toString(volumeCheck.expectedVolume, 'f', 4),
+                 ValueFormatter::formatVolume(volumeCheck.expectedVolume),
                  QString::number(volumeCheck.consideredBuys),
                  QString::number(volumeCheck.consideredSales),
                  m_view->depotNumber().trimmed())

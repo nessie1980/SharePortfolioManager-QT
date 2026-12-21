@@ -325,9 +325,9 @@ QGroupBox* ViewDividendEdit::createDividenddatenGroup()
     }
 
     // ── Anteile am Auszahlungstag ─────────────────────────────────────────
-    m_volume = new QLineEdit(QStringLiteral("0,0000"));
+    m_volume = new QLineEdit(ValueFormatter::formatVolumeForInput(0.0));
     m_volume->setAlignment(Qt::AlignRight);
-    m_volume->setValidator(makeNumericValidator(0.0, 9'999'999.0, 4, m_volume));
+    m_volume->setValidator(makeNumericValidator(0.0, 9'999'999.0, ValueFormatter::kVolumeDecimals, m_volume));
     m_statusLabels[QStringLiteral("volume")] =
         addRow(grid, row, tr("Anteile am Auszahlungstag:"), m_volume,
                tr("stk."), QStringLiteral("volume"));
@@ -677,7 +677,7 @@ void ViewDividendEdit::loadDividend(const DividendObject& d)
     // NumericFieldValidator.h und ARCHITECTURE.md, "Tausendertrennzeichen
     // in Eingabefeldern". Die Anzeigefelder darunter behalten es.
     m_rate->setText(ValueFormatter::formatPriceForInput(d.rate()));
-    m_volume->setText(ValueFormatter::formatForInput(d.volume(), 4));
+    m_volume->setText(ValueFormatter::formatVolumeForInput(d.volume()));
     m_taxAtSource->setText(ValueFormatter::formatForInput(d.taxAtSource(), 2));
     m_capitalGainsTax->setText(ValueFormatter::formatForInput(d.capitalGainsTax(), 2));
     m_solidarityTax->setText(ValueFormatter::formatForInput(d.solidarityTax(), 2));
@@ -712,7 +712,7 @@ void ViewDividendEdit::clearForm()
         m_currency->setCurrentIndex(0);
     }
     m_rate->setText(QStringLiteral("0,0000"));
-    m_volume->setText(QStringLiteral("0,0000"));
+    m_volume->setText(ValueFormatter::formatVolumeForInput(0.0));
     m_taxAtSource->setText(QStringLiteral("0,00"));
     m_capitalGainsTax->setText(QStringLiteral("0,00"));
     m_solidarityTax->setText(QStringLiteral("0,00"));

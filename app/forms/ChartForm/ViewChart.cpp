@@ -57,12 +57,13 @@ bool isVolumeSeriesKind(SeriesKind kind)
 const QColor kCursorLineColor(Qt::magenta);
 
 /** Wert einer Serie für den Tooltip — Kurse mit vier Nachkommastellen und
- *  "€" (05.09.2026), Stückzahlen mit vier Nachkommastellen (02.08.2026).
+ *  "€" (05.09.2026), Stückzahlen über ValueFormatter::formatVolume() (bis
+ *  21.12.2026 fest vier Nachkommastellen, seither fünf).
  *  Unverändert aus dem früheren onSeriesHovered() übernommen. */
 QString formatSeriesValue(SeriesKind kind, double value)
 {
     return isVolumeSeriesKind(kind)
-        ? QLocale().toString(value, 'f', 4)
+        ? ValueFormatter::formatVolume(value)
         : ValueFormatter::formatPrice(value) + QStringLiteral("€");
 }
 
@@ -776,7 +777,7 @@ void ViewChart::onReferenceLineHovered(const ChartReferenceLine& line, bool stat
     const QString label = (line.kind == ChartReferenceLineKind::Buy) ? tr("Kauf") : tr("Verkauf");
     const QString dateStr  = line.date.toString(QStringLiteral("dd.MM.yyyy"));
     const QString priceStr = ValueFormatter::formatPrice(line.price) + QStringLiteral("€");
-    const QString volumeStr = QLocale().toString(line.volume, 'f', 4);
+    const QString volumeStr = ValueFormatter::formatVolume(line.volume);
 
     const QString text = QStringLiteral("%1\n%2: %3\n%4 Stk.")
         .arg(label, dateStr, priceStr, volumeStr);

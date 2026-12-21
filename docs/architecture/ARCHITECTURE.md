@@ -1743,8 +1743,10 @@ den Datenpunkt — die Verbindungs-Lambda rastet den Punkt deshalb seit dem
 nächstgelegenen echten Datenpunkt ein, bevor `onSeriesHovered()` ihn formatiert (siehe Bugfix-Hinweis
 unten; die ursprüngliche Annahme "Qt liefert immer den nächsten Datenpunkt"
 war falsch). Preis-Serien werden mit "€" und 2 Nachkommastellen formatiert,
-die beiden Stück-Serien (`HeldVolume`/`TradedVolume`) mit 4 Nachkommastellen
-(bis 02.08.2026 ohne Nachkommastellen, siehe Bugfix-Hinweis unten) —
+die beiden Stück-Serien (`HeldVolume`/`TradedVolume`) über
+`ValueFormatter::formatVolume()` mit 5 Nachkommastellen (bis 02.08.2026 ohne
+Nachkommastellen, siehe Bugfix-Hinweis unten; bis 21.12.2026 mit 4, siehe
+"Erledigt / Archiv", "Stückzahl mit fünf Nachkommastellen") —
 `QToolTip::showText(QCursor::pos(), ...)` bei `state == true`,
 `QToolTip::hideText()` bei `state == false` (Maus verlässt die Linie).
 
@@ -1832,7 +1834,8 @@ aufrufen (gleiches Muster wie `selectShareRow`/`onRefreshShare`) und den
 resultierenden `QToolTip::text()` prüfen, ohne ein reales Maus-Hover über
 die im headless Testlauf nicht verlässlich vermessbare Chart-Zeichenfläche
 zu simulieren. Regressionstests:
-`test_onReferenceLineHovered_fractionalVolume_showsFourDecimals`,
+`test_onReferenceLineHovered_fractionalVolume_showsFourDecimals` (seit
+21.12.2026 `..._showsFiveDecimals`),
 `test_onSeriesHovered_heldVolumeSeries_fractionalValue_showsFourDecimals`
 (beide `tst_mainwindow.cpp`, über eine direkt konstruierte `ChartPopup`-
 Instanz).
@@ -2076,7 +2079,8 @@ vermessen (`plotArea()` leer), erscheint nur der Tooltip.
 
 Regressionstests (alle `tst_mainwindow.cpp`, siehe TESTING.md):
 `test_onCrosshairMoved_betweenPoints_tooltipShowsActualClosingPrice`,
-`test_onCrosshairMoved_tradedVolumeSeries_fractionalValue_showsFourDecimals`,
+`test_onCrosshairMoved_tradedVolumeSeries_fractionalValue_showsFiveDecimals`
+(bis 21.12.2026 `..._showsFourDecimals`),
 `test_onCrosshairMoved_cursorLineSnapsToDataPointAndSpansPlotArea`,
 `test_onCrosshairMoved_referenceLineHovered_keepsMarkerTooltip`. Sie ersetzen
 `test_onSeriesHovered_heldVolumeSeries_fractionalValue_showsFourDecimals` und
@@ -6569,7 +6573,7 @@ Aktien-Dialogen) für diesen Fall aufgehoben.
 
 ## Offene Punkte
 
-### Übersicht und Priorität (Stand 16.12.2026)
+### Übersicht und Priorität (Stand 21.12.2026)
 
 Diese Tabelle ist die einzige Liste der offenen Punkte des Projekts.
 Notizen ausserhalb des Repositorys (Claude-Projekt, Claude Docs) verweisen
@@ -6584,6 +6588,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
+| Reparatur aus den Belegen: Ex-Tag und Depot der Dividenden, gekürzte Stückzahlen; danach Toleranzen auf fünf Stellen | Datenpflege | Hoch | Angelegt 21.12.2026 mit v1.41.0; als Nächstes die Reparatur-Anwendung (`Tool:`), dann Nessies Lauf, dann die Toleranzen (siehe Abschnitt) |
 | Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
@@ -6607,6 +6612,66 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
+
+### Reparatur aus den Belegen (offen, 21.12.2026)
+
+Anlass 1, Stückzahlen: Die Belege führen die Stückzahl mit bis zu fünf
+Nachkommastellen, die Anwendung stand bis v1.40.0 auf vier. Neu eingelesene
+Belege wurden vollständig gespeichert, aber jedes Öffnen und Speichern
+eines Eintrags kürzte die Stückzahl auf vier Stellen (siehe "Erledigt /
+Archiv", "Stückzahl mit fünf Nachkommastellen"). Stichproben zeigen die
+meisten Werte bereits fünfstellig. In Frage kommen nur Bruchstückzahlen mit
+höchstens vier Nachkommastellen; am 21.12.2026 waren das 41 Käufe, 4
+Verkäufe und 2 Dividenden. Ob ein solcher Wert gekürzt ist, zeigt nur der
+Beleg.
+
+Anlass 2, Dividenden: Am 21.12.2026 hatten 310 der 321 Dividenden weder
+Ex-Tag noch Depotnummer (`ex_date`/`depot_number` leer; der Dialog zeigt
+dann 1.1.2000 bzw. "bitte wählen"). Das sind die vor dem 21.08.2026
+erfassten Dividenden: Die beiden Spalten gibt es erst seitdem, und die
+Migration lässt sie für Altbestände bewusst leer (siehe
+`Database::migrateSchema()`). Die seither erfassten elf Dividenden haben
+beide Felder; der Speicherweg ist in Ordnung. Ex-Tag und Depotnummer
+stehen auf den Belegen, `Documents.xml` hat für Dividendenbelege Regeln für
+`ExDate` und `DepotNumber`. Belege von Cortal Consors nennen keinen Ex-Tag,
+nur den Schlusstag (`RecordDate`).
+
+Für die Dividenden gilt zusätzlich (Nessie, 21.12.2026): Es werden nur
+leere Felder gefüllt. Lässt sich die Depotnummer aus dem Beleg nicht
+ermitteln oder passt sie zu keinem eingerichteten Depot, wird nichts
+abgeleitet (etwa aus den Käufen); der Eintrag erscheint mit dem Hinweis,
+dass er von Hand nachgetragen werden muss. Für den Ex-Tag gilt dasselbe;
+aus dem Schlusstag wird er nicht errechnet (gleiche Regel wie im
+Dividendendialog).
+
+Festgelegt (Nessie, 21.12.2026), Konzept im Claude-Projekt
+(`Konzept-Stueckzahl-5-Nachkommastellen.md`):
+
+- Einmalige Reparatur als eigene kleine Anwendung unter `tools/` (wie der
+  XML-Importer), Commit-Präfix `Tool:`, eigene Version 1.0.0 außerhalb der
+  vier Versionsnummern. Sie bleibt im Repository, bis die Reparatur
+  erledigt ist, und wird danach entfernt.
+- Geprüft werden alle Einträge in `buys`, `sales` und `dividends`, auch
+  solche mit ganzer Stückzahl. Die Stückzahl wird auf demselben Weg aus dem
+  hinterlegten Beleg gelesen wie beim Einlesen im Dialog.
+- Einstufung je Eintrag: A nur die fünfte Stelle fehlt (vorausgewählt),
+  B stimmt bereits, C echte Abweichung (einzeln wählbar), D nicht prüfbar
+  (mit Grund). Anzeige mit Alt, Neu und Differenz; eine zweite Tabelle
+  zeigt die Folgeänderungen.
+- Geändert werden nur Mengen: `volume` der drei Tabellen, dazu
+  `buys.volume_sold` und `sale_buy_details.volume`. Die Zuordnung zwischen
+  Verkäufen und Käufen bleibt; die Mengen werden entlang der bestehenden
+  Paare neu durchgerechnet. Geht eine Summe danach nicht auf, bleibt die
+  ganze Aktie unverändert.
+- Vor dem Übernehmen eine Kopie der Datenbankdatei, Übernahme in einer
+  Transaktion, CSV-Protokoll.
+
+Danach (eigener Commit): Toleranzen auf fünf Stellen,
+`DividendVolumeChecker::kVolumeTolerance` 1e-5,
+`CalculationReport::kVolumeTolerance` und `clean(…)` in
+`CalculationBreakdown` 0.000005. Bis dahin bleiben sie bewusst auf vier
+Stellen, sonst meldete die Dividendenprüfung jeden noch gekürzten
+Altbestand als Abweichung.
 
 ### Börsennamen auf Deutsch (offen, 17.12.2026)
 
@@ -7248,6 +7313,49 @@ Vorschlagsregel) gelten fuer den Code weiter, auch wenn die Arbeit erledigt
 ist. Was von der Aktiensplit-Behandlung bewusst NICHT abgedeckt ist, steht
 weiterhin unter "Offene Punkte" — Spin-offs, Kapitalmassnahmen mit
 Barkomponente und das Parsing der Split-Mitteilungen.
+
+### Stückzahl mit fünf Nachkommastellen (21.12.2026, umgesetzt 21.12.2026)
+
+Anlass (Nessie, 21.12.2026): Die Kaufbelege führen die Stückzahl mit fünf
+Nachkommastellen, die Anwendung mit vier. Eine ausdrückliche Entscheidung
+für vier Stellen gab es nie; die Zahl kam am 08.06.2026 mit dem ersten
+Kaufformular aus dem C#-Vorgänger und wurde danach übernommen (bestätigt
+02.08.2026 beim Chart-Tooltip, zentralisiert 09.09.2026 in
+`ValueFormatter::formatVolume()`).
+
+Gefunden dabei, ein stiller Datenverlust: Neu eingelesene Belege wurden
+vollständig gespeichert (`NumberParser` liest alle Stellen, die Datenbank
+speichert `REAL`). `loadBuy()`, `loadSale()` und `loadDividend()` füllten
+das Stückzahlfeld aber mit `formatForInput(volume, 4)`. Öffnen und
+Speichern eines Eintrags schrieb damit den auf vier Stellen gekürzten Wert
+zurück.
+
+Umsetzung (v1.41.0):
+
+- `ValueFormatter::kVolumeDecimals = 5` ist die einzige Stelle, an der die
+  Zahl steht. `formatVolume()` (Anzeige) und das neue
+  `formatVolumeForInput()` (Eingabefelder, ohne Tausendertrennzeichen)
+  laufen darüber.
+- Die Stückzahl-Validatoren in Kauf, Verkauf, Dividende und "Aktie
+  hinzufügen" lassen fünf Stellen zu. Befüllen, Vorbelegung und Reset der
+  Stückzahlfelder laufen über `formatVolumeForInput()`; damit ist das
+  Kürzen beim Bearbeiten behoben.
+- Alle Anzeigen von Stückzahlen laufen über `formatVolume()`, auch die
+  Stellen, die bisher selbst `toString(…, 'f', 4)` aufriefen:
+  Chart-Tooltips und Kauf-/Verkauf-Markerlinien, Meldungen im Verkaufs-,
+  Split- und Dividendendialog, `ShareSplitHint`, die Split-Warnung im
+  Hauptfenster und der Diagnose-Export des Portfolio-Charts.
+- Die Spalte "Anteile" im Hauptfenster zeigt fünf statt zwei Stellen. Der
+  Vortag-Tooltip, der dafür eigene vier Stellen hatte (`tooltipVolumeStr`,
+  02.08.2026), nutzt jetzt denselben Text wie die Spalte.
+- Kurse bleiben bei vier Nachkommastellen (Nessie, 21.12.2026).
+- Die Toleranzen (`DividendVolumeChecker`, `CalculationReport`,
+  `CalculationBreakdown`) bleiben vorerst auf vier Stellen, siehe offener
+  Punkt "Reparatur aus den Belegen".
+
+Bereits gekürzte Einträge in der Datenbank behebt diese Version nicht;
+dafür ist die Reparatur-Anwendung vorgesehen (offener Punkt
+"Reparatur aus den Belegen").
 
 ### Ticker-Kürzel ermitteln und Datenquellen prüfen (14.12.2026, erledigt 16.12.2026)
 
@@ -10946,6 +11054,10 @@ Gesamtänderung Aktie:
   Nachkommastellen (`tooltipVolumeStr`, nur im Tooltip — die "Anteile"-Spalte
   selbst zeigt weiterhin zwei Nachkommastellen über `volumeStr`), damit die
   von Auge nachvollzogene Multiplikation exakt zum Ergebnis passt.
+  Seit 21.12.2026 überholt: Spalte und Tooltip zeigen die Anteile beide über
+  `ValueFormatter::formatVolume()` mit fünf Nachkommastellen, die
+  Sonderbehandlung im Tooltip ist entfallen (siehe "Erledigt / Archiv",
+  "Stückzahl mit fünf Nachkommastellen").
 - Pro-Stück-Wert (`+12,30 €`) **und** Gesamtergebnis (`+492,00 €`) sind
   jeweils nach ihrem **eigenen** Vorzeichen eingefärbt (grün/rot), unabhängig
   voneinander — z. B. kann der Kurs gefallen sein (Pro-Stück-Wert rot),

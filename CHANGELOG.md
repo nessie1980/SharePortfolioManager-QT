@@ -8,6 +8,33 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.41.0] - 2026-12-21
+
+Stückzahlen mit fünf Nachkommastellen, wie auf den Belegen.
+
+### Changed
+
+- Stückzahlen (Anteile) werden überall mit fünf statt vier
+  Nachkommastellen eingegeben und angezeigt: in den Formularen für Kauf,
+  Verkauf, Dividende und "Aktie hinzufügen", in den Übersichten, Tooltips,
+  Charts, Meldungen und im Berechnungsbericht. Die Spalte "Anteile" der
+  Hauptübersicht zeigt fünf statt bisher zwei Stellen. Kurse bleiben bei
+  vier Nachkommastellen.
+- Die Stellenzahl steht an einer einzigen Stelle
+  (`ValueFormatter::kVolumeDecimals`); alle Stückzahl-Anzeigen laufen über
+  `formatVolume()`, die Eingabefelder über das neue
+  `formatVolumeForInput()`.
+
+### Fixed
+
+- Beim Bearbeiten von Kauf, Verkauf oder Dividende wurde die Stückzahl
+  mit nur vier Nachkommastellen ins Feld geschrieben. Wer einen Eintrag
+  öffnete und speicherte, kürzte eine fünfstellige Stückzahl aus dem Beleg
+  (z. B. 0,56153 auf 0,5615) stillschweigend in der Datenbank.
+  Bereits gekürzte Einträge behebt diese Version nicht; dafür ist eine
+  eigene Reparatur aus den Belegen vorgesehen (siehe ARCHITECTURE.md,
+  offener Punkt "Reparatur aus den Belegen").
+
 ## [1.40.0] - 2026-12-20
 
 Die ISIN-Prüfung der Ticker-Liste gilt nur noch für Papiere mit Bestand.

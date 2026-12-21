@@ -755,9 +755,9 @@ private slots:
         p.onSave();
 
         const QLocale loc;
-        QVERIFY2(view.lastConfirmMessage.contains(loc.toString(200.0, 'f', 4)),
+        QVERIFY2(view.lastConfirmMessage.contains(loc.toString(200.0, 'f', 5)),
                  qPrintable(view.lastConfirmMessage));
-        QVERIFY2(view.lastConfirmMessage.contains(loc.toString(190.0, 'f', 4)),
+        QVERIFY2(view.lastConfirmMessage.contains(loc.toString(190.0, 'f', 5)),
                  qPrintable(view.lastConfirmMessage));
         QVERIFY2(view.lastConfirmMessage.contains(QStringLiteral("depot1")),
                  qPrintable(view.lastConfirmMessage));
@@ -1473,9 +1473,9 @@ private slots:
         p.onRemove();
 
         const QLocale loc;
-        QVERIFY2(view.lastConfirmMessage.contains(loc.toString(2000.0, 'f', 4)),
+        QVERIFY2(view.lastConfirmMessage.contains(loc.toString(2000.0, 'f', 5)),
                  qPrintable(view.lastConfirmMessage));
-        QVERIFY2(view.lastConfirmMessage.contains(loc.toString(100.0, 'f', 4)),
+        QVERIFY2(view.lastConfirmMessage.contains(loc.toString(100.0, 'f', 5)),
                  qPrintable(view.lastConfirmMessage));
     }
 
@@ -1492,7 +1492,7 @@ private slots:
         p.onRowSelected(QStringLiteral("s1"));
         p.onRemove();
 
-        const QString fifty = QLocale().toString(50.0, 'f', 4);
+        const QString fifty = QLocale().toString(50.0, 'f', 5);
         // Beide Seiten des Vergleichs sind 50 — die Zahl muss zweimal auftauchen.
         QVERIFY2(view.lastConfirmMessage.count(fifty) >= 2,
                  qPrintable(view.lastConfirmMessage));

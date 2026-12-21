@@ -6,6 +6,7 @@
 #include "../../utils/ShareSplitHint.h"
 #include "../../utils/SplitRatioChecker.h"
 #include "../../utils/DocumentClassifier.h"
+#include "../../utils/ValueFormatter.h"
 
 #include <QTimer>
 #include <QUuid>
@@ -1008,8 +1009,8 @@ QString PresenterSaleEdit::validateInput() const
         QString message = QObject::tr(
             "Die Verkaufsmenge (%1 Stk., heutige Skala) übersteigt die im "
             "gewählten Depot verfügbare Menge (%2 Stk.).")
-            .arg(QLocale().toString(saleToday, 'f', 4),
-                 QLocale().toString(availToday, 'f', 4));
+            .arg(ValueFormatter::formatVolume(saleToday),
+                 ValueFormatter::formatVolume(availToday));
 
         // Liegt ein Split dazwischen, ist er die wahrscheinlichere Ursache
         // als eine falsche Verkaufsmenge — siehe splitRatioHint().
@@ -1101,7 +1102,7 @@ QString PresenterSaleEdit::splitRatioHint(double                  requiredVolume
         "im Dialog \"Aktiensplits\" gegen die Bankmitteilung prüfen.")
         .arg(ShareSplitHint::describeSplit(suspicion.splitsBetween.first()),
              proposed,
-             QLocale().toString(suspicion.proposedAvailableToday, 'f', 4),
+             ValueFormatter::formatVolume(suspicion.proposedAvailableToday),
              bankNotation);
 }
 

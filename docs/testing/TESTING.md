@@ -1463,7 +1463,7 @@ ViewShareEdit:
 | `test_viewShareEdit_copyEmptyField_emitsNothing` (**13.12.2026**) | leere Details-Webseite | kein `valueCopied` |
 | `test_viewShareEdit_setFirstBuyDate_setsText` | Datum-Feld gesetzt | Mindestens ein QLineEdit enthält den Datumsstring |
 | `test_viewShareEdit_setFirstBuyDate_emptyShowsDash` | Leerer String → "-" | QLineEdit mit Text "-" vorhanden |
-| `test_viewShareEdit_setCurrentVolume_formatsWithFourDecimals` | Anteile mit 4 Dezimalstellen | QLocale-formatierter Wert in einem QLineEdit |
+| `test_viewShareEdit_setCurrentVolume_formatsWithFiveDecimals` | Anteile mit 5 Dezimalstellen (bis 21.12.2026 vier, Test hiess `..._formatsWithFourDecimals`) | QLocale-formatierter Wert in einem QLineEdit |
 | `test_viewShareEdit_setTotalBuys_setsEinzahlungAndKaeufe` | `setTotalBuys()` → beide Felder | 2 QLineEdits mit gleichem Geldwert (m_totalBuys + m_einzahlung) |
 | `test_viewShareEdit_setTotalSales_setsField` | Verkäufe-Feld gesetzt | Formatierter Wert in einem QLineEdit |
 | `test_viewShareEdit_setTotalProfitLoss_positiveIsGreen` | Positiver Wert → grüne Farbe | StyleSheet eines QLineEdit enthält "green" |
@@ -2270,8 +2270,8 @@ eine echte Emission mit korrekt gesetztem `sender()` auslöst.
 | `test_onPortfolioRowRightClicked_emptyGuid_doesNotCrash` | Zeile mit geleerter GUID (Qt::UserRole), Signal auf die reale Zeilenposition (`visualItemRect(item).center()`) emittiert | Kein Absturz, kein Popup |
 | `test_chartPopup_validShare_constructsWithChartChild` (erweitert 31.07.2026 um die Überschriften-Prüfung) | `ChartPopup` direkt konstruiert (kein `show()`/`showAt()`) | `findChild<ViewChart*>("ViewChart")` nicht null; dessen `findChild<QGroupBox*>("selektionBox")` ist `isHidden() == true` (Compact-Modus, siehe ARCHITECTURE.md); `findChild<QLabel*>("chartPopupHeader")` enthält den übergebenen Aktiennamen |
 | `test_onPortfolioRowRightClicked_validGuid_popupCenteredAndNarrowerThanMainWindow` (ergänzt 31.07.2026, überarbeitet nach mehreren Rückmeldungen — zuletzt "horizontal zentriert ... Hauptfensterbreite − 50px, also auf jeder Seite 25px schmäler"; **Bugfix 02.08.2026**, siehe ARCHITECTURE.md) | Echter Rechtsklick (`customContextMenuRequested`) auf eine gültige Zeile — `MainWindow` wird dafür bewusst relativ zur verfügbaren Bildschirmgeometrie dimensioniert/positioniert (`QGuiApplication::primaryScreen()->availableGeometry()`), nicht fest auf 900×600. Das reicht auf einem schmalen Bildschirm (< Fenster-Mindestbreite 900px + 50px, z. B. der 800px breite CI-Offscreen-Runner) aber nicht aus: `MainWindow` kann wegen `setMinimumSize(900, 600)` nicht darunter schrumpfen, das Popup (`window.width() − 50`) wird dadurch breiter als der verfügbare Bildschirm — eine exakte Zentrierung ist dann unmöglich. Der Test berechnet deshalb dieselbe `avail`-Geometrie wie `ChartPopup::showAt()` und unterscheidet explizit beide Fälle, statt die komplette Klemm-Formel zu duplizieren | `ChartPopup` wird über `QApplication::topLevelWidgets()` gefunden (kein Kind-Widget von `MainWindow`, da ownerlos erzeugt); `width() == window.width() - 50`; passt das Popup auf den verfügbaren Bildschirm (`popup->width() <= avail.width()`, jeder reale Desktop): Popup-Mittelpunkt (`x() + width()/2`) == Hauptfenster-Mittelpunkt in globalen Koordinaten; passt es nicht (z. B. schmaler CI-Runner): `popup->x() == avail.left()` (Linksklemmung) — Regressionstest für `MainWindow::onPortfolioRowRightClicked()`'s Breiten-/Positionsberechnung vor `showAt()` |
-| `test_onReferenceLineHovered_fractionalVolume_showsFourDecimals` (**Bugfix 02.08.2026**, siehe ARCHITECTURE.md) | `ChartPopup` direkt konstruiert, `ViewChart`-Kindwidget per `findChild()` geholt, `onReferenceLineHovered()` (seit diesem Bugfix `private slots:`) per `QMetaObject::invokeMethod()` direkt mit einer `ChartReferenceLine` aufgerufen (`volume = 1.5`, bewusst eine Bruchstückzahl — genau der Fall aus Nessies Screenshot) | `QToolTip::text()` enthält `"1,5000 Stk."`, nicht mehr `"1 Stk."` (0 Nachkommastellen) |
-| `test_onCrosshairMoved_tradedVolumeSeries_fractionalValue_showsFourDecimals` (**17.10.2026**, Cursorlinie, ersetzt `test_onSeriesHovered_heldVolumeSeries_...` vom 02.08.2026, siehe ARCHITECTURE.md) | Drei Tageswerte geseedet, gehandeltes Volumen des mittleren Tages 12,3456; `ViewChart` (nicht kompakt) konstruiert, Checkbox "Gehandelte Anteile" angehakt, `onCrosshairMoved()` per `QMetaObject::invokeMethod()` mit dem mittleren Datum aufgerufen. Gehandelte statt gehaltener Anteile, weil deren Wert ohne Käufe direkt aus den Tageswerten kommt | `QToolTip::text()` enthält `"Gehandelte Anteile: 12,3456"` und den Schluss-Kurs desselben Tages — mehrere Serien in einem Tooltip |
+| `test_onReferenceLineHovered_fractionalVolume_showsFiveDecimals` (**Bugfix 02.08.2026**, bis 21.12.2026 `..._showsFourDecimals`, siehe ARCHITECTURE.md) | `ChartPopup` direkt konstruiert, `ViewChart`-Kindwidget per `findChild()` geholt, `onReferenceLineHovered()` (seit diesem Bugfix `private slots:`) per `QMetaObject::invokeMethod()` direkt mit einer `ChartReferenceLine` aufgerufen (`volume = 1.5`, bewusst eine Bruchstückzahl — genau der Fall aus Nessies Screenshot) | `QToolTip::text()` enthält `"1,50000 Stk."` (bis 21.12.2026 `"1,5000 Stk."`), nicht mehr `"1 Stk."` (0 Nachkommastellen) |
+| `test_onCrosshairMoved_tradedVolumeSeries_fractionalValue_showsFiveDecimals` (**17.10.2026**, bis 21.12.2026 `..._showsFourDecimals`, Cursorlinie, ersetzt `test_onSeriesHovered_heldVolumeSeries_...` vom 02.08.2026, siehe ARCHITECTURE.md) | Drei Tageswerte geseedet, gehandeltes Volumen des mittleren Tages 12,3456; `ViewChart` (nicht kompakt) konstruiert, Checkbox "Gehandelte Anteile" angehakt, `onCrosshairMoved()` per `QMetaObject::invokeMethod()` mit dem mittleren Datum aufgerufen. Gehandelte statt gehaltener Anteile, weil deren Wert ohne Käufe direkt aus den Tageswerten kommt | `QToolTip::text()` enthält `"Gehandelte Anteile: 12,34560"` und den Schluss-Kurs desselben Tages — mehrere Serien in einem Tooltip |
 | `test_portfolioChartHovered_offsetBetweenDays_tooltipShowsNearestPoint` (**19.09.2026**, Zusammenführung in `ChartPointSearch`, siehe ARCHITECTURE.md) | `ViewPortfolioChart` direkt konstruiert (In-Memory-DB), drei Punkte über den öffentlichen Setter `setChartData()` gesetzt (Mitte: 250,50 € / 2,50 %), `onSeriesHovered()` per `QMetaObject::invokeMethod()` mit einer Mausposition 5 Stunden nach dem mittleren Tag und Y = 999,99 aufgerufen | `QToolTip::text()` enthält Datum, Eurobetrag und Prozentwert des mittleren Punkts, nicht aber 999,99 — der Einrast-Fix vom 06.08.2026 war auf View-Ebene bis dahin ungetestet |
 | `test_portfolioChart_diagnosticsButton_hiddenByDefault` (**19.09.2026**, Diagnose-Knopf hinter `Debug/ShowDiagnostics`, siehe ARCHITECTURE.md) | `ViewPortfolioChart` direkt konstruiert, Schalter auf Standard (`false`) | `portfolioChartExportButton` existiert und ist `isHidden()` — `isHidden()` statt `isVisible()`, weil die View im Test nie angezeigt wird |
 | `test_portfolioChart_diagnosticsButton_visibleWhenEnabled` (**19.09.2026**) | `setShowDiagnostics(true)`, dann `ViewPortfolioChart` konstruiert; Schalter vor den Prüfungen wieder auf `false` zurückgesetzt (prozessweiter Singleton) | Knopf existiert und ist nicht ausgeblendet |
@@ -3738,6 +3738,9 @@ deshalb anderes — dort liefert `hasUnreadableFields()` Anzeigenamen:
 | `test_viewBuyEdit_numericValidators_useStandardNotation` | kein Zahlenfeld steht auf wissenschaftlicher Notation (07.09.2026, stellvertretend fuer alle sechs Formulare) |
 | `test_viewBuyEdit_numericValidators_rejectGroupSeparator` | "20.02" ist fuer jeden Zahlenfeld-Validator Invalid, "20,02" bleibt Acceptable (08.09.2026) |
 | `test_viewBuyEdit_loadBuy_inputFieldsHaveNoGroupSeparator` | was die Anwendung in ein Eingabefeld schreibt, kommt unveraendert zurueck — auch vierstellig |
+| `test_viewBuyEdit_loadBuy_fiveDecimalVolumeSurvivesReadBack` | eine Stueckzahl 0,56153 steht nach loadBuy() unverkuerzt im Feld und wird so zurueckgelesen (21.12.2026, vorher kuerzte das Befuellen auf vier Stellen) |
+| `test_viewSaleEdit_loadSale_fiveDecimalVolumeSurvivesReadBack` (`tst_salesform.cpp`) | dasselbe fuer loadSale() |
+| `test_viewDividendEdit_loadDividend_fiveDecimalVolumeSurvivesReadBack` (`tst_dividendform.cpp`) | dasselbe fuer loadDividend() |
 
 @note Nicht abgedeckt: dass die rote Markierung tatsaechlich am richtigen
 Widget erscheint. Das haengt an den Statussymbolen der echten View und
@@ -3818,7 +3821,9 @@ Klasse unter Test: `ValueFormatter`
 Zentrale Kurs-Formatierung (05.09.2026, siehe ARCHITECTURE.md, "Kurs-Anzeige
 durchgaengig mit vier Nachkommastellen"). Die Tests halten die eine
 Eigenschaft fest, um die es geht: ein Kurs bekommt vier Nachkommastellen,
-nicht zwei.
+nicht zwei. Seit 21.12.2026 ausserdem: eine Stueckzahl bekommt fuenf
+Nachkommastellen, in Anzeige und Eingabe (ARCHITECTURE.md, "Stückzahl mit
+fünf Nachkommastellen").
 
 @note Kein `QCoreApplication` in `main()` und keine einzige `.cpp` aus `app/`
 im Testziel — der Helfer ist header-only und zustandslos, gleiche Bauweise
@@ -3841,7 +3846,12 @@ formatiert wird und die CI-Runner nicht deutsch laufen.
 | `test_formatPriceForInput_doesNotLeakOptionIntoDefaultLocale` | die NumberOption wirkt nur lokal, nicht auf die Standard-Locale |
 | `test_formatMoney_hasTwoDecimals` | Geldbetrag 1.234,50 |
 | `test_formatMoney_keepsGroupSeparator` | in der ANZEIGE bleibt das Tausendertrennzeichen |
-| `test_formatVolume_hasFourDecimals` | 168,50796 wird zu "168,5080" — der Fall, der die Zusammenlegung ausgeloest hat |
+| `test_formatVolume_hasFiveDecimals` | 168,50796 bleibt "168,50796" — der Fall, der die Zusammenlegung ausgeloest hat; bis 21.12.2026 vier Stellen ("168,5080") |
+| `test_formatVolume_keepsGroupSeparator` | in der ANZEIGE 2.500,00000 mit Tausendertrennzeichen |
+| `test_formatVolumeForInput_omitsGroupSeparator` | im EINGABEFELD 2500,00000 ohne Tausendertrennzeichen |
+| `test_formatVolumeForInput_keepsFifthDecimal` | 0,56153 bleibt "0,56153" — der Fall, der beim Bearbeiten gekuerzt wurde |
+| `test_formatVolumeForInput_zeroIsPadded` | Vorbelegung und Reset der Stueckzahlfelder: "0,00000" |
+| `test_volumeDecimals_isFive` | `ValueFormatter::kVolumeDecimals` ist 5 |
 | `test_formatPercent_hasTwoDecimals` | Prozentwert 3,46 |
 | `test_formatMoney_hasNoUnitSuffix` | keine Einheit — die haengt die Aufrufstelle an |
 | `test_formatMoney_andFormatPriceDifferInPrecision` | ein Kurs ist kein Geldbetrag |
@@ -4813,8 +4823,9 @@ Feature (siehe ARCHITECTURE.md, "Vortag-Spalte + Piktogramm-Spalte: Tooltip
 mit Gesamtänderung"): Hovern über die "Vortag"-Spalte **und** über die
 Entwicklungs-Pfeil-Icon-Spalte davor (`PrevDayChart`) zeigt einen
 zweizeiligen Tooltip — Zeile 1 nur die Beschriftung "Gesamtänderung Aktie:",
-Zeile 2 der Rechenweg (`Anteile × Kurswert-Entw. = Ergebnis`, Anteile mit 4
-statt 2 Nachkommastellen). Pro-Stück-Wert **und** Gesamtergebnis sind jeweils
+Zeile 2 der Rechenweg (`Anteile × Kurswert-Entw. = Ergebnis`, Anteile wie
+in der Anteile-Spalte mit 5 Nachkommastellen; bis 21.12.2026 mit 4 statt der
+2 der Spalte). Pro-Stück-Wert **und** Gesamtergebnis sind jeweils
 **unabhängig voneinander** nach ihrem eigenen Vorzeichen eingefärbt
 (grün/rot; HTML-`<span>` via `colorizeToolTip()`). Bei exakt 0 wird weder
 Farbe noch führendes "+" angezeigt (`formatSignedMoney()` zeigt "+" nur bei
@@ -4828,7 +4839,7 @@ einer Zeile, ohne Rechenweg) `updatePortfolioFooters()`.
 
 | Test | Beschreibung | Prüft |
 |------|--------------|-------|
-| `test_populatePortfolioTables_prevDayTooltip_showsVolumeTimesDiff` | Aktie mit 40 Stk., Kurs +12,30 € zum Vortag | `item(row, PrevDay)->toolTip()` **und** `item(row, PrevDayChart)->toolTip()` sind byte-für-byte identisch zum vollständig konstruierten erwarteten HTML-String (Beschriftung, 4-Nachkommastellen-Anteile, beide Werte grün eingefärbt, Ergebnis 492,00 €) — in beiden Tabellen (Depotwert + Marktwert) |
+| `test_populatePortfolioTables_prevDayTooltip_showsVolumeTimesDiff` | Aktie mit 40 Stk., Kurs +12,30 € zum Vortag | `item(row, PrevDay)->toolTip()` **und** `item(row, PrevDayChart)->toolTip()` sind byte-für-byte identisch zum vollständig konstruierten erwarteten HTML-String (Beschriftung, 5-Nachkommastellen-Anteile, beide Werte grün eingefärbt, Ergebnis 492,00 €) — in beiden Tabellen (Depotwert + Marktwert); seit 21.12.2026 ausserdem: die Anteile-Spalte beider Tabellen zeigt denselben Text "40,00000" |
 | `test_populatePortfolioTables_prevDayTooltip_colorsIndependently` | Aktie mit `prevDayDiff = +10,00 €`, aber ohne jeden Kauf (`volume == 0`, Gesamtergebnis daher 0) | Pro-Stück-Wert trägt den grünen Hex-Farbcode aus `AppSettings::instance().logColorAt(5)`, das Gesamtergebnis dagegen `"0,00 €"` ganz ohne Farb-Span und ohne "+" — exakter `QCOMPARE()` gegen den vollständigen erwarteten Tooltip-String, belegt die Unabhängigkeit beider Farben |
 | `test_populatePortfolioTables_prevDayTooltip_neutralWhenPriceUnchanged` | Aktie mit 20 Stk., aber `curPrice == prevDayPrice` (`prevDayDiff == 0`) | Beide Werte (Pro-Stück **und** Gesamtergebnis) erscheinen als `"0,00 €"` ohne "+" und ohne `color:`-Span, exakter `QCOMPARE()` |
 | `test_onRefreshShare_prevDayTooltip_updatesAfterRefresh_viaFakeNetwork` | Aktie startet flach (0,00 €/0,00 €), Einzel-Refresh liefert `prevDayDiff = +30,00 €` (10 Stk. → +300,00 €) | Tooltip vor und nach dem Refresh je exakt gegen den erwarteten HTML-String geprüft (`QCOMPARE`) — Rechenweg, beide Farben **und** die `PrevDayChart`-Icon-Spalte ändern sich korrekt, nicht nur die Text-/Farb-Rollen der Zelle |

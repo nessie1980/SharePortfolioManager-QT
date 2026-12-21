@@ -859,7 +859,7 @@ QString CalculationReport::build(const CalculationReportInput& input)
     out += rule(QLatin1Char('#'));
     out += QStringLiteral(
         "Inhalt: Teil 1 je Aktie (auch vollständig verkaufte), Teil 2 Gesamtübersicht mit Footer und\n"
-        "Charts, Teil 3 Auffälligkeiten. Alle Beträge in Euro, Stückzahlen und Kurse mit vier\n"
+        "Charts, Teil 3 Auffälligkeiten. Alle Beträge in Euro, Stückzahlen mit fünf, Kurse mit vier\n"
         "Nachkommastellen. Tabellen rechnen mit dem aktuellen Kurs der Aktie, die Charts mit den\n"
         "Tageswerten über die gesamte Historie (unabhängig vom eingestellten Zeitraum) und am\n"
         "rechten Rand ebenfalls mit dem aktuellen Kurs, sofern der Kursabruf nicht älter ist als\n"

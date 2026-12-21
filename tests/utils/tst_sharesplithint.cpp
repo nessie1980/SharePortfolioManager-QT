@@ -103,7 +103,7 @@ private slots:
         QVERIFY2(text.contains(QStringLiteral("20:1")), qPrintable(text));
         QVERIFY2(text.contains(QLocale().toString(d(2022, 7, 18), QLocale::ShortFormat)),
                  qPrintable(text));
-        QVERIFY2(text.contains(QLocale().toString(100.0, 'f', 4)), qPrintable(text));
+        QVERIFY2(text.contains(QLocale().toString(100.0, 'f', 5)), qPrintable(text));
         QVERIFY2(text.contains(QLocale().toString(50.15, 'f', 4)), qPrintable(text));
     }
 
@@ -116,7 +116,7 @@ private slots:
         const QString text = ShareSplitHint::footerText(splits, d(2021, 3, 18), 5.0, 1003.00);
 
         const QLocale loc;
-        QVERIFY(text.contains(loc.toString(100.0, 'f', 4)));   // 5 × 20
+        QVERIFY(text.contains(loc.toString(100.0, 'f', 5)));   // 5 × 20
         QVERIFY(text.contains(loc.toString(50.15, 'f', 4)));   // 1003 / 20
         // 100 × 50,15 = 5.015,00 = 5 × 1.003,00
     }
@@ -129,7 +129,7 @@ private slots:
 
         const QLocale loc;
         QVERIFY2(text.contains(QStringLiteral("1:10")), qPrintable(text));
-        QVERIFY2(text.contains(loc.toString(10.0, 'f', 4)), qPrintable(text));
+        QVERIFY2(text.contains(loc.toString(10.0, 'f', 5)), qPrintable(text));
         QVERIFY2(text.contains(loc.toString(50.0, 'f', 4)), qPrintable(text));
     }
 
@@ -144,7 +144,7 @@ private slots:
         QVERIFY2(text.contains(QStringLiteral("2 Splits")), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("20:1")), qPrintable(text));
         // Kumuliert 4 × 20 = 80
-        QVERIFY2(text.contains(QLocale().toString(80.0, 'f', 4)), qPrintable(text));
+        QVERIFY2(text.contains(QLocale().toString(80.0, 'f', 5)), qPrintable(text));
         QVERIFY2(text.contains(QLocale().toString(10.0, 'f', 4)), qPrintable(text));
     }
 
@@ -159,7 +159,7 @@ private slots:
 
         QVERIFY2(!text.contains(QStringLiteral("2 Splits")), qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("20:1")), qPrintable(text));
-        QVERIFY2(text.contains(QLocale().toString(100.0, 'f', 4)), qPrintable(text));
+        QVERIFY2(text.contains(QLocale().toString(100.0, 'f', 5)), qPrintable(text));
     }
 
     void test_footerText_unsortedSplits_stillNamesTheLatest()
@@ -174,7 +174,7 @@ private slots:
         const QString text = ShareSplitHint::footerText(splits, d(2015, 1, 1), 1.0, 800.00);
 
         QVERIFY2(text.contains(QStringLiteral("2 Splits")), qPrintable(text));
-        QVERIFY2(text.contains(QLocale().toString(80.0, 'f', 4)), qPrintable(text));
+        QVERIFY2(text.contains(QLocale().toString(80.0, 'f', 5)), qPrintable(text));
     }
 
     void test_footerText_pricesAdjustedFlag_isIrrelevantHere()
@@ -207,7 +207,7 @@ private slots:
         const QString text = ShareSplitHint::footerText(splits, d(2021, 3, 18), 10.0, 60.00);
 
         QVERIFY2(text.contains(QStringLiteral("3:2")), qPrintable(text));
-        QVERIFY2(text.contains(QLocale().toString(15.0, 'f', 4)), qPrintable(text));
+        QVERIFY2(text.contains(QLocale().toString(15.0, 'f', 5)), qPrintable(text));
         QVERIFY2(text.contains(QLocale().toString(40.0, 'f', 4)), qPrintable(text));
     }
 
@@ -284,7 +284,7 @@ private slots:
 
         QVERIFY2(tip.contains(QStringLiteral("Beleg")), qPrintable(tip));
         QVERIFY2(tip.contains(QStringLiteral("20:1")), qPrintable(tip));
-        QVERIFY2(tip.contains(QLocale().toString(100.0, 'f', 4)), qPrintable(tip));
+        QVERIFY2(tip.contains(QLocale().toString(100.0, 'f', 5)), qPrintable(tip));
     }
 
     void test_overviewRowTooltip_singleSplit_doesNotRepeatTheList()

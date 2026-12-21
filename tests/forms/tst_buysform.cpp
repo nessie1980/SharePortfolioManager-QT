@@ -1701,7 +1701,7 @@ private slots:
         QVERIFY(tbl->item(0, 1) != nullptr);
 
         const QString cell = tbl->item(0, 1)->text();
-        QVERIFY2(cell.contains(QLocale().toString(5.0, 'f', 4)), qPrintable(cell));
+        QVERIFY2(cell.contains(QLocale().toString(5.0, 'f', 5)), qPrintable(cell));
         QVERIFY2(cell.endsWith(ShareSplitHint::marker()), qPrintable(cell));
         QVERIFY2(!tbl->item(0, 1)->toolTip().isEmpty(), "Tooltip fehlt");
         QVERIFY2(tbl->item(0, 1)->toolTip().contains(QStringLiteral("20:1")),
@@ -1743,7 +1743,7 @@ private slots:
         QVERIFY(footerTbl->item(0, 1) != nullptr);
 
         const QString cell = footerTbl->item(0, 1)->text();
-        QVERIFY2(cell.contains(QLocale().toString(100.0, 'f', 4)), qPrintable(cell));
+        QVERIFY2(cell.contains(QLocale().toString(100.0, 'f', 5)), qPrintable(cell));
         QVERIFY2(cell.endsWith(ShareSplitHint::marker()), qPrintable(cell));
         QVERIFY(!footerTbl->item(0, 1)->toolTip().isEmpty());
     }
@@ -1764,8 +1764,8 @@ private slots:
         QVERIFY(footerTbl->item(0, 1) != nullptr);
 
         const QString cell = footerTbl->item(0, 1)->text();
-        QVERIFY2(cell.contains(QLocale().toString(200.0, 'f', 4)), qPrintable(cell));
-        QVERIFY2(!cell.contains(QLocale().toString(105.0, 'f', 4)), qPrintable(cell));
+        QVERIFY2(cell.contains(QLocale().toString(200.0, 'f', 5)), qPrintable(cell));
+        QVERIFY2(!cell.contains(QLocale().toString(105.0, 'f', 5)), qPrintable(cell));
     }
 
     void test_viewBuyEdit_populateOverview_split_uebersichtYearRowIsOnTodaysScale()
@@ -1786,7 +1786,7 @@ private slots:
         // Zeile 0 = 2023 (absteigend sortiert), Zeile 1 = 2022.
         QVERIFY(tbl->item(1, 1) != nullptr);
         const QString cell2022 = tbl->item(1, 1)->text();
-        QVERIFY2(cell2022.contains(QLocale().toString(100.0, 'f', 4)), qPrintable(cell2022));
+        QVERIFY2(cell2022.contains(QLocale().toString(100.0, 'f', 5)), qPrintable(cell2022));
         QVERIFY2(cell2022.endsWith(ShareSplitHint::marker()), qPrintable(cell2022));
 
         // Das Jahr nach dem Split bleibt unmarkiert.
@@ -1831,7 +1831,7 @@ private slots:
         QVERIFY(footerTbl->item(0, 1) != nullptr);
 
         const QString cell = footerTbl->item(0, 1)->text();
-        QVERIFY2(cell.contains(QLocale().toString(105.0, 'f', 4)), qPrintable(cell));
+        QVERIFY2(cell.contains(QLocale().toString(105.0, 'f', 5)), qPrintable(cell));
         QVERIFY2(!cell.contains(ShareSplitHint::marker()), qPrintable(cell));
         QVERIFY(footerTbl->item(0, 1)->toolTip().isEmpty());
 
@@ -2360,6 +2360,34 @@ private slots:
         QCOMPARE(dlg.volume(),    2500.0);
         QCOMPARE(dlg.price(),     1003.50);
         QCOMPARE(dlg.provision(), 1234.56);
+    }
+
+    /**
+     * @brief Eine Stückzahl mit fünf Nachkommastellen übersteht loadBuy()
+     *        und das Zurücklesen unverkürzt (21.12.2026).
+     *
+     * Vorher füllte loadBuy() das Feld mit vier Stellen
+     * (formatForInput(volume, 4)): ein Beleg mit 0,56153 Stk. stand nach dem
+     * Öffnen als 0,5615 im Feld, und das nächste Speichern schrieb den
+     * gekürzten Wert in die Datenbank. Siehe ARCHITECTURE.md, "Stückzahl mit
+     * fünf Nachkommastellen".
+     */
+    void test_viewBuyEdit_loadBuy_fiveDecimalVolumeSurvivesReadBack()
+    {
+        openMemoryDb();
+        ViewBuyEdit dlg(QStringLiteral("share-guid"), nullptr);
+
+        dlg.loadBuy(makeBuy(QStringLiteral("buy-5dec"),
+                            QStringLiteral("share-guid"), 2024, 0.56153, 100.0),
+                    makeBrokerage(QStringLiteral("buy-5dec"),
+                                  QStringLiteral("share-guid"), 0.0));
+
+        QCOMPARE(dlg.volume(), 0.56153);
+
+        bool fieldFound = false;
+        for (auto* le : dlg.findChildren<QLineEdit*>())
+            if (le->text() == QStringLiteral("0,56153")) { fieldFound = true; break; }
+        QVERIFY2(fieldFound, "Stückzahlfeld zeigt nicht 0,56153");
     }
 
     // ── Unbekannte Depotnummer beim Laden (18.09.2026) ─────────────────────
@@ -2954,7 +2982,7 @@ private slots:
 
         QVERIFY(view.splitHintCallCount > before);
         // 10 × 20 = 200
-        QVERIFY2(view.lastSplitHint.contains(QLocale().toString(200.0, 'f', 4)),
+        QVERIFY2(view.lastSplitHint.contains(QLocale().toString(200.0, 'f', 5)),
                  qPrintable(view.lastSplitHint));
     }
 

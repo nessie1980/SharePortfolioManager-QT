@@ -117,10 +117,33 @@ private slots:
                  QStringLiteral("1234,56"));
     }
 
-    void test_formatForInput_omitsGroupSeparatorForVolume()
+    void test_formatVolumeForInput_omitsGroupSeparator()
     {
-        QCOMPARE(ValueFormatter::formatForInput(2500.0, 4),
-                 QStringLiteral("2500,0000"));
+        // Seit 21.12.2026 ueber formatVolumeForInput() mit fuenf Stellen
+        // (vorher formatForInput(value, 4)).
+        QCOMPARE(ValueFormatter::formatVolumeForInput(2500.0),
+                 QStringLiteral("2500,00000"));
+    }
+
+    void test_formatVolumeForInput_keepsFifthDecimal()
+    {
+        // Der Fehler, den die Umstellung behebt: ein Beleg mit 0,56153 Stk.
+        // wurde beim Bearbeiten mit vier Stellen ins Feld geschrieben
+        // ("0,5615") und beim Speichern so zurueckgelesen.
+        QCOMPARE(ValueFormatter::formatVolumeForInput(0.56153),
+                 QStringLiteral("0,56153"));
+    }
+
+    void test_formatVolumeForInput_zeroIsPadded()
+    {
+        // Vorbelegung und Reset der Stueckzahlfelder.
+        QCOMPARE(ValueFormatter::formatVolumeForInput(0.0),
+                 QStringLiteral("0,00000"));
+    }
+
+    void test_volumeDecimals_isFive()
+    {
+        QCOMPARE(ValueFormatter::kVolumeDecimals, 5);
     }
 
     void test_formatPriceForInput_isFormatForInputWithFourDecimals()
@@ -154,14 +177,22 @@ private slots:
         QVERIFY(ValueFormatter::formatMoney(9999.99).contains(QLatin1Char('.')));
     }
 
-    void test_formatVolume_hasFourDecimals()
+    void test_formatVolume_hasFiveDecimals()
     {
         // Der Anlass der Zusammenlegung: PresenterShareDetails hatte ein
         // eigenes formatVolume() mit ZWEI Stellen, waehrend alle anderen vier
         // zeigten. Ein Fondsbestand von 168,50796 Anteilen erschien dort als
-        // 168,51 — in einer Box, die "Anteile mal Kurs" rechnet.
+        // 168,51 — in einer Box, die "Anteile mal Kurs" rechnet. Seit
+        // 21.12.2026 fuenf Stellen wie auf den Belegen, der Bestand steht
+        // damit unverkuerzt da.
         QCOMPARE(ValueFormatter::formatVolume(168.50796),
-                 QStringLiteral("168,5080"));
+                 QStringLiteral("168,50796"));
+    }
+
+    void test_formatVolume_keepsGroupSeparator()
+    {
+        QCOMPARE(ValueFormatter::formatVolume(2500.0),
+                 QStringLiteral("2.500,00000"));
     }
 
     void test_formatPercent_hasTwoDecimals()

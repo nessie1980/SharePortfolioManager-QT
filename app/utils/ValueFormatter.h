@@ -42,6 +42,24 @@ public:
     ValueFormatter() = delete;
 
     /**
+     * @brief Nachkommastellen einer Stueckzahl, in Anzeige UND Eingabe.
+     *
+     * Fuenf, weil die Belege (Kauf, Verkauf, Dividende) die Stueckzahl mit
+     * bis zu fuenf Nachkommastellen fuehren (Nessies Entscheidung,
+     * 21.12.2026). Vorher stand die Anwendung auf vier Stellen, ohne dass das
+     * je ausdruecklich entschieden worden waere -- die Zahl kam mit dem
+     * ersten Kaufformular aus dem C#-Vorgaenger. Folge: Beim Bearbeiten
+     * eines Eintrags wurde das Feld mit vier Stellen befuellt, und Speichern
+     * schnitt die fuenfte Stelle stillschweigend ab. Siehe ARCHITECTURE.md,
+     * "Stueckzahl mit fuenf Nachkommastellen".
+     *
+     * Einzige Stelle, an der die Zahl steht: Validatoren, Eingabefelder und
+     * alle Anzeigen laufen ueber diese Konstante bzw. formatVolume() und
+     * formatVolumeForInput(). Kurse bleiben bei vier Stellen.
+     */
+    static constexpr int kVolumeDecimals = 5;
+
+    /**
      * @brief Kurs einer Aktie, vier Nachkommastellen.
      *
      * Gilt auch fuer Groessen, die auf der Kurs-Skala liegen, ohne selbst
@@ -74,7 +92,8 @@ public:
     }
 
     /**
-     * @brief Stueckzahl fuer die ANZEIGE, vier Nachkommastellen.
+     * @brief Stueckzahl fuer die ANZEIGE, kVolumeDecimals (fuenf)
+     * Nachkommastellen.
      *
      * Bruchstuecke entstehen bei Splits und bei Fondsanteilen; zwei Stellen
      * genuegen dafuer nicht. Genau dieser Fall war der Anlass fuer die
@@ -85,7 +104,7 @@ public:
      */
     static QString formatVolume(double value)
     {
-        return QLocale().toString(value, 'f', 4);
+        return QLocale().toString(value, 'f', kVolumeDecimals);
     }
 
     /**
@@ -117,14 +136,30 @@ public:
      * "20.02" einmal "2,00E+03" gemacht hat.
      *
      * @param value     Der Wert.
-     * @param decimals  Nachkommastellen: 2 fuer Geldbetraege, 4 fuer Kurse,
-     *                  Stueckzahlen und Devisenkurse.
+     * @param decimals  Nachkommastellen: 2 fuer Geldbetraege, 4 fuer Kurse
+     *                  und Devisenkurse, kVolumeDecimals fuer Stueckzahlen
+     *                  (dafuer gibt es formatVolumeForInput()).
      */
     static QString formatForInput(double value, int decimals)
     {
         QLocale loc;
         loc.setNumberOptions(QLocale::OmitGroupSeparator);
         return loc.toString(value, 'f', decimals);
+    }
+
+    /**
+     * @brief Stueckzahl fuer ein Eingabefeld, kVolumeDecimals (fuenf)
+     * Nachkommastellen, ohne Tausendertrennzeichen.
+     *
+     * Befuellt die Stueckzahlfelder von Kauf, Verkauf, Dividende und "Aktie
+     * hinzufuegen" -- beim Bearbeiten ebenso wie beim Zuruecksetzen
+     * (formatVolumeForInput(0.0) ergibt "0,00000"). Bis 21.12.2026 stand
+     * hier formatForInput(value, 4): Wer einen Eintrag mit fuenf Stellen
+     * oeffnete und speicherte, kuerzte ihn auf vier.
+     */
+    static QString formatVolumeForInput(double value)
+    {
+        return formatForInput(value, kVolumeDecimals);
     }
 
     /**

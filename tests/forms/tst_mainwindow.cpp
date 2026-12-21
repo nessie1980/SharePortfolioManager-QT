@@ -900,7 +900,7 @@ private slots:
         const QString marketChartTip   = marketTbl->item(marketRow, static_cast<int>(MC::PrevDayChart))->toolTip();
 
         const QLocale locale;
-        const QString volumeStr = locale.toString(40.0, 'f', 4);           // "40,0000"
+        const QString volumeStr = locale.toString(40.0, 'f', 5);           // "40,00000"
         // Die Vortagsdifferenz je Stueck liegt auf der Kurs-Skala und wird
         // seit 05.09.2026 vierstellig angezeigt (ValueFormatter::formatPrice),
         // damit die im Tooltip gezeigte Multiplikation aufgeht. Das Ergebnis
@@ -925,6 +925,12 @@ private slots:
         // brokerageunabhängig, siehe MainWindow::populatePortfolioTables()).
         QCOMPARE(marketPrevDayTip, expectedTooltip);
         QCOMPARE(marketChartTip, expectedTooltip);
+
+        // Die Anteile-Spalte zeigt seit 21.12.2026 dieselben fuenf
+        // Nachkommastellen wie der Tooltip (vorher zwei, der Tooltip hatte
+        // dafuer eine eigene Formatierung).
+        QCOMPARE(finalTbl->item(finalRow,   static_cast<int>(FC::Volume))->text(), volumeStr);
+        QCOMPARE(marketTbl->item(marketRow, static_cast<int>(MC::Volume))->text(), volumeStr);
     }
 
     void test_populatePortfolioTables_prevDayTooltip_colorsIndependently()
@@ -960,7 +966,7 @@ private slots:
         const QLocale locale;
         const QString diffStr  = locale.toString(10.0, 'f', 4) + QStringLiteral(" €"); // "10,0000 €"
         const QString zeroStr  = locale.toString(0.0, 'f', 2) + QStringLiteral(" €");  // "0,00 €"
-        const QString volumeStr = locale.toString(0.0, 'f', 4);                        // "0,0000"
+        const QString volumeStr = locale.toString(0.0, 'f', 5);                        // "0,00000"
         const QString greenHex = AppSettings::instance().logColorAt(5).name();
 
         const QString coloredDiff =
@@ -1005,7 +1011,7 @@ private slots:
         const QString tip = finalTbl->item(finalRow, static_cast<int>(FC::PrevDay))->toolTip();
 
         const QLocale locale;
-        const QString volumeStr = locale.toString(20.0, 'f', 4);                      // "20,0000"
+        const QString volumeStr = locale.toString(20.0, 'f', 5);                      // "20,00000"
         // Faktor (Kurs-Skala) und Ergebnis (Geldbetrag) haben seit 05.09.2026
         // unterschiedliche Genauigkeit — vorher stand hier zweimal derselbe
         // Platzhalter.
@@ -1065,7 +1071,7 @@ private slots:
 
         using FC = MainWindow::FinalValueColumn;
         const QLocale locale;
-        const QString volumeStr = locale.toString(10.0, 'f', 4); // "10,0000"
+        const QString volumeStr = locale.toString(10.0, 'f', 5); // "10,00000"
         const QString zeroPriceStr = locale.toString(0.0, 'f', 4) + QStringLiteral(" €");
         const QString zeroStr   = locale.toString(0.0, 'f', 2) + QStringLiteral(" €");
 
@@ -3391,8 +3397,8 @@ private slots:
         const QString msg = MainWindow::buildSplitAuditWarningMessage({ w });
 
         const QLocale locale;
-        QVERIFY2(msg.contains(locale.toString(200.0, 'f', 4)), qPrintable(msg));
-        QVERIFY2(msg.contains(locale.toString(190.0, 'f', 4)), qPrintable(msg));
+        QVERIFY2(msg.contains(locale.toString(200.0, 'f', 5)), qPrintable(msg));
+        QVERIFY2(msg.contains(locale.toString(190.0, 'f', 5)), qPrintable(msg));
         QVERIFY2(msg.contains(QStringLiteral("1234567")), qPrintable(msg));
         QVERIFY2(msg.contains(QStringLiteral("20:1")), qPrintable(msg));
     }
@@ -3760,7 +3766,7 @@ private slots:
     // setChartData() erzeugten Daten-Serien) private sind.
     // ─────────────────────────────────────────────────────────────────────
 
-    void test_onReferenceLineHovered_fractionalVolume_showsFourDecimals()
+    void test_onReferenceLineHovered_fractionalVolume_showsFiveDecimals()
     {
         const QString shareGuid = insertTestShare();
         ChartPopup popup(shareGuid, QStringLiteral("Test AG"));
@@ -3778,8 +3784,8 @@ private slots:
         QMetaObject::invokeMethod(chart, "onReferenceLineHovered", Qt::DirectConnection,
                                    Q_ARG(ChartReferenceLine, line), Q_ARG(bool, true));
 
-        // "1,5000 Stk." statt der alten "1 Stk." — deutsches Locale, siehe main().
-        const QString expected = QLocale().toString(line.volume, 'f', 4) + QStringLiteral(" Stk.");
+        // "1,50000 Stk." statt der alten "1 Stk." — deutsches Locale, siehe main().
+        const QString expected = QLocale().toString(line.volume, 'f', 5) + QStringLiteral(" Stk.");
         QVERIFY2(QToolTip::text().contains(expected),
                  qPrintable(QStringLiteral("Tooltip-Text: '%1', erwartet enthält: '%2'")
                             .arg(QToolTip::text(), expected)));
@@ -3829,10 +3835,11 @@ private slots:
         QToolTip::hideText();
     }
 
-    void test_onCrosshairMoved_tradedVolumeSeries_fractionalValue_showsFourDecimals()
+    void test_onCrosshairMoved_tradedVolumeSeries_fractionalValue_showsFiveDecimals()
     {
         // Nachfolger von test_onSeriesHovered_heldVolumeSeries_... (Bugfix
-        // 02.08.2026): Stückzahlen mit vier Nachkommastellen. Gehandelte
+        // 02.08.2026): Stückzahlen mit Nachkommastellen (vier, seit
+        // 21.12.2026 fünf, siehe ValueFormatter::kVolumeDecimals). Gehandelte
         // Anteile statt Anteile, weil deren Wert direkt aus den Tageswerten
         // kommt und keine Käufe braucht.
         const QString shareGuid = insertTestShare();
@@ -3849,7 +3856,7 @@ private slots:
 
         const QString text = QToolTip::text();
         const QString expectedVolume = QStringLiteral("Gehandelte Anteile: ")
-                                     + QLocale().toString(12.3456, 'f', 4);
+                                     + QLocale().toString(12.3456, 'f', 5);
         const QString expectedPrice  = QStringLiteral("Schluss-Kurs: ")
                                      + ValueFormatter::formatPrice(190.90) + QStringLiteral("€");
         QVERIFY2(text.contains(expectedVolume) && text.contains(expectedPrice),

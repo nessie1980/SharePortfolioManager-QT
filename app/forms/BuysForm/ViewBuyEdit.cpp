@@ -199,16 +199,16 @@ QGroupBox* ViewBuyEdit::createKaufdatenGroup()
     m_inputWidgets[QStringLiteral("orderNumber")] = m_orderNumber;
 
     // ── Gekaufte Anteile ──────────────────────────────────────────────────
-    m_volume = new QLineEdit(QStringLiteral("0,0000"));
+    m_volume = new QLineEdit(ValueFormatter::formatVolumeForInput(0.0));
     m_volume->setAlignment(Qt::AlignRight);
-    m_volume->setValidator(makeNumericValidator(0.0, 9'999'999.0, 4, m_volume));
+    m_volume->setValidator(makeNumericValidator(0.0, 9'999'999.0, ValueFormatter::kVolumeDecimals, m_volume));
     m_statusLabels[QStringLiteral("volume")] =
         addRow(grid, row, tr("Gekaufte Anteile:"), m_volume,
                tr("stk."), QStringLiteral("volume"));
     m_inputWidgets[QStringLiteral("volume")] = m_volume;
 
     // ── Bereits verkaufte Anteile (read-only) ─────────────────────────────
-    m_volumeSold = new QLineEdit(QStringLiteral("0,0000"));
+    m_volumeSold = new QLineEdit(ValueFormatter::formatVolume(0.0));
     m_volumeSold->setReadOnly(true);
     m_volumeSold->setStyleSheet(QStringLiteral("background: palette(midlight);"));
     m_volumeSold->setAlignment(Qt::AlignRight);
@@ -527,7 +527,7 @@ void ViewBuyEdit::loadBuy(const BuyObject& buy, const BrokerageObject& brokerage
     // den der Benutzer selbst eintippen koennte. Siehe
     // NumericFieldValidator.h und ARCHITECTURE.md, "Tausendertrennzeichen
     // in Eingabefeldern". Die Anzeigefelder darunter behalten es.
-    m_volume->setText(ValueFormatter::formatForInput(buy.volume(), 4));
+    m_volume->setText(ValueFormatter::formatVolumeForInput(buy.volume()));
     // Kurs ueber ValueFormatter (05.09.2026) — unveraenderte Ausgabe.
     m_price->setText(ValueFormatter::formatPriceForInput(buy.price()));
     m_documentPath->setText(buy.document());
@@ -550,14 +550,14 @@ void ViewBuyEdit::clearForm()
         m_depotNumber->setCurrentIndex(0);
     }
     m_orderNumber->clear();
-    m_volume->setText(QStringLiteral("0,0000"));
+    m_volume->setText(ValueFormatter::formatVolumeForInput(0.0));
     m_price->setText(QStringLiteral("0,0000"));
     m_provision->setText(QStringLiteral("0,00"));
     m_brokerFee->setText(QStringLiteral("0,00"));
     m_traderFee->setText(QStringLiteral("0,00"));
     m_reduction->setText(QStringLiteral("0,00"));
     m_documentPath->clear();
-    m_volumeSold->setText(QStringLiteral("0,0000"));
+    m_volumeSold->setText(ValueFormatter::formatVolume(0.0));
 
     // ── Restore all input fields to enabled state ─────────────────────────
     m_date->setEnabled(true);        m_date->setStyleSheet(QString());

@@ -59,7 +59,7 @@ struct CalculationCheck
     double  tableValue = 0.0;
     double  chartValue = 0.0;
     double  diff       = 0.0;   ///< tableValue − chartValue
-    bool    isVolume   = false; ///< Stückzahl (vier Nachkommastellen) statt Euro
+    bool    isVolume   = false; ///< Stückzahl (fünf Nachkommastellen) statt Euro
     CalculationCheckResult result = CalculationCheckResult::Ok;
     QString resultText;         ///< "ok", "Hinweis", "ABWEICHUNG", "durch Kurs erklärt", …
     QString finding;            ///< Zeile für die Auffälligkeiten; leer bei Ok

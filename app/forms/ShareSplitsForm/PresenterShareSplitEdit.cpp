@@ -112,7 +112,6 @@ void PresenterShareSplitEdit::onRemove()
     const double volumeWith    = volumeForSplits(m_splits);
     const double volumeWithout = volumeForSplits(without);
 
-    const QLocale loc;
     // Nicht const: der Konflikthinweis unten wird gegebenenfalls angehängt.
     QString message =
         QObject::tr("Split %1 wirklich entfernen?\n\n"
@@ -122,8 +121,8 @@ void PresenterShareSplitEdit::onRemove()
                     "Die Transaktionen selbst bleiben unverändert — der Split "
                     "kann jederzeit wieder erfasst werden.")
             .arg(describeSplit(victim),
-                 loc.toString(volumeWith,    'f', 4),
-                 loc.toString(volumeWithout, 'f', 4));
+                 ValueFormatter::formatVolume(volumeWith),
+                 ValueFormatter::formatVolume(volumeWithout));
 
     // Ohne den Split fallen alle Belege vor seinem Ex-Tag auf ihre
     // Beleg-Stückzahl zurück — das kann die Verkaufshistorie unschlüssig
@@ -474,7 +473,7 @@ bool PresenterShareSplitEdit::confirmSaveDespiteConflict(const ShareSplitObject&
             "Stücke je gehaltenem Stück, nicht das von der Anwendung erwartete "
             "Umrechnungsverhältnis.")
             .arg(proposed,
-                 QLocale().toString(s.proposedAvailableToday, 'f', 4),
+                 ValueFormatter::formatVolume(s.proposedAvailableToday),
                  bankNotation);
     } else {
         message += QObject::tr(
@@ -563,8 +562,8 @@ QString PresenterShareSplitEdit::describeConflict(const SplitHistoryConflict& co
     return QObject::tr("Bis zum %1 sind %2 Stk. verkauft, gekauft wurden bis dahin "
                        "nur %3 Stk. (heutige Skala, %4).")
         .arg(loc.toString(conflict.conflictDate, QLocale::ShortFormat),
-             loc.toString(conflict.requiredToday,  'f', 4),
-             loc.toString(conflict.availableToday, 'f', 4),
+             ValueFormatter::formatVolume(conflict.requiredToday),
+             ValueFormatter::formatVolume(conflict.availableToday),
              depot);
 }
 

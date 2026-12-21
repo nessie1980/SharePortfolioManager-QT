@@ -317,9 +317,9 @@ QGroupBox* ViewShareAdd::createBuyDataGroup()
     m_statusLabels["orderNumber"] = addRow(grid, row, tr("Ordernummer:"), m_orderNumber);
     m_inputWidgets["orderNumber"]  = m_orderNumber;
 
-    m_volume = new QLineEdit(QStringLiteral("0,0000"));
+    m_volume = new QLineEdit(ValueFormatter::formatVolumeForInput(0.0));
     m_volume->setAlignment(Qt::AlignRight);
-    m_volume->setValidator(makeNumericValidator(0.0, 1e9, 4, m_volume));
+    m_volume->setValidator(makeNumericValidator(0.0, 1e9, ValueFormatter::kVolumeDecimals, m_volume));
     m_statusLabels["volume"] = addRow(grid, row, tr("Anteile:"), m_volume, tr("Stk."));
     m_inputWidgets["volume"]  = m_volume;
     connect(m_volume, &QLineEdit::textChanged,

@@ -946,7 +946,7 @@ private slots:
         PresenterSaleEdit p(&view, &model, QStringLiteral("share-1"), nullptr);
 
         // 2000 / 20 = 100
-        QVERIFY2(view.lastSplitHint.contains(QLocale().toString(100.0, 'f', 4)),
+        QVERIFY2(view.lastSplitHint.contains(QLocale().toString(100.0, 'f', 5)),
                  qPrintable(view.lastSplitHint));
     }
 
@@ -1339,9 +1339,9 @@ private slots:
         PresenterSaleEdit p(&view, &model, QStringLiteral("share-1"), nullptr);
         p.onSave();
 
-        QVERIFY2(view.lastError.contains(QLocale().toString(3800.0, 'f', 4)),
+        QVERIFY2(view.lastError.contains(QLocale().toString(3800.0, 'f', 5)),
                  qPrintable(view.lastError));
-        QVERIFY2(view.lastError.contains(QLocale().toString(190.0, 'f', 4)),
+        QVERIFY2(view.lastError.contains(QLocale().toString(190.0, 'f', 5)),
                  qPrintable(view.lastError));
     }
 
@@ -1473,9 +1473,9 @@ private slots:
         PresenterSaleEdit p(&view, &model, QStringLiteral("share-1"), nullptr);
         p.onSave();
 
-        QVERIFY2(view.lastError.contains(QLocale().toString(200.0, 'f', 4)),
+        QVERIFY2(view.lastError.contains(QLocale().toString(200.0, 'f', 5)),
                  qPrintable(view.lastError));
-        QVERIFY2(view.lastError.contains(QLocale().toString(190.0, 'f', 4)),
+        QVERIFY2(view.lastError.contains(QLocale().toString(190.0, 'f', 5)),
                  qPrintable(view.lastError));
     }
 
@@ -2096,6 +2096,22 @@ private slots:
 
         QCOMPARE(dlg.volume(), 3200.0);
         QCOMPARE(dlg.salePrice(), 1250.75);
+    }
+
+    /**
+     * @brief Eine Stückzahl mit fünf Nachkommastellen übersteht loadSale()
+     *        und das Zurücklesen unverkürzt (21.12.2026), siehe
+     *        tst_buysform, test_viewBuyEdit_loadBuy_fiveDecimalVolumeSurvivesReadBack.
+     */
+    void test_viewSaleEdit_loadSale_fiveDecimalVolumeSurvivesReadBack()
+    {
+        openMemoryDb();
+        ViewSaleEdit dlg(QStringLiteral("share-guid"), nullptr);
+
+        dlg.loadSale(makeSale(QStringLiteral("sale-5dec"),
+                              QStringLiteral("share-guid"), 2024, 0.56153, 150.0));
+
+        QCOMPARE(dlg.volume(), 0.56153);
     }
 
     // ── Unbekannte Depotnummer beim Laden (18.09.2026) ─────────────────────
@@ -2722,7 +2738,7 @@ private slots:
         auto* tbl = dataTableOf(tabs->widget(1));   // Jahres-Tab 2021
         QVERIFY(tbl != nullptr);
         const QString volText = tbl->item(0, 1)->text();
-        QVERIFY2(volText.contains(QLocale().toString(5.0, 'f', 4)), qPrintable(volText));
+        QVERIFY2(volText.contains(QLocale().toString(5.0, 'f', 5)), qPrintable(volText));
         QVERIFY2(volText.contains(ShareSplitHint::marker()), qPrintable(volText));
         QVERIFY(!tbl->item(0, 1)->toolTip().isEmpty());
     }
@@ -2761,7 +2777,7 @@ private slots:
         auto* tbl = dataTableOf(tabs->widget(0));   // Übersicht
         QVERIFY(tbl != nullptr);
         const QString volText = tbl->item(0, 1)->text();
-        QVERIFY2(volText.contains(QLocale().toString(100.0, 'f', 4)), qPrintable(volText));
+        QVERIFY2(volText.contains(QLocale().toString(100.0, 'f', 5)), qPrintable(volText));
         QVERIFY2(volText.contains(ShareSplitHint::marker()), qPrintable(volText));
     }
 
@@ -2793,7 +2809,7 @@ private slots:
         auto* footer = footerTableOf(tabs->widget(1));   // Jahres-Tab 2022
         QVERIFY(footer != nullptr);
         const QString sumText = footer->item(0, 1)->text();
-        QVERIFY2(sumText.contains(QLocale().toString(200.0, 'f', 4)), qPrintable(sumText));
+        QVERIFY2(sumText.contains(QLocale().toString(200.0, 'f', 5)), qPrintable(sumText));
         QVERIFY2(sumText.contains(ShareSplitHint::marker()), qPrintable(sumText));
     }
 

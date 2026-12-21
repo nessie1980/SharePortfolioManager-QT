@@ -1789,7 +1789,10 @@ void MainWindow::populatePortfolioTables()
                                     + QStringLiteral(" €");
         const QString curValueStr   = locale.toString(v.curValue, 'f', 2)
                                     + QStringLiteral(" €");
-        const QString volumeStr     = locale.toString(v.volume, 'f', 2);
+        // Seit 21.12.2026 mit fuenf Nachkommastellen wie ueberall (vorher
+        // zwei, mit vier Stellen nur im Vortag-Tooltip). Siehe
+        // ValueFormatter::kVolumeDecimals.
+        const QString volumeStr     = ValueFormatter::formatVolume(v.volume);
         const QString brokerDivStr  = locale.toString(v.totalBrokerage, 'f', 2)
                                     + QStringLiteral(" €");
         const QString dividendStr   = locale.toString(v.totalDividend, 'f', 2)
@@ -1859,12 +1862,12 @@ void MainWindow::populatePortfolioTables()
         // gehaltenen Anteilen. perfColor(0.0) liefert bereits neutral/schwarz,
         // die Fallunterscheidung ergibt sich also allein aus prevDayTotal.
         const QColor prevDayColor = perfColor(prevDayTotal);
-        // Vier Nachkommastellen NUR im Tooltip (nicht in der Anteile-Spalte
-        // selbst, die weiterhin volumeStr mit 2 Nachkommastellen verwendet) —
-        // Nessies Vorgabe 02.08.2026, damit die von Auge nachvollzogene
-        // Rechnung (Stk. x Kurswert-Entw.) exakt zum Ergebnis passt, statt
-        // durch Rundung auf 2 Nachkommastellen leicht abzuweichen.
-        const QString tooltipVolumeStr = locale.toString(v.volume, 'f', 4);
+        // Der Tooltip zeigt die Anteile genau wie die Anteile-Spalte
+        // (volumeStr). Bis 21.12.2026 hatte er eigene vier Nachkommastellen,
+        // weil die Spalte nur zwei zeigte (Nessies Vorgabe 02.08.2026: die
+        // Rechnung Stk. x Kurswert-Entw. muss von Auge zum Ergebnis passen).
+        // Seit beide formatVolume() nutzen, ist die Sonderbehandlung
+        // ueberfluessig.
         // Vierter Anlauf (Nessies Vorgabe 02.08.2026): der Pro-Stück-Wert
         // wird jetzt DOCH wieder eingefärbt — nach seinem EIGENEN Vorzeichen
         // (perfColor(v.prevDayDiff)), unabhängig von der Farbe des
@@ -1888,7 +1891,7 @@ void MainWindow::populatePortfolioTables()
         const QString prevDayTotalTooltip =
             tr("<div style=\"white-space:nowrap;\">Gesamtänderung Aktie:<br>"
                "%1 Stk. × %2 = %3</div>")
-                .arg(tooltipVolumeStr, coloredDiffStr,
+                .arg(volumeStr, coloredDiffStr,
                      formatSignedMoneyMaybeColored(prevDayTotal, prevDayColor));
         prevDayItemF->setToolTip(prevDayTotalTooltip);
         // Nessies Vorgabe 02.08.2026: derselbe Tooltip auch auf der
@@ -2235,8 +2238,8 @@ QString MainWindow::buildSplitAuditWarningMessage(
                                  "nur %4 Stk. (%5). Mit %6 ginge die Rechnung exakt auf.")
                               .arg(head,
                                    locale.toString(d.conflict.conflictDate, QLocale::ShortFormat),
-                                   locale.toString(d.conflict.requiredToday,  'f', 4),
-                                   locale.toString(d.conflict.availableToday, 'f', 4),
+                                   ValueFormatter::formatVolume(d.conflict.requiredToday),
+                                   ValueFormatter::formatVolume(d.conflict.availableToday),
                                    depot,
                                    describeFactorAsRatio(proposed)));
             break;
@@ -3535,8 +3538,8 @@ void MainWindow::onMarketValuesUpdated(const ParserLib::ParserInfoState& state)
         // Farbe richtet sich nach dem TOTAL, nicht nach der reinen Kursbewegung
         // (Nessies Vorgabe 02.08.2026, siehe populatePortfolioTables()).
         const QColor prevDayColor = perfColor(prevDayTotal);
-        // Vier Nachkommastellen NUR im Tooltip, siehe populatePortfolioTables().
-        const QString tooltipVolumeStr = locale.toString(v.volume, 'f', 4);
+        // Anteile wie in der Anteile-Spalte, siehe populatePortfolioTables().
+        const QString tooltipVolumeStr = ValueFormatter::formatVolume(v.volume);
         // Pro-Stück-Wert nach eigenem Vorzeichen eingefärbt, siehe
         // populatePortfolioTables().
         // Kurs-Skala statt Geld-Skala (05.09.2026) — der Wert je Stueck muss

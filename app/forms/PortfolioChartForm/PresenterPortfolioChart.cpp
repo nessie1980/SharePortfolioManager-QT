@@ -1,6 +1,7 @@
 // MIT License
 // Copyright (c) 2017 nessie1980 (nessie1980@gmx.de)
 #include "PresenterPortfolioChart.h"
+#include "../../utils/ValueFormatter.h"
 
 #include <QLocale>
 #include <QDateTime>
@@ -306,7 +307,7 @@ QString PresenterPortfolioChart::buildDiagnosticsCsv() const
         const QStringList fields = {
             detail.date.toString(QStringLiteral("dd.MM.yyyy")),
             detail.name,
-            locale.toString(detail.volume, 'f', 4),
+            ValueFormatter::formatVolume(detail.volume),
             money(detail.price),
             money(detail.holdingsValue),
             money(detail.purchaseValueHeld),

@@ -829,6 +829,24 @@ private slots:
         QVERIFY(dlg.windowTitle().contains(QStringLiteral("Dividende")));
     }
 
+    /**
+     * @brief Eine Stückzahl mit fünf Nachkommastellen übersteht
+     *        loadDividend() und das Zurücklesen unverkürzt (21.12.2026),
+     *        siehe tst_buysform,
+     *        test_viewBuyEdit_loadBuy_fiveDecimalVolumeSurvivesReadBack.
+     */
+    void test_viewDividendEdit_loadDividend_fiveDecimalVolumeSurvivesReadBack()
+    {
+        openMemoryDb();
+        ViewDividendEdit dlg(makeShareGuid(), nullptr);
+
+        dlg.loadDividend(DividendObject(QStringLiteral("div-5dec"), makeShareGuid(),
+                                        QStringLiteral("2024-06-15T00:00:00"),
+                                        1.50, 0.56153, 0.0, 0.0, 0.0, 45.0));
+
+        QCOMPARE(dlg.volume(), 0.56153);
+    }
+
     void test_viewDividendEdit_initialValues()
     {
         openMemoryDb();
@@ -1040,7 +1058,7 @@ private slots:
         auto* tbl = divDataTableOf(tabs->widget(1));   // Jahres-Tab 2021
         QVERIFY(tbl != nullptr);
         const QString volText = tbl->item(0, 2)->text();   // kColVolume
-        QVERIFY2(volText.contains(QLocale().toString(100.0, 'f', 4)), qPrintable(volText));
+        QVERIFY2(volText.contains(QLocale().toString(100.0, 'f', 5)), qPrintable(volText));
         QVERIFY2(volText.contains(ShareSplitHint::marker()), qPrintable(volText));
         QVERIFY(!tbl->item(0, 2)->toolTip().isEmpty());
     }

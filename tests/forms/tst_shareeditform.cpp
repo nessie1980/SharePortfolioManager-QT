@@ -553,13 +553,13 @@ private slots:
         QVERIFY(found);
     }
 
-    void test_viewShareEdit_setCurrentVolume_formatsWithFourDecimals()
+    void test_viewShareEdit_setCurrentVolume_formatsWithFiveDecimals()
     {
         openMemoryDb();
         const QString guid = insertTestShare();
         ViewShareEdit dlg(guid, &m_docsConfig);
         dlg.setCurrentVolume(12.5);
-        const QString expected = QLocale().toString(12.5, 'f', 4);
+        const QString expected = QLocale().toString(12.5, 'f', 5);
         bool found = false;
         for (auto* le : dlg.findChildren<QLineEdit*>())
             if (le->text() == expected) { found = true; break; }
