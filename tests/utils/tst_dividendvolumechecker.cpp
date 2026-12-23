@@ -400,6 +400,91 @@ private slots:
         QVERIFY(r.otherDepotNumbers.isEmpty());
         QCOMPARE(r.buysOnOrAfterExDate, 0);
     }
+
+    // ── Zweite Stufe: Käufe am Ex-Tag (23.12.2026) ────────────────────────
+    // Nessies Fall: Fonds-Sparplan mit Ausführungstag gleich Ex-Tag
+    // (15.12.2023, 0,84566 Stk.), auf der Ausschüttung mitgezählt.
+
+    void test_check_buyOnExDateExplainsDifference_matches()
+    {
+        const QList<BuyObject> buys = {
+            makeBuy("b1", kDepot, "2023-01-10", 10.0),
+            makeBuy("b2", kDepot, "2023-12-15", 0.84566),   // am Ex-Tag
+        };
+        const auto r = DividendVolumeChecker::check(
+            10.84566, QDate(2023, 12, 15), kDepot, buys, {}, {});
+        QVERIFY(r.checkable);
+        QVERIFY(r.matches);
+        QVERIFY(r.matchesWithExDateBuys);
+        QCOMPARE(r.expectedVolume, 10.0);                // Stichtagsregel unverändert
+        QCOMPARE(r.exDateBuys, 1);
+        QCOMPARE(r.exDateBuysVolume, 0.84566);
+    }
+
+    void test_check_buyOnExDateDoesNotExplainDifference_mismatch()
+    {
+        const QList<BuyObject> buys = {
+            makeBuy("b1", kDepot, "2023-01-10", 10.0),
+            makeBuy("b2", kDepot, "2023-12-15", 0.84566),
+        };
+        const auto r = DividendVolumeChecker::check(
+            11.0, QDate(2023, 12, 15), kDepot, buys, {}, {});
+        QVERIFY(!r.matches);
+        QVERIFY(!r.matchesWithExDateBuys);
+        QCOMPARE(r.exDateBuys, 1);
+    }
+
+    void test_check_strictMatch_doesNotUseExDateBuys()
+    {
+        // Passt es schon nach der Stichtagsregel, bleibt es dabei — auch wenn
+        // am Ex-Tag gekauft wurde.
+        const QList<BuyObject> buys = {
+            makeBuy("b1", kDepot, "2023-01-10", 10.0),
+            makeBuy("b2", kDepot, "2023-12-15", 0.84566),
+        };
+        const auto r = DividendVolumeChecker::check(
+            10.0, QDate(2023, 12, 15), kDepot, buys, {}, {});
+        QVERIFY(r.matches);
+        QVERIFY(!r.matchesWithExDateBuys);
+    }
+
+    void test_check_multipleBuysOnExDate_summed()
+    {
+        const QList<BuyObject> buys = {
+            makeBuy("b1", kDepot, "2023-01-10", 10.0),
+            makeBuy("b2", kDepot, "2023-12-15", 0.5),
+            makeBuy("b3", kDepot, "2023-12-15", 0.25),
+        };
+        const auto r = DividendVolumeChecker::check(
+            10.75, QDate(2023, 12, 15), kDepot, buys, {}, {});
+        QVERIFY(r.matchesWithExDateBuys);
+        QCOMPARE(r.exDateBuys, 2);
+    }
+
+    void test_check_buyOnExDateInOtherDepot_notUsed()
+    {
+        const QList<BuyObject> buys = {
+            makeBuy("b1", kDepot, "2023-01-10", 10.0),
+            makeBuy("b2", kOther, "2023-12-15", 0.84566),
+        };
+        const auto r = DividendVolumeChecker::check(
+            10.84566, QDate(2023, 12, 15), kDepot, buys, {}, {});
+        QVERIFY(!r.matches);
+        QCOMPARE(r.exDateBuys, 0);
+    }
+
+    void test_check_buyAfterExDate_notUsedBySecondStage()
+    {
+        // Nur GENAU am Ex-Tag — ein Kauf danach erklärt nichts.
+        const QList<BuyObject> buys = {
+            makeBuy("b1", kDepot, "2023-01-10", 10.0),
+            makeBuy("b2", kDepot, "2023-12-16", 0.84566),
+        };
+        const auto r = DividendVolumeChecker::check(
+            10.84566, QDate(2023, 12, 15), kDepot, buys, {}, {});
+        QVERIFY(!r.matches);
+        QCOMPARE(r.exDateBuys, 0);
+    }
 };
 
 QTEST_MAIN(TestDividendVolumeChecker)

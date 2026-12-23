@@ -90,6 +90,26 @@ DividendVolumeCheckResult DividendVolumeChecker::check(
                                              &result.consideredSales);
     result.matches = qAbs(result.deviation()) <= kVolumeTolerance;
 
+    // ── Zweite Stufe: Käufe GENAU am Ex-Tag (23.12.2026) ──────────────────
+    // Siehe Klassendoku, "Zweite Stufe". Summe wie in holdingsAtExDate() auf
+    // heutiger Skala, dann zurück auf die Beleg-Skala des Ex-Tags.
+    const QString exDepot = depotNumber.trimmed();
+    double exDateBuysToday = 0.0;
+    for (const BuyObject& b : buys) {
+        if (b.depotNumber().trimmed() != exDepot || b.date() != exDate)
+            continue;
+        exDateBuysToday += ShareSplitAdjuster::adjustedVolume(b.volume(), splits, exDate);
+        ++result.exDateBuys;
+    }
+    result.exDateBuysVolume = ShareSplitAdjuster::belegVolume(exDateBuysToday, splits, exDate);
+
+    if (!result.matches && result.exDateBuys > 0
+        && qAbs(result.deviation() - result.exDateBuysVolume) <= kVolumeTolerance)
+    {
+        result.matches               = true;
+        result.matchesWithExDateBuys = true;
+    }
+
     // ── Diagnose (18.09.2026) ─────────────────────────────────────────────
     // Ändert nichts am Ergebnis der Prüfung, sondern liefert dem Aufrufer
     // die Gründe, warum Käufe NICHT mitgezählt wurden — damit eine Meldung

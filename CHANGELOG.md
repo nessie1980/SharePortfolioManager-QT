@@ -8,6 +8,19 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.41.1] - 2026-12-23
+
+### Fixed
+
+- **Dividenden: Käufe am Ex-Tag in der Stückzahlprüfung.** Die Prüfung
+  zählte nur Käufe vor dem Ex-Tag und meldete eine Abweichung, wenn die
+  Abrechnung auch am Ex-Tag gekaufte Anteile enthielt — etwa bei einem
+  Fonds-Sparplan, der genau am Ex-Tag ausgeführt wurde. Passt die
+  Stückzahl nach dieser Regel nicht, prüft sie jetzt als Nächstes, ob Käufe
+  desselben Depots am Ex-Tag die Differenz erklären; dann gilt die
+  Stückzahl als passend. Erklären auch sie die Differenz nicht, bleibt die
+  Meldung und nennt zusätzlich die Käufe am Ex-Tag.
+
 ## [1.41.0] - 2026-12-21
 
 Stückzahlen mit fünf Nachkommastellen, wie auf den Belegen.

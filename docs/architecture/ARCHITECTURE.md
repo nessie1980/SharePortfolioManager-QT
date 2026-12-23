@@ -7314,6 +7314,31 @@ ist. Was von der Aktiensplit-Behandlung bewusst NICHT abgedeckt ist, steht
 weiterhin unter "Offene Punkte" — Spin-offs, Kapitalmassnahmen mit
 Barkomponente und das Parsing der Split-Mitteilungen.
 
+### Käufe am Ex-Tag in der Stückzahlprüfung der Dividenden (23.12.2026, umgesetzt 23.12.2026)
+
+Anlass (Nessie, 23.12.2026): Eine Ausschüttung zählte Anteile mit, die ein
+Fonds-Sparplan genau am Ex-Tag gekauft hatte (Ausführungstag und Ex-Tag
+15.12.2023, 0,84566 Stk., Valuta 19.12.2023). Die Stückzahlprüfung zählt
+nach der Stichtagsregel nur Käufe ECHT VOR dem Ex-Tag und meldete deshalb
+eine Abweichung, obwohl die Stückzahl der Abrechnung stimmte. Das Kaufdatum
+in der Datenbank war richtig (Ausführungstag, nicht Valuta).
+
+Nessies Recherche: Manche Fonds und ETFs lassen am Ex-Tag gekaufte Anteile
+noch an der Ausschüttung teilnehmen; ebenso kann eine am Morgen des Ex-Tags
+erteilte Order einfliessen. Festgelegt (Nessie, 23.12.2026):
+
+- Erste Stufe unverändert: Bestand aus Käufen und Verkäufen vor dem Ex-Tag.
+- Passt der nicht, zweite Stufe: Erklären die Käufe desselben Depots genau am
+  Ex-Tag die Differenz (innerhalb `kVolumeTolerance`), gilt die Stückzahl als
+  passend — die Käufe sind dann wohl in die Ausschüttung eingeflossen.
+- Erklären auch sie die Differenz nicht, ist der Bestand fehlerhaft. Die
+  Meldung im Dividendendialog nennt dann zusätzlich Anzahl und Stückzahl der
+  Käufe am Ex-Tag.
+
+Umsetzung (v1.41.1): `DividendVolumeCheckResult` hat die Felder
+`exDateBuys`, `exDateBuysVolume` (Beleg-Skala des Ex-Tags) und
+`matchesWithExDateBuys`. `holdingsAtExDate()` bleibt unverändert.
+
 ### Stückzahl mit fünf Nachkommastellen (21.12.2026, umgesetzt 21.12.2026)
 
 Anlass (Nessie, 21.12.2026): Die Kaufbelege führen die Stückzahl mit fünf
@@ -9912,6 +9937,12 @@ Bezugsgrösse ist die **damals gehaltene Stückzahl zum Ex-Tag**, also die
 Beleg-Skala des Ex-Tags und nicht die heutige — nach ersterer hat die Bank
 ausgeschüttet, und genau sie steht auf der Abrechnung. Sie ergibt sich aus
 allen Käufen und Verkäufen desselben Depots vor dem Ex-Tag.
+
+@note Ergänzt 23.12.2026 (v1.41.1): Passt die Stückzahl so nicht, prüft
+`DividendVolumeChecker::check()` als zweite Stufe, ob Käufe desselben Depots
+GENAU am Ex-Tag die Differenz erklären. Dann gilt die Stückzahl als passend
+(`matchesWithExDateBuys`). Siehe "Erledigt / Archiv", "Käufe am Ex-Tag in der
+Stückzahlprüfung der Dividenden".
 
 @note Präzisiert bei der Umsetzung (Phase 3, 21.08.2026): Die Zwischensumme
 lässt sich NICHT direkt in Beleg-Skala bilden, wie hier ursprünglich

@@ -59,6 +59,27 @@ struct DividendVolumeCheckResult
     /// zählen nach der Stichtagsregel nicht mit (Diagnose seit 18.09.2026).
     int    buysOnOrAfterExDate = 0;
 
+    /**
+     * @brief Anzahl und Stückzahl der Käufe des gewählten Depots GENAU am
+     * Ex-Tag (Beleg-Skala des Ex-Tags).
+     *
+     * Grundlage der zweiten Stufe der Prüfung (Nessie, 23.12.2026): Manche
+     * Fonds und ETFs lassen am Ex-Tag gekaufte Anteile noch an der
+     * Ausschüttung teilnehmen, ebenso eine am Morgen des Ex-Tags erteilte
+     * Order. Nur gefüllt, wenn `checkable == true`.
+     */
+    int    exDateBuys       = 0;
+    double exDateBuysVolume = 0.0;
+
+    /**
+     * @brief true, wenn die Stückzahl erst MIT den Käufen am Ex-Tag passt.
+     *
+     * Dann ist auch `matches` true — die Käufe am Ex-Tag sind dann wohl in
+     * die Ausschüttung eingeflossen. Der Aufrufer kann das als Hinweis
+     * nennen.
+     */
+    bool   matchesWithExDateBuys = false;
+
     /// enteredVolume − expectedVolume (positiv = es wurde zu viel eingetragen).
     double deviation() const { return enteredVolume - expectedVolume; }
 };
@@ -88,6 +109,21 @@ struct DividendVolumeCheckResult
  * nicht mehr; wer am Ex-Tag verkauft, bekommt sie noch. Gezählt werden
  * deshalb Käufe und Verkäufe mit einem Datum ECHT VOR dem Ex-Tag
  * (`< exDate`), nicht `<= exDate`.
+ *
+ * ### Zweite Stufe: Käufe am Ex-Tag (23.12.2026)
+ *
+ * Passt die Stückzahl nach der Stichtagsregel nicht, prüft check() als
+ * Nächstes, ob Käufe des Depots GENAU am Ex-Tag die Differenz erklären
+ * (eingetragen = Bestand vor dem Ex-Tag + Käufe am Ex-Tag, innerhalb der
+ * Toleranz). Dann gilt die Stückzahl als passend
+ * (`matchesWithExDateBuys`). Anlass (Nessie, 23.12.2026): ein
+ * Fonds-Sparplan mit Ausführungstag gleich Ex-Tag (15.12.2023), dessen
+ * Anteile auf der Ausschüttung mitgezählt waren. Manche Fonds und ETFs
+ * lassen am Ex-Tag gekaufte Anteile noch teilnehmen, ebenso kann eine am
+ * Morgen des Ex-Tags erteilte Order einfliessen. Erklären auch die Käufe am
+ * Ex-Tag die Differenz nicht, ist der Bestand fehlerhaft. Die Stichtagsregel
+ * selbst bleibt unverändert der erste Massstab; holdingsAtExDate() zählt
+ * weiterhin nur Käufe ECHT VOR dem Ex-Tag.
  *
  * @note Das unterscheidet sich bewusst von `ShareSplitAdjuster::volumeFactor()`,
  * wo der Stichtag selbst noch zur alten Skala zählt. Beides ist jeweils

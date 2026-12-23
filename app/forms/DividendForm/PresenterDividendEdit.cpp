@@ -814,6 +814,15 @@ QString PresenterDividendEdit::validateInput() const
         // Bugfix "Depotnummern im alten Format (Nummer - Bank)" stand hier
         // nur "0 Käufe", und die Ursache musste per SQL gesucht werden.
         QString diagnosis;
+        // Zweite Stufe (23.12.2026): Käufe am Ex-Tag wurden schon mitgeprüft
+        // und erklären die Differenz auch nicht — das gehört in die Meldung,
+        // sonst sucht der Benutzer genau dort.
+        if (volumeCheck.exDateBuys > 0) {
+            diagnosis += QObject::tr("\n\nAuch mit %n Kauf/Käufen am Ex-Tag (%1 Stk.) "
+                                     "passt der Bestand nicht.",
+                                     nullptr, volumeCheck.exDateBuys)
+                             .arg(ValueFormatter::formatVolume(volumeCheck.exDateBuysVolume));
+        }
         if (volumeCheck.consideredBuys == 0) {
             if (!volumeCheck.otherDepotNumbers.isEmpty()) {
                 QStringList quoted;

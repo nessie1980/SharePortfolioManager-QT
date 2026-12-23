@@ -1913,10 +1913,13 @@ private slots:
     void test_presenterDividendEdit_onSave_noBuyConsidered_messageNamesBuysAfterExDate()
     {
         // Einziger Kauf des Depots liegt nach dem Ex-Tag (13.06.2024).
+        // Seit v1.41.1 bewusst einen Tag DANACH: ein Kauf genau am Ex-Tag,
+        // der die Differenz erklärt, gilt über die zweite Stufe als passend
+        // (siehe test_..._buyOnExDateExplainsDifference_saves).
         StubViewDividendEdit view;
         view.m_volume = 10.0;
         StubModelDividendEdit model;
-        model.buys << makeDepotBuy(QStringLiteral("b1"), 10.0, QStringLiteral("2024-06-13"));
+        model.buys << makeDepotBuy(QStringLiteral("b1"), 10.0, QStringLiteral("2024-06-14"));
         PresenterDividendEdit p(&view, &model, makeShareGuid(), nullptr);
 
         p.onSave();
@@ -1924,6 +1927,41 @@ private slots:
         QVERIFY(!model.addDividendCalled);
         QVERIFY(view.lastError.contains(QStringLiteral("am oder nach dem Ex-Tag")));
         QVERIFY(!view.lastError.contains(QStringLiteral("anderen Depots")));
+    }
+
+    // ── Zweite Stufe: Käufe am Ex-Tag (23.12.2026, v1.41.1) ──────────────
+
+    void test_presenterDividendEdit_onSave_buyOnExDateExplainsDifference_saves()
+    {
+        // Nessies Fall: Sparplan-Kauf genau am Ex-Tag ist auf der
+        // Ausschüttung mitgezählt.
+        StubViewDividendEdit view;
+        view.m_volume = 10.84566;
+        StubModelDividendEdit model;
+        model.buys << makeDepotBuy(QStringLiteral("b1"), 10.0);
+        model.buys << makeDepotBuy(QStringLiteral("b2"), 0.84566, QStringLiteral("2024-06-13"));
+        PresenterDividendEdit p(&view, &model, makeShareGuid(), nullptr);
+
+        p.onSave();
+
+        QVERIFY(model.addDividendCalled);
+        QVERIFY(view.lastError.isEmpty());
+    }
+
+    void test_presenterDividendEdit_onSave_buyOnExDateDoesNotExplain_messageNamesIt()
+    {
+        StubViewDividendEdit view;
+        view.m_volume = 11.0;
+        StubModelDividendEdit model;
+        model.buys << makeDepotBuy(QStringLiteral("b1"), 10.0);
+        model.buys << makeDepotBuy(QStringLiteral("b2"), 0.84566, QStringLiteral("2024-06-13"));
+        PresenterDividendEdit p(&view, &model, makeShareGuid(), nullptr);
+
+        p.onSave();
+
+        QVERIFY(!model.addDividendCalled);
+        QVERIFY2(view.lastError.contains(QStringLiteral("am Ex-Tag")), qPrintable(view.lastError));
+        QVERIFY2(view.lastError.contains(QStringLiteral("0,84566")), qPrintable(view.lastError));
     }
 
     void test_presenterDividendEdit_onSave_someBuysConsidered_noDiagnosis()

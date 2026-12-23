@@ -4508,6 +4508,12 @@ Zwei Regeln tragen die Klasse und stehen deshalb im Mittelpunkt der Tests:
 | `test_check_otherDepotNumbers_legacyFormatAndEmptyAreListed` | Altformat "Nummer - Bank" und leere Depotnummer erscheinen in der Liste — Nessies Bugreport-Fall |
 | `test_check_buysOnOrAfterExDate_countsOnlySelectedDepot` | Käufe am und nach dem Ex-Tag werden nur im gewählten Depot gezählt; das Prüfergebnis bleibt unverändert |
 | `test_check_notCheckable_diagnosisStaysEmpty` | Nicht prüfbar (keine Depotnummer) → Diagnosefelder bleiben leer |
+| `test_check_buyOnExDateExplainsDifference_matches` | Zweite Stufe (23.12.2026), Nessies Fall: 0,84566 Stk. am Ex-Tag erklären die Differenz → Treffer mit `matchesWithExDateBuys`, Bestand nach Stichtagsregel unverändert |
+| `test_check_buyOnExDateDoesNotExplainDifference_mismatch` | Kauf am Ex-Tag erklärt die Differenz nicht → Abweichung, `exDateBuys` gefüllt |
+| `test_check_strictMatch_doesNotUseExDateBuys` | Passt es schon ohne Ex-Tag-Käufe, bleibt `matchesWithExDateBuys` false |
+| `test_check_multipleBuysOnExDate_summed` | Mehrere Käufe am Ex-Tag werden summiert |
+| `test_check_buyOnExDateInOtherDepot_notUsed` | Kauf am Ex-Tag in einem anderen Depot zählt nicht |
+| `test_check_buyAfterExDate_notUsedBySecondStage` | Nur Käufe GENAU am Ex-Tag, nicht danach |
 
 @note `test_check_noBuysAtAll_notCheckable` ist die bewusste Notbremse der
 Blockade: eine Aktie, deren Kaufhistorie nicht erfasst ist, bliebe sonst
@@ -5408,7 +5414,9 @@ Die Tests im Einzelnen:
 | `test_viewDividendEdit_loadDividend_unknownDepot_visibleButBlocksSave` | Wie beim Kauf, zusätzlich `clearForm()` |
 | `test_viewDividendEdit_loadDividend_unknownDepot_noAccumulation` | Drei unbekannte Depots nacheinander: ein Hinweis-Eintrag, der letzte Wert |
 | `test_presenterDividendEdit_onSave_noBuyConsidered_messageNamesOtherDepots` | Meldung nennt die Depots, unter denen die Käufe liegen, auch "(ohne Depotnummer)" |
-| `test_presenterDividendEdit_onSave_noBuyConsidered_messageNamesBuysAfterExDate` | Meldung nennt Käufe am oder nach dem Ex-Tag |
+| `test_presenterDividendEdit_onSave_noBuyConsidered_messageNamesBuysAfterExDate` | Meldung nennt Käufe am oder nach dem Ex-Tag (Kauf seit v1.41.1 einen Tag NACH dem Ex-Tag, weil ein Kauf genau am Ex-Tag über die zweite Stufe passt) |
+| `test_presenterDividendEdit_onSave_buyOnExDateExplainsDifference_saves` | Zweite Stufe (v1.41.1), Nessies Fall: Kauf am Ex-Tag erklärt die Differenz → Speichern |
+| `test_presenterDividendEdit_onSave_buyOnExDateDoesNotExplain_messageNamesIt` | Kauf am Ex-Tag erklärt die Differenz nicht → blockiert, Meldung nennt den Kauf am Ex-Tag mit 0,84566 Stk. |
 | `test_presenterDividendEdit_onSave_someBuysConsidered_noDiagnosis` | Mindestens ein Kauf mitgezählt: kein Hinweis auf andere Depots |
 
 @note `test_viewDividendEdit_loadDividend_withExDateAndDepotNumber_populatesFields`
