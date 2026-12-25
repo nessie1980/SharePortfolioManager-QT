@@ -4665,6 +4665,77 @@ nach Nessies echten Abrufen vom 15.12.2026.
 | `test_cancel_finishesCurrentIsinThenStops` | Abbruch: laufende ISIN gespeichert, Rest offen |
 | `test_describe_completed` / `test_describe_cancelled_namesOpen` | Texte der Ergebniszeile |
 
+### tests/dividenden-reparatur/ — Reparatur-Anwendung (21.12.2026)
+
+Tests der einmaligen Reparatur-Anwendung `tools/dividenden-reparatur`
+(ARCHITECTURE.md, "Dividenden-Reparatur (tools/dividenden-reparatur)").
+Werden mit der Anwendung zusammen wieder entfernt. Alle drei Ziele setzen
+`QLocale::setDefault(QLocale::German)`.
+
+Executable: `tst_repairclassifier` — `ReceiptFieldExtractor` und
+`RepairClassifier`, datenbankfrei. Mit einer eigenen, kleinen
+`Documents.xml` (Testbank) statt der ausgelieferten: geprueft werden die
+Regeln der Reparatur, die Bankregeln prueft `tst_documentsxml`.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_extract_dividend_readsDepotVolumeAndExDate` | Depot, Depotnummer im Beleg, Stückzahl 162,7344 und Ex-Tag gelesen |
+| `test_extract_dividend_recordDateOnly` | nur Schlusstag: kein Ex-Tag, Schlusstag roh vorhanden |
+| `test_extract_buy_volumeWithFiveDecimalsAndGroupSeparator` | "1.234,56789" wird 1234,56789 |
+| `test_extract_unknownBank_notRecognized` | fremde Depotnummer: nicht erkannt |
+| `test_extract_otherDocumentType_notRecognized` | positiv andere Belegart: "Belegart passt nicht" |
+| `test_extract_noRulesForType_notRecognized` | keine Regeln für die Belegart |
+| `test_extract_emptyText_notRecognized` | leerer Text |
+| `test_classifyVolume_fifthDecimalMissing_isFill` | 0,56153 gegen 0,5615: A, vorausgewählt |
+| `test_classifyVolume_equal_isAlreadyOk` | gleich: B, nicht wählbar |
+| `test_classifyVolume_wholeNumberInDb_fractionInReceipt_isDeviation` | 10 gegen 10,5: C, wählbar, nicht vorausgewählt |
+| `test_classifyVolume_wholeNumberInDb_tinyFractionInReceipt_isFill` | 10 gegen 10,00003: A |
+| `test_classifyVolume_missingOrUnreadable_isManual` | Stückzahl fehlt oder unlesbar: D |
+| `test_classifyVolume_noReceipt_isManualWithReason` | kein Beleg: D mit Grund |
+| `test_isExDateMissing` | leer, 1.1.2000 und ungültig gelten als fehlend |
+| `test_classifyExDate_fromReceipt_isFillWithIsoDate` | Ex-Tag aus dem Beleg als ISO-Datum |
+| `test_classifyExDate_onlyRecordDate_isManualAndNamesIt` | nur Schlusstag: von Hand, Schlusstag genannt, nichts errechnet |
+| `test_classifyExDate_afterPayday_isManual` | Ex-Tag nach dem Zahltag: von Hand |
+| `test_classifyExDate_notRecognized_isManual` | Beleg nicht erkannt: von Hand mit Grund |
+| `test_classifyDepot_fromReceipt_isFill` | Depot aus dem Beleg |
+| `test_classifyDepot_receiptNamesOtherDepot_isManual` | Beleg nennt anderes Depot: von Hand |
+| `test_classifyDepot_notRecognized_isManualNoDerivation` | ohne Beleg nichts abgeleitet |
+| `test_isDepotMissing` | leer gilt als fehlend |
+
+Executable: `tst_volumerepairplanner` — `VolumeRepairPlanner`
+(Mengen-Regel), datenbankfrei.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_noCorrection_nothingToDo` | ohne Korrektur keine Änderung |
+| `test_conceptExample_buyAndSaleCorrected` | Rechenbeispiel aus dem Konzept: V1–K1 wird 10,12345, V1–K2 bleibt 2 |
+| `test_buyWithRemainder_onlyRemainderGrows` | Kauf mit Restbestand: Zuordnung und volume_sold bleiben |
+| `test_saleCorrection_goesToLastDetail` | Korrektur eines Verkaufs landet bei der letzten Zuordnung |
+| `test_twoSalesConsumeOneBuy_secondSaleTakesTheRest` | zwei Verkäufe aus einem Kauf |
+| `test_splitBetweenBuyAndSale_detailStaysInBuyScale` | 2:1-Split: Zuordnung in der Skala des Kaufs |
+| `test_oldDataInconsistent_shareIsSkipped` | Altdaten gehen nicht auf: Aktie nicht stimmig |
+| `test_largeChange_shareIsSkipped` | Änderung über 0,001 Stück: nicht stimmig |
+| `test_buyCorrectedDownward_wouldOversell_shareIsSkipped` | Kauf überverkauft: nicht stimmig |
+| `test_unknownBuyInDetail_shareIsSkipped` | Zuordnung auf unbekannten Kauf |
+| `test_saleWithoutDetails_onlySaleChanges` | Verkauf ohne Zuordnungen |
+| `test_detailsOrderedByBuyDate_notByInputOrder` | Reihenfolge nach Kaufdatum, nicht nach Eingabe |
+
+Executable: `tst_repairdatabase` — `RepairDatabase` gegen eine
+Datei-Datenbank, deren Schema `Database::open()` anlegt.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_load_readsAllTables` | Aktien, Käufe, Verkäufe, Zuordnungen mit `id`, Dividenden, Splits |
+| `test_load_missingFile_fails` | fehlende Datei: Fehler |
+| `test_apply_writesAllKindsOfChanges` | Stückzahlen, Zuordnung, volume_sold, Ex-Tag und Depot geschrieben; Unbeteiligtes unverändert |
+| `test_apply_staleOldValue_rollsBackEverything` | ein veralteter alter Wert rollt alles zurück |
+| `test_apply_neverOverwritesExistingExDate` | ein inzwischen gesetzter Ex-Tag wird nicht überschrieben |
+| `test_backup_createsCopyNextToDatabase` | Sicherung neben der Datenbank, gleich groß |
+
+@note Nicht automatisiert getestet: das Fenster und der Beleglauf über
+`pdftotext` (gleiche bewusste Lücke wie bei den Dialogen, siehe
+"Abhängigkeiten").
+
 ### Refresh-Flow (Kursdaten-Abruf) — teilweise umgesetzt (07.07.2026)
 
 Der Kursdaten-Abruf (`onRefreshShare`, `onRefreshAll`,

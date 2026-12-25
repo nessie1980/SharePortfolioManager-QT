@@ -53,7 +53,10 @@ spm-qt/
 │   ├── architecture/    # Diese Dokumente
 │   └── doxygen/         # Doxygen-Konfiguration + Theme
 ├── translations/        # .ts-Quelldateien (spm_de.ts, spm_en.ts)
-└── tests/              # Neun Verzeichnisse, alle direkt aus der Root-CMakeLists.txt
+├── tools/
+│   ├── xml-importer/        # Einmaliger Import der alten C#-Portfolio.xml (Konsole)
+│   └── dividenden-reparatur/ # Einmalige Reparatur aus den Belegen (21.12.2026, wird wieder entfernt)
+└── tests/              # Zehn Verzeichnisse, alle direkt aus der Root-CMakeLists.txt
     ├── logger/          # Unit-Tests für Logger
     ├── parser/          # Unit-Tests für Parser + FakeNetworkAccessManager
     ├── repositories/    # Unit-Tests für alle sieben Repositories
@@ -62,6 +65,7 @@ spm-qt/
     ├── config/          # WebSitesConfig, DocumentsConfig
     ├── utils/           # ShareCalculator, PortfolioSeriesCalculator, ShareUpdateRules, ShareSplitAdjuster, DocumentClassifier, CalculationReport, CalculationBreakdown
     ├── xml-importer/    # XmlPortfolioParser, PortfolioValidator, PortfolioImporter
+    ├── dividenden-reparatur/ # ReceiptFieldExtractor, RepairClassifier, VolumeRepairPlanner, RepairDatabase (21.12.2026)
     └── forms/           # Unit-Tests für Forms (MainWindow, ShareAddForm, ShareEditForm, BuysForm, SalesForm, DividendForm, BrokeragesForm, OwnMessageBox, BackupProgressForm, ShareDetailsForm, ChartForm, PortfolioChartForm, CalculationOverviewForm, OverviewTabWidget, BackupSettingsForm, TraySettingsForm, DocumentsSettingsForm)
 @endcode
 
@@ -162,6 +166,7 @@ tst_splitpricejumpdetector ← SplitPriceJumpDetector (Phase 4c, 13.08.2026)
 tst_splitaudit ← SplitAudit (Phase 4b, 20.08.2026)
 tst_websitesconfig / tst_documentsconfig  ← WebSitesConfig bzw. DocumentsConfig, linken Parser
 tst_xmlportfolioparser / tst_portfoliovalidator / tst_portfolioimporter  ← tools/xml-importer + Repositories
+tst_repairclassifier / tst_volumerepairplanner / tst_repairdatabase  ← tools/dividenden-reparatur (21.12.2026; das letzte mit Database)
 @endcode
 
 @note Diese Aufstellung wurde am 06.08.2026 vollständig gegen alle neun
@@ -6588,7 +6593,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Reparatur aus den Belegen: Ex-Tag und Depot der Dividenden, gekürzte Stückzahlen; danach Toleranzen auf fünf Stellen | Datenpflege | Hoch | Angelegt 21.12.2026 mit v1.41.0; als Nächstes die Reparatur-Anwendung (`Tool:`), dann Nessies Lauf, dann die Toleranzen (siehe Abschnitt) |
+| Reparatur aus den Belegen: Ex-Tag und Depot der Dividenden, gekürzte Stückzahlen; danach Toleranzen auf fünf Stellen | Datenpflege | Hoch | Angelegt 21.12.2026 mit v1.41.0; Reparatur-Anwendung 1.0.0 liegt vor (siehe "Dividenden-Reparatur (tools/dividenden-reparatur)"); als Nächstes Nessies Lauf, dann die Toleranzen, dann die Anwendung entfernen |
 | Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
@@ -6665,6 +6670,10 @@ Festgelegt (Nessie, 21.12.2026), Konzept im Claude-Projekt
   ganze Aktie unverändert.
 - Vor dem Übernehmen eine Kopie der Datenbankdatei, Übernahme in einer
   Transaktion, CSV-Protokoll.
+
+Umsetzung: `tools/dividenden-reparatur` (Version 1.0.0, 21.12.2026), siehe
+"Dividenden-Reparatur (tools/dividenden-reparatur)". Offen sind Nessies Lauf
+und danach die beiden folgenden Schritte.
 
 Danach (eigener Commit): Toleranzen auf fünf Stellen,
 `DividendVolumeChecker::kVolumeTolerance` 1e-5,
@@ -12284,6 +12293,89 @@ Refresh"). Damit sind alle drei ursprünglich offenen Refresh-Flow-Testpunkte
 | Doxygen | 1.10+ | Code-Dokumentation | doxygen.nl |
 
 ---
+
+## Dividenden-Reparatur (tools/dividenden-reparatur)
+
+Einmalige Reparatur aus den Belegen (21.12.2026, offener Punkt "Reparatur
+aus den Belegen"). Eigenständige Qt-Widgets-Anwendung
+`spm-dividenden-reparatur` mit eigener Version (1.0.0) außerhalb der vier
+Versionsnummern, Commit-Präfix `Tool:`. Kein Teil der Auslieferung
+(`package.yml` kopiert nur `SharePortfolioManager`). Wird nach der
+Reparatur samt `tests/dividenden-reparatur/` wieder entfernt.
+
+@code{.unparsed}
+tools/dividenden-reparatur/
+├── CMakeLists.txt
+├── main.cpp                       # Pfade aus settings.ini, Sperre wie die Hauptanwendung
+├── ReceiptFieldExtractor.h/.cpp   # Belegfelder aus dem pdftotext-Text (datenbankfrei)
+├── RepairClassifier.h/.cpp        # Einstufung A/B/C/D (datenbankfrei)
+├── VolumeRepairPlanner.h/.cpp     # Mengen-Regel für volume_sold und sale_buy_details (datenbankfrei)
+├── RepairDatabase.h/.cpp          # Lesen (schreibgeschützt), Sicherung, Schreiben in einer Transaktion
+├── ReceiptRunner.h/.cpp           # Belege nacheinander über PdfTextExtractor lesen
+├── RepairSession.h/.cpp           # Prüflauf: Zeilen, Folgeänderungen, Änderungssatz
+└── RepairWindow.h/.cpp            # Fenster mit zwei Reitern
+@endcode
+
+Wiederverwendet, nicht nachgebaut: `DocumentsConfig`, `DocumentClassifier`,
+`DocumentFieldValue`, `NumberParser`, `PdfTextExtractor`,
+`ShareSplitAdjuster`, `DividendVolumeChecker`, `ValueFormatter`,
+`SingleInstanceGuard`. Die Belege werden also nach denselben Regeln gelesen
+wie in den Dialogen.
+
+### Start und Sperre
+
+Die Anwendung setzt Organisations- und Anwendungsnamen wie die
+Hauptanwendung ("BT", "SharePortfolioManager"). Damit liegen `settings.ini`
+(Vorbelegung von Datenbank und Dokumentordner) und die Sperrdatei des
+`SingleInstanceGuard` im selben Ordner. Läuft die Hauptanwendung, beendet
+sich die Reparatur mit einem Hinweis; solange die Reparatur läuft, startet
+die Hauptanwendung nicht. `Documents.xml` wird neben dem Programm erwartet
+(Build-Ordner `bin/`). Alle drei Pfade lassen sich im Fenster ändern; die
+verwendete Datenbank steht fett über allem (Anlass: Am 21.12.2026 liefen
+Abfragen zuerst auf einer anderen Datenbank als der der Anwendung).
+
+### Ablauf
+
+1. "Prüfen" liest die Datenbank schreibgeschützt über eine eigene
+   SQLite-Verbindung (`RepairDatabase::load()`; die Repositories reichen den
+   Schlüssel `id` der Zuordnungen nicht durch). Danach liest
+   `ReceiptRunner` jeden Beleg genau einmal über `pdftotext`, nacheinander,
+   mit Fortschritt und abbrechbar.
+2. `RepairSession::evaluate()` stuft ein:
+   - Reiter "Dividenden: Ex-Tag und Depot": alle Dividenden, bei denen Ex-Tag
+     oder Depotnummer fehlt. Gefüllt werden nur leere Felder und nur mit
+     Werten aus dem Beleg; es wird nichts abgeleitet (keine Depotnummer aus
+     den Käufen, kein Ex-Tag aus dem Schlusstag). Als Depot gilt nur das per
+     `DocumentClassifier::matchDepotIndex()` erkannte, eingerichtete Depot;
+     nennt der Beleg selbst eine andere Depotnummer, ist das Feld von Hand
+     nachzutragen. Ein Ex-Tag nach dem Zahltag gilt als unplausibel. Die
+     Spalte "Plausibilität" prüft mit Ex-Tag und Depot, wie sie nach dem
+     Übernehmen stünden, über `DividendVolumeChecker`, ob die Stückzahl zum
+     Bestand im Depot am Ex-Tag passt — nur als Hinweis. Passt sie erst mit
+     den Käufen genau am Ex-Tag (zweite Stufe seit v1.41.1), steht dort
+     "passt mit … Kauf/Käufen am Ex-Tag".
+   - Reiter "Stückzahlen": alle Käufe, Verkäufe und Dividenden, auch mit
+     ganzer Stückzahl. A = auf vier Stellen gerundet gleich (nur die fünfte
+     Stelle fehlt, vorausgewählt), B = gleich, C = andere Stückzahl (einzeln
+     wählbar), D = nicht prüfbar (mit Grund).
+3. Die Tabelle "Folgeänderungen" rechnet bei jeder Auswahl über
+   `VolumeRepairPlanner` neu. Mengen-Regel (Nessie, 21.12.2026): Die
+   Zuordnung zwischen Verkäufen und Käufen bleibt, nur die Mengen ändern
+   sich; eine Zuordnung, die ihren Kauf bisher aufgebraucht hat, nimmt den
+   neuen Rest, die letzte Zuordnung eines Verkaufs den Rest bis zur neuen
+   Verkaufsmenge, `volume_sold` ist die Summe der Zuordnungen. Gehen die
+   Altdaten nicht auf, würde eine Zuordnung negativ, ein Kauf überverkauft
+   oder ändert sich etwas um mehr als 0,001 Stück, ist die Aktie "nicht
+   stimmig" — dann ist "Übernehmen" gesperrt, bis ihre Auswahl abgewählt
+   ist.
+4. "Übernehmen" fragt mit den Anzahlen nach, kopiert die Datenbank nach
+   `<Portfolio>_vor_Dividenden_Reparatur_<Zeitstempel>.<Endung>` und
+   schreibt alles in einer Transaktion (`RepairDatabase::apply()`). Jede
+   Anweisung prüft den alten Wert mit; hat sich etwas seit dem Prüfen
+   geändert, wird alles zurückgerollt. Danach entsteht neben der Datenbank
+   `<Portfolio>_Dividenden_Reparatur_Protokoll_<Zeitstempel>.csv` mit allen
+   Zeilen beider Reiter und den Folgeänderungen, und es wird erneut
+   geprüft.
 
 ## XML-Import-Tool (tools/xml-importer)
 
