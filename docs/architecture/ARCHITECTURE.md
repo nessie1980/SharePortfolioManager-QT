@@ -6593,7 +6593,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Reparatur aus den Belegen: Ex-Tag und Depot der Dividenden, gekürzte Stückzahlen; danach Toleranzen auf fünf Stellen | Datenpflege | Hoch | Angelegt 21.12.2026 mit v1.41.0; Reparatur-Anwendung 1.0.0 liegt vor (siehe "Dividenden-Reparatur (tools/dividenden-reparatur)"); als Nächstes Nessies Lauf, dann die Toleranzen, dann die Anwendung entfernen |
+| Reparatur aus den Belegen: Ex-Tag und Depot der Dividenden, gekürzte Stückzahlen; danach Toleranzen auf fünf Stellen | Datenpflege | Hoch | Angelegt 21.12.2026 mit v1.41.0; Reparatur-Anwendung 1.0.0 committet, Nessies Lauf erledigt (25.12.2026), Toleranzen auf fünf Stellen in v1.41.2; als Nächstes die Anwendung entfernen |
 | Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
@@ -6672,15 +6672,13 @@ Festgelegt (Nessie, 21.12.2026), Konzept im Claude-Projekt
   Transaktion, CSV-Protokoll.
 
 Umsetzung: `tools/dividenden-reparatur` (Version 1.0.0, 21.12.2026), siehe
-"Dividenden-Reparatur (tools/dividenden-reparatur)". Offen sind Nessies Lauf
-und danach die beiden folgenden Schritte.
+"Dividenden-Reparatur (tools/dividenden-reparatur)". Nessies Lauf ist
+erledigt (25.12.2026): Die Datenbank wurde vom Tool und von Hand
+bereinigt, dabei fiel unter anderem ein fehlender Kauf von 2022 auf.
 
-Danach (eigener Commit): Toleranzen auf fünf Stellen,
-`DividendVolumeChecker::kVolumeTolerance` 1e-5,
-`CalculationReport::kVolumeTolerance` und `clean(…)` in
-`CalculationBreakdown` 0.000005. Bis dahin bleiben sie bewusst auf vier
-Stellen, sonst meldete die Dividendenprüfung jeden noch gekürzten
-Altbestand als Abweichung.
+Toleranzen auf fünf Stellen: umgesetzt in v1.41.2 (25.12.2026), siehe
+"Erledigt / Archiv", "Toleranzen der Stückzahl auf fünf Stellen". Offen ist
+nur noch das Entfernen der Reparatur-Anwendung.
 
 ### Börsennamen auf Deutsch (offen, 17.12.2026)
 
@@ -7322,6 +7320,30 @@ Vorschlagsregel) gelten fuer den Code weiter, auch wenn die Arbeit erledigt
 ist. Was von der Aktiensplit-Behandlung bewusst NICHT abgedeckt ist, steht
 weiterhin unter "Offene Punkte" — Spin-offs, Kapitalmassnahmen mit
 Barkomponente und das Parsing der Split-Mitteilungen.
+
+### Toleranzen der Stückzahl auf fünf Stellen (25.12.2026, umgesetzt 25.12.2026)
+
+Letzter Schritt der Umstellung auf fünf Nachkommastellen (siehe "Stückzahl
+mit fünf Nachkommastellen"). Die Toleranzen blieben bis zur Reparatur aus
+den Belegen bewusst auf vier Stellen, sonst hätte die Dividendenprüfung
+jeden noch gekürzten Altbestand als Abweichung gemeldet. Nach Nessies
+Reparaturlauf (25.12.2026) stehen die Stückzahlen der Datenbank auf fünf
+Stellen.
+
+Umsetzung (v1.41.2):
+
+- `DividendVolumeChecker::kVolumeTolerance`: 1e-4 → 1e-5.
+- `CalculationReport::kVolumeTolerance`: 0.00005 → 0.000005. Damit auch das
+  Nullsetzen kleiner Reste in `CalculationBreakdown::volume()`, die Grenze
+  "vollständig verkauft" im Berechnungsbericht und in der Herleitung sowie
+  der Bestandsvergleich Tabelle / Chart.
+- Neu `CalculationReport::kPriceTolerance = 0.00005` für Kurse, die bei
+  vier Nachkommastellen bleiben. Bisher teilten sich Kurse und Stückzahlen
+  `kVolumeTolerance`; ohne die eigene Grenze hätten der Kursvergleich
+  Tabelle / Chart (Hinweis im Bericht), die Kursnotiz in der Herleitung
+  (`PresenterCalculationOverview`) und `CalculationBreakdown::price()`
+  stillschweigend die Stückzahl-Toleranz übernommen. Ihr Verhalten bleibt
+  damit unverändert.
 
 ### Käufe am Ex-Tag in der Stückzahlprüfung der Dividenden (23.12.2026, umgesetzt 23.12.2026)
 
@@ -10082,11 +10104,11 @@ EX-TAGS zurück — denn genau in dieser Skala steht die Stückzahl auf der
 Dividendenabrechnung, und genau die trägt der Benutzer ein. Ohne Splits ist
 das eine schlichte Summe (Faktor 1,0 überall).
 
-**Toleranz.** `kVolumeTolerance = 1e-4` Stück, absolut. Die Eingabefelder
-führen vier Nachkommastellen; eine aus einem Reverse-Split stammende
-Drittel-Stückzahl kann daher gerundet erfasst sein (33,3333 statt
-33,33333…). Die Toleranz fängt genau diese Rundung ab und liegt weit
-unterhalb jeder fachlich bedeutsamen Abweichung.
+**Toleranz.** `kVolumeTolerance = 1e-5` Stück, absolut (bis v1.41.1
+1e-4). Die Eingabefelder führen fünf Nachkommastellen; eine aus einem
+Reverse-Split stammende Drittel-Stückzahl ist daher gerundet erfasst
+(33,33333 statt 33,333333…). Die Toleranz fängt genau diese Rundung ab und
+liegt weit unterhalb jeder fachlich bedeutsamen Abweichung.
 
 **Wann NICHT geprüft wird.** `DividendVolumeCheckResult::checkable` ist
 `false` — und der Aufruf darf dann nicht als Abweichung gewertet werden — in

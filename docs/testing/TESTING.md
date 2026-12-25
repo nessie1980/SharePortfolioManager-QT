@@ -4500,7 +4500,7 @@ Zwei Regeln tragen die Klasse und stehen deshalb im Mittelpunkt der Tests:
 | `test_check_tooManyShares_doesNotMatch` | Zu viel eingetragen → Abweichung positiv |
 | `test_check_tooFewShares_doesNotMatch` | Zu wenig eingetragen → Abweichung negativ |
 | `test_check_wrongDepotSelected_doesNotMatch` | Käufe im anderen Depot → Bestand 0, Abweichung gemeldet |
-| `test_check_withinTolerance_matches` | 33,3333 gegen 33,33333… → innerhalb `kVolumeTolerance` |
+| `test_check_withinTolerance_matches` | 33,33333 gegen 33,333333… → innerhalb `kVolumeTolerance` (seit v1.41.2 1e-5; bis dahin 33,3333 gegen 1e-4) |
 | `test_check_justOutsideTolerance_doesNotMatch` | Knapp ausserhalb der Toleranz → Abweichung |
 | `test_check_splitBetweenBuyAndExDate_matchesSplitAdjustedVolume` | Praxisfall: Abrechnung nennt 200, Kauf war 100 vor 2:1-Split → Treffer |
 | `test_check_fullySoldBeforeExDate_expectsZero` | Vor dem Ex-Tag komplett verkauft → Bestand 0 |

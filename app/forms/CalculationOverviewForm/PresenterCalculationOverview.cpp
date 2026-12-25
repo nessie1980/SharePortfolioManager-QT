@@ -464,7 +464,7 @@ CalculationOverviewDetail PresenterCalculationOverview::buildShareDetail(
             priceNote = QStringLiteral("Chart-Stichtag %1, Kurs %2 € (aktueller Kurs, wie in der Tabelle).");
         } else if (c.substitutePrice) {
             priceNote = QStringLiteral("Chart-Stichtag %1, Kurs %2 € (Ersatzkurs aus Kauf/Verkauf).");
-        } else if (held && std::abs(v.curPrice - c.price) >= CalculationReport::kVolumeTolerance) {
+        } else if (held && std::abs(v.curPrice - c.price) >= CalculationReport::kPriceTolerance) {
             priceNote = QStringLiteral("Chart-Stichtag %1, Kurs %2 € (Schlusskurs) — der letzte "
                                        "Tageswert ist neuer als der letzte Kursabruf, die Tabelle "
                                        "rechnet noch mit dem älteren aktuellen Kurs.");

@@ -101,12 +101,12 @@ QString CalculationBreakdown::euro(double value)
 
 QString CalculationBreakdown::volume(double value)
 {
-    return ValueFormatter::formatVolume(clean(value, 0.00005));
+    return ValueFormatter::formatVolume(clean(value, CalculationReport::kVolumeTolerance));
 }
 
 QString CalculationBreakdown::price(double value)
 {
-    return ValueFormatter::formatPrice(clean(value, 0.00005));
+    return ValueFormatter::formatPrice(clean(value, CalculationReport::kPriceTolerance));
 }
 
 QString CalculationBreakdown::percent(double value)
@@ -547,8 +547,13 @@ CalculationCheck CalculationBreakdown::check(const QString& subject, const QStri
     c.diff       = tableValue - chartValue;
     c.isVolume   = isVolume;
 
-    const double tolerance   = isVolume ? CalculationReport::kVolumeTolerance
-                                        : CalculationReport::kMoneyTolerance;
+    // hintOnly führt nur der Kursvergleich (Tabelle / Chart, siehe
+    // shareChecks()); er läuft über die Stückzahl-Formatierung, braucht aber
+    // die Kurs-Toleranz — Kurse haben vier Nachkommastellen, Stückzahlen
+    // seit 25.12.2026 fünf.
+    const double tolerance   = !isVolume ? CalculationReport::kMoneyTolerance
+                             : hintOnly  ? CalculationReport::kPriceTolerance
+                                         : CalculationReport::kVolumeTolerance;
     const bool   hasPrice    = std::abs(priceExplained)    >= tolerance;
     const bool   hasExcluded = std::abs(excludedExplained) >= tolerance;
     const double explained   = (hasPrice ? priceExplained : 0.0)

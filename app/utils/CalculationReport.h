@@ -116,8 +116,14 @@ public:
 
     /// Geldbeträge gelten ab dieser Differenz als abweichend (halber Cent).
     static constexpr double kMoneyTolerance  = 0.005;
-    /// Stückzahlen gelten ab dieser Differenz als abweichend.
-    static constexpr double kVolumeTolerance = 0.00005;
+    /// Stückzahlen gelten ab dieser Differenz als abweichend (halbe fünfte
+    /// Nachkommastelle; bis v1.41.1 0.00005, halbe vierte Stelle).
+    static constexpr double kVolumeTolerance = 0.000005;
+    /// Kurse gelten ab dieser Differenz als abweichend (halbe vierte
+    /// Nachkommastelle — Kurse bleiben bei vier Stellen). Bis v1.41.1 teilten
+    /// sich Kurse und Stückzahlen kVolumeTolerance; seit die Stückzahl fünf
+    /// Stellen hat, braucht der Kurs seine eigene Grenze (25.12.2026).
+    static constexpr double kPriceTolerance  = 0.00005;
     /// Nach so vielen Datenzeilen wiederholt jede Tabelle ihre Titelleiste
     /// (Überschrift und Linie) — Nessies Wunsch 23.10.2026.
     static constexpr int kHeaderRepeatRows = 40;

@@ -295,12 +295,13 @@ private slots:
 
     void test_check_withinTolerance_matches()
     {
-        // Reverse-Split 1:3 auf 100 Stk. → 33,33333…; der Benutzer trägt die
-        // vom Beleg abgelesenen 33,3333 ein. Muss als Treffer gelten.
+        // Reverse-Split 1:3 auf 100 Stk. → 33,333333…; der Benutzer trägt die
+        // vom Beleg abgelesenen 33,33333 ein (fünf Stellen seit v1.41.0,
+        // Toleranz 1e-5 seit v1.41.2). Muss als Treffer gelten.
         const QList<BuyObject>        buys   = { makeBuy("b1", kDepot, "2024-01-10", 100.0) };
         const QList<ShareSplitObject> splits = { makeSplit("2024-03-01", 1.0, 3.0) };
         const auto r = DividendVolumeChecker::check(
-            33.3333, QDate(2024, 5, 15), kDepot, buys, {}, splits);
+            33.33333, QDate(2024, 5, 15), kDepot, buys, {}, splits);
         QVERIFY(r.checkable);
         QVERIFY(r.matches);
     }

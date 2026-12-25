@@ -153,13 +153,18 @@ public:
     /**
      * @brief Toleranz beim Vergleich (absolut, in Stück).
      *
-     * Die Eingabefelder der Anwendung führen vier Nachkommastellen; eine aus
-     * einem Reverse-Split stammende Drittel-Stückzahl kann daher gerundet
-     * erfasst sein (33,3333 statt 33,33333…). 1e-4 fängt genau diese
-     * Rundung ab und ist gleichzeitig weit unterhalb jeder Abweichung, die
-     * fachlich etwas bedeutet.
+     * Die Eingabefelder der Anwendung führen fünf Nachkommastellen (wie die
+     * Belege); eine aus einem Reverse-Split stammende Drittel-Stückzahl ist
+     * daher gerundet erfasst (33,33333 statt 33,333333…). 1e-5 fängt genau
+     * diese Rundung ab und ist gleichzeitig weit unterhalb jeder Abweichung,
+     * die fachlich etwas bedeutet.
+     *
+     * Bis v1.41.1 stand hier 1e-4 (vier Nachkommastellen). Umgestellt
+     * 25.12.2026, nachdem die Reparatur aus den Belegen die Stückzahlen der
+     * Datenbank auf fünf Stellen gebracht hatte — vorher hätte die engere
+     * Toleranz jeden noch gekürzten Altbestand als Abweichung gemeldet.
      */
-    static constexpr double kVolumeTolerance = 1e-4;
+    static constexpr double kVolumeTolerance = 1e-5;
 
     /**
      * @brief Bestand des Depots @p depotNumber am Ex-Tag, Beleg-Skala des Ex-Tags.

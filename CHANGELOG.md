@@ -8,6 +8,18 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.41.2] - 2026-12-25
+
+### Changed
+
+- **Toleranzen der Stückzahl auf fünf Nachkommastellen.** Die
+  Stückzahlprüfung der Dividenden (1e-4 → 1e-5) und der Berechnungsbericht
+  samt Herleitung (0,00005 → 0,000005) vergleichen Stückzahlen jetzt so fein,
+  wie sie seit 1.41.0 erfasst werden. Kurse behalten ihre bisherige
+  Toleranz von 0,00005 über eine eigene Konstante. Erst jetzt umgestellt,
+  weil die Datenbank nach der Reparatur aus den Belegen durchgängig
+  fünfstellige Stückzahlen hat.
+
 ## [1.41.1] - 2026-12-23
 
 ### Fixed
