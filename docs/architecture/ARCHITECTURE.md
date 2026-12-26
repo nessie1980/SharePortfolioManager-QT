@@ -54,9 +54,8 @@ spm-qt/
 │   └── doxygen/         # Doxygen-Konfiguration + Theme
 ├── translations/        # .ts-Quelldateien (spm_de.ts, spm_en.ts)
 ├── tools/
-│   ├── xml-importer/        # Einmaliger Import der alten C#-Portfolio.xml (Konsole)
-│   └── dividenden-reparatur/ # Einmalige Reparatur aus den Belegen (21.12.2026, wird wieder entfernt)
-└── tests/              # Zehn Verzeichnisse, alle direkt aus der Root-CMakeLists.txt
+│   └── xml-importer/        # Einmaliger Import der alten C#-Portfolio.xml (Konsole)
+└── tests/              # Neun Verzeichnisse, alle direkt aus der Root-CMakeLists.txt
     ├── logger/          # Unit-Tests für Logger
     ├── parser/          # Unit-Tests für Parser + FakeNetworkAccessManager
     ├── repositories/    # Unit-Tests für alle sieben Repositories
@@ -65,7 +64,6 @@ spm-qt/
     ├── config/          # WebSitesConfig, DocumentsConfig
     ├── utils/           # ShareCalculator, PortfolioSeriesCalculator, ShareUpdateRules, ShareSplitAdjuster, DocumentClassifier, CalculationReport, CalculationBreakdown
     ├── xml-importer/    # XmlPortfolioParser, PortfolioValidator, PortfolioImporter
-    ├── dividenden-reparatur/ # ReceiptFieldExtractor, RepairClassifier, VolumeRepairPlanner, RepairDatabase (21.12.2026)
     └── forms/           # Unit-Tests für Forms (MainWindow, ShareAddForm, ShareEditForm, BuysForm, SalesForm, DividendForm, BrokeragesForm, OwnMessageBox, BackupProgressForm, ShareDetailsForm, ChartForm, PortfolioChartForm, CalculationOverviewForm, OverviewTabWidget, BackupSettingsForm, TraySettingsForm, DocumentsSettingsForm)
 @endcode
 
@@ -166,7 +164,6 @@ tst_splitpricejumpdetector ← SplitPriceJumpDetector (Phase 4c, 13.08.2026)
 tst_splitaudit ← SplitAudit (Phase 4b, 20.08.2026)
 tst_websitesconfig / tst_documentsconfig  ← WebSitesConfig bzw. DocumentsConfig, linken Parser
 tst_xmlportfolioparser / tst_portfoliovalidator / tst_portfolioimporter  ← tools/xml-importer + Repositories
-tst_repairclassifier / tst_volumerepairplanner / tst_repairdatabase  ← tools/dividenden-reparatur (21.12.2026; das letzte mit Database)
 @endcode
 
 @note Diese Aufstellung wurde am 06.08.2026 vollständig gegen alle neun
@@ -6593,7 +6590,6 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Reparatur aus den Belegen: Ex-Tag und Depot der Dividenden, gekürzte Stückzahlen; danach Toleranzen auf fünf Stellen | Datenpflege | Hoch | Angelegt 21.12.2026 mit v1.41.0; Reparatur-Anwendung 1.0.0 committet, Nessies Lauf erledigt (25.12.2026), Toleranzen auf fünf Stellen in v1.41.2; als Nächstes die Anwendung entfernen |
 | Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
@@ -6617,68 +6613,6 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 Punkt ist: die `pdftotext`-Codepfade sind bewusst nicht automatisiert
 getestet (siehe TESTING.md). Der Vermerk steht hier nur, damit die Lücke in
 der Übersicht nicht fehlt.
-
-### Reparatur aus den Belegen (offen, 21.12.2026)
-
-Anlass 1, Stückzahlen: Die Belege führen die Stückzahl mit bis zu fünf
-Nachkommastellen, die Anwendung stand bis v1.40.0 auf vier. Neu eingelesene
-Belege wurden vollständig gespeichert, aber jedes Öffnen und Speichern
-eines Eintrags kürzte die Stückzahl auf vier Stellen (siehe "Erledigt /
-Archiv", "Stückzahl mit fünf Nachkommastellen"). Stichproben zeigen die
-meisten Werte bereits fünfstellig. In Frage kommen nur Bruchstückzahlen mit
-höchstens vier Nachkommastellen; am 21.12.2026 waren das 41 Käufe, 4
-Verkäufe und 2 Dividenden. Ob ein solcher Wert gekürzt ist, zeigt nur der
-Beleg.
-
-Anlass 2, Dividenden: Am 21.12.2026 hatten 310 der 321 Dividenden weder
-Ex-Tag noch Depotnummer (`ex_date`/`depot_number` leer; der Dialog zeigt
-dann 1.1.2000 bzw. "bitte wählen"). Das sind die vor dem 21.08.2026
-erfassten Dividenden: Die beiden Spalten gibt es erst seitdem, und die
-Migration lässt sie für Altbestände bewusst leer (siehe
-`Database::migrateSchema()`). Die seither erfassten elf Dividenden haben
-beide Felder; der Speicherweg ist in Ordnung. Ex-Tag und Depotnummer
-stehen auf den Belegen, `Documents.xml` hat für Dividendenbelege Regeln für
-`ExDate` und `DepotNumber`. Belege von Cortal Consors nennen keinen Ex-Tag,
-nur den Schlusstag (`RecordDate`).
-
-Für die Dividenden gilt zusätzlich (Nessie, 21.12.2026): Es werden nur
-leere Felder gefüllt. Lässt sich die Depotnummer aus dem Beleg nicht
-ermitteln oder passt sie zu keinem eingerichteten Depot, wird nichts
-abgeleitet (etwa aus den Käufen); der Eintrag erscheint mit dem Hinweis,
-dass er von Hand nachgetragen werden muss. Für den Ex-Tag gilt dasselbe;
-aus dem Schlusstag wird er nicht errechnet (gleiche Regel wie im
-Dividendendialog).
-
-Festgelegt (Nessie, 21.12.2026), Konzept im Claude-Projekt
-(`Konzept-Stueckzahl-5-Nachkommastellen.md`):
-
-- Einmalige Reparatur als eigene kleine Anwendung unter `tools/` (wie der
-  XML-Importer), Commit-Präfix `Tool:`, eigene Version 1.0.0 außerhalb der
-  vier Versionsnummern. Sie bleibt im Repository, bis die Reparatur
-  erledigt ist, und wird danach entfernt.
-- Geprüft werden alle Einträge in `buys`, `sales` und `dividends`, auch
-  solche mit ganzer Stückzahl. Die Stückzahl wird auf demselben Weg aus dem
-  hinterlegten Beleg gelesen wie beim Einlesen im Dialog.
-- Einstufung je Eintrag: A nur die fünfte Stelle fehlt (vorausgewählt),
-  B stimmt bereits, C echte Abweichung (einzeln wählbar), D nicht prüfbar
-  (mit Grund). Anzeige mit Alt, Neu und Differenz; eine zweite Tabelle
-  zeigt die Folgeänderungen.
-- Geändert werden nur Mengen: `volume` der drei Tabellen, dazu
-  `buys.volume_sold` und `sale_buy_details.volume`. Die Zuordnung zwischen
-  Verkäufen und Käufen bleibt; die Mengen werden entlang der bestehenden
-  Paare neu durchgerechnet. Geht eine Summe danach nicht auf, bleibt die
-  ganze Aktie unverändert.
-- Vor dem Übernehmen eine Kopie der Datenbankdatei, Übernahme in einer
-  Transaktion, CSV-Protokoll.
-
-Umsetzung: `tools/dividenden-reparatur` (Version 1.0.0, 21.12.2026), siehe
-"Dividenden-Reparatur (tools/dividenden-reparatur)". Nessies Lauf ist
-erledigt (25.12.2026): Die Datenbank wurde vom Tool und von Hand
-bereinigt, dabei fiel unter anderem ein fehlender Kauf von 2022 auf.
-
-Toleranzen auf fünf Stellen: umgesetzt in v1.41.2 (25.12.2026), siehe
-"Erledigt / Archiv", "Toleranzen der Stückzahl auf fünf Stellen". Offen ist
-nur noch das Entfernen der Reparatur-Anwendung.
 
 ### Börsennamen auf Deutsch (offen, 17.12.2026)
 
@@ -7321,6 +7255,80 @@ ist. Was von der Aktiensplit-Behandlung bewusst NICHT abgedeckt ist, steht
 weiterhin unter "Offene Punkte" — Spin-offs, Kapitalmassnahmen mit
 Barkomponente und das Parsing der Split-Mitteilungen.
 
+### Reparatur aus den Belegen (21.12.2026, erledigt 25.12.2026)
+
+Anlass 1, Stückzahlen: Die Belege führen die Stückzahl mit bis zu fünf
+Nachkommastellen, die Anwendung stand bis v1.40.0 auf vier. Neu eingelesene
+Belege wurden vollständig gespeichert, aber jedes Öffnen und Speichern
+eines Eintrags kürzte die Stückzahl auf vier Stellen (siehe "Erledigt /
+Archiv", "Stückzahl mit fünf Nachkommastellen"). Stichproben zeigen die
+meisten Werte bereits fünfstellig. In Frage kommen nur Bruchstückzahlen mit
+höchstens vier Nachkommastellen; am 21.12.2026 waren das 41 Käufe, 4
+Verkäufe und 2 Dividenden. Ob ein solcher Wert gekürzt ist, zeigt nur der
+Beleg.
+
+Anlass 2, Dividenden: Am 21.12.2026 hatten 310 der 321 Dividenden weder
+Ex-Tag noch Depotnummer (`ex_date`/`depot_number` leer; der Dialog zeigt
+dann 1.1.2000 bzw. "bitte wählen"). Das sind die vor dem 21.08.2026
+erfassten Dividenden: Die beiden Spalten gibt es erst seitdem, und die
+Migration lässt sie für Altbestände bewusst leer (siehe
+`Database::migrateSchema()`). Die seither erfassten elf Dividenden haben
+beide Felder; der Speicherweg ist in Ordnung. Ex-Tag und Depotnummer
+stehen auf den Belegen, `Documents.xml` hat für Dividendenbelege Regeln für
+`ExDate` und `DepotNumber`. Belege von Cortal Consors nennen keinen Ex-Tag,
+nur den Schlusstag (`RecordDate`).
+
+Für die Dividenden gilt zusätzlich (Nessie, 21.12.2026): Es werden nur
+leere Felder gefüllt. Lässt sich die Depotnummer aus dem Beleg nicht
+ermitteln oder passt sie zu keinem eingerichteten Depot, wird nichts
+abgeleitet (etwa aus den Käufen); der Eintrag erscheint mit dem Hinweis,
+dass er von Hand nachgetragen werden muss. Für den Ex-Tag gilt dasselbe;
+aus dem Schlusstag wird er nicht errechnet (gleiche Regel wie im
+Dividendendialog).
+
+Festgelegt (Nessie, 21.12.2026), Konzept im Claude-Projekt
+(`Konzept-Stueckzahl-5-Nachkommastellen.md`):
+
+- Einmalige Reparatur als eigene kleine Anwendung unter `tools/` (wie der
+  XML-Importer), Commit-Präfix `Tool:`, eigene Version 1.0.0 außerhalb der
+  vier Versionsnummern. Sie bleibt im Repository, bis die Reparatur
+  erledigt ist, und wird danach entfernt.
+- Geprüft werden alle Einträge in `buys`, `sales` und `dividends`, auch
+  solche mit ganzer Stückzahl. Die Stückzahl wird auf demselben Weg aus dem
+  hinterlegten Beleg gelesen wie beim Einlesen im Dialog.
+- Einstufung je Eintrag: A nur die fünfte Stelle fehlt (vorausgewählt),
+  B stimmt bereits, C echte Abweichung (einzeln wählbar), D nicht prüfbar
+  (mit Grund). Anzeige mit Alt, Neu und Differenz; eine zweite Tabelle
+  zeigt die Folgeänderungen.
+- Geändert werden nur Mengen: `volume` der drei Tabellen, dazu
+  `buys.volume_sold` und `sale_buy_details.volume`. Die Zuordnung zwischen
+  Verkäufen und Käufen bleibt; die Mengen werden entlang der bestehenden
+  Paare neu durchgerechnet. Geht eine Summe danach nicht auf, bleibt die
+  ganze Aktie unverändert.
+- Vor dem Übernehmen eine Kopie der Datenbankdatei, Übernahme in einer
+  Transaktion, CSV-Protokoll.
+
+Umsetzung: eigene Qt-Widgets-Anwendung `tools/dividenden-reparatur`
+(`spm-dividenden-reparatur`, Version 1.0.0, 21.12.2026) mit den Tests
+`tst_repairclassifier`, `tst_volumerepairplanner` und `tst_repairdatabase`.
+Sie las die Belege über dieselben Klassen wie die Dialoge
+(`DocumentsConfig`, `DocumentClassifier`, `PdfTextExtractor`,
+`ShareSplitAdjuster`, `DividendVolumeChecker`), sperrte sich gegen die
+laufende Hauptanwendung über `SingleInstanceGuard` und schrieb nach einer
+Sicherungskopie alles in einer Transaktion, mit CSV-Protokoll. Beim Lauf
+fiel auf, dass die Stückzahlprüfung Käufe genau am Ex-Tag nicht
+berücksichtigte; das behebt v1.41.1 (siehe "Käufe am Ex-Tag in der
+Stückzahlprüfung der Dividenden").
+
+Nessies Lauf (25.12.2026): Die Datenbank wurde mit dem Tool und von Hand
+bereinigt, dabei fiel unter anderem ein fehlender Kauf von 2022 auf. Danach
+stellte v1.41.2 die Toleranzen auf fünf Stellen um (siehe "Toleranzen der
+Stückzahl auf fünf Stellen").
+
+Die Anwendung samt `tests/dividenden-reparatur/` wurde am 25.12.2026 wieder
+entfernt (Commit `Tool:`). Code und Doku stehen in der Git-Historie, im
+Commit der Anwendung 1.0.0.
+
 ### Toleranzen der Stückzahl auf fünf Stellen (25.12.2026, umgesetzt 25.12.2026)
 
 Letzter Schritt der Umstellung auf fünf Nachkommastellen (siehe "Stückzahl
@@ -7406,12 +7414,11 @@ Umsetzung (v1.41.0):
   02.08.2026), nutzt jetzt denselben Text wie die Spalte.
 - Kurse bleiben bei vier Nachkommastellen (Nessie, 21.12.2026).
 - Die Toleranzen (`DividendVolumeChecker`, `CalculationReport`,
-  `CalculationBreakdown`) bleiben vorerst auf vier Stellen, siehe offener
-  Punkt "Reparatur aus den Belegen".
+  `CalculationBreakdown`) blieben vorerst auf vier Stellen; umgestellt in
+  v1.41.2, siehe "Toleranzen der Stückzahl auf fünf Stellen".
 
 Bereits gekürzte Einträge in der Datenbank behebt diese Version nicht;
-dafür ist die Reparatur-Anwendung vorgesehen (offener Punkt
-"Reparatur aus den Belegen").
+das erledigte die Reparatur-Anwendung (siehe "Reparatur aus den Belegen").
 
 ### Ticker-Kürzel ermitteln und Datenquellen prüfen (14.12.2026, erledigt 16.12.2026)
 
@@ -12315,89 +12322,6 @@ Refresh"). Damit sind alle drei ursprünglich offenen Refresh-Flow-Testpunkte
 | Doxygen | 1.10+ | Code-Dokumentation | doxygen.nl |
 
 ---
-
-## Dividenden-Reparatur (tools/dividenden-reparatur)
-
-Einmalige Reparatur aus den Belegen (21.12.2026, offener Punkt "Reparatur
-aus den Belegen"). Eigenständige Qt-Widgets-Anwendung
-`spm-dividenden-reparatur` mit eigener Version (1.0.0) außerhalb der vier
-Versionsnummern, Commit-Präfix `Tool:`. Kein Teil der Auslieferung
-(`package.yml` kopiert nur `SharePortfolioManager`). Wird nach der
-Reparatur samt `tests/dividenden-reparatur/` wieder entfernt.
-
-@code{.unparsed}
-tools/dividenden-reparatur/
-├── CMakeLists.txt
-├── main.cpp                       # Pfade aus settings.ini, Sperre wie die Hauptanwendung
-├── ReceiptFieldExtractor.h/.cpp   # Belegfelder aus dem pdftotext-Text (datenbankfrei)
-├── RepairClassifier.h/.cpp        # Einstufung A/B/C/D (datenbankfrei)
-├── VolumeRepairPlanner.h/.cpp     # Mengen-Regel für volume_sold und sale_buy_details (datenbankfrei)
-├── RepairDatabase.h/.cpp          # Lesen (schreibgeschützt), Sicherung, Schreiben in einer Transaktion
-├── ReceiptRunner.h/.cpp           # Belege nacheinander über PdfTextExtractor lesen
-├── RepairSession.h/.cpp           # Prüflauf: Zeilen, Folgeänderungen, Änderungssatz
-└── RepairWindow.h/.cpp            # Fenster mit zwei Reitern
-@endcode
-
-Wiederverwendet, nicht nachgebaut: `DocumentsConfig`, `DocumentClassifier`,
-`DocumentFieldValue`, `NumberParser`, `PdfTextExtractor`,
-`ShareSplitAdjuster`, `DividendVolumeChecker`, `ValueFormatter`,
-`SingleInstanceGuard`. Die Belege werden also nach denselben Regeln gelesen
-wie in den Dialogen.
-
-### Start und Sperre
-
-Die Anwendung setzt Organisations- und Anwendungsnamen wie die
-Hauptanwendung ("BT", "SharePortfolioManager"). Damit liegen `settings.ini`
-(Vorbelegung von Datenbank und Dokumentordner) und die Sperrdatei des
-`SingleInstanceGuard` im selben Ordner. Läuft die Hauptanwendung, beendet
-sich die Reparatur mit einem Hinweis; solange die Reparatur läuft, startet
-die Hauptanwendung nicht. `Documents.xml` wird neben dem Programm erwartet
-(Build-Ordner `bin/`). Alle drei Pfade lassen sich im Fenster ändern; die
-verwendete Datenbank steht fett über allem (Anlass: Am 21.12.2026 liefen
-Abfragen zuerst auf einer anderen Datenbank als der der Anwendung).
-
-### Ablauf
-
-1. "Prüfen" liest die Datenbank schreibgeschützt über eine eigene
-   SQLite-Verbindung (`RepairDatabase::load()`; die Repositories reichen den
-   Schlüssel `id` der Zuordnungen nicht durch). Danach liest
-   `ReceiptRunner` jeden Beleg genau einmal über `pdftotext`, nacheinander,
-   mit Fortschritt und abbrechbar.
-2. `RepairSession::evaluate()` stuft ein:
-   - Reiter "Dividenden: Ex-Tag und Depot": alle Dividenden, bei denen Ex-Tag
-     oder Depotnummer fehlt. Gefüllt werden nur leere Felder und nur mit
-     Werten aus dem Beleg; es wird nichts abgeleitet (keine Depotnummer aus
-     den Käufen, kein Ex-Tag aus dem Schlusstag). Als Depot gilt nur das per
-     `DocumentClassifier::matchDepotIndex()` erkannte, eingerichtete Depot;
-     nennt der Beleg selbst eine andere Depotnummer, ist das Feld von Hand
-     nachzutragen. Ein Ex-Tag nach dem Zahltag gilt als unplausibel. Die
-     Spalte "Plausibilität" prüft mit Ex-Tag und Depot, wie sie nach dem
-     Übernehmen stünden, über `DividendVolumeChecker`, ob die Stückzahl zum
-     Bestand im Depot am Ex-Tag passt — nur als Hinweis. Passt sie erst mit
-     den Käufen genau am Ex-Tag (zweite Stufe seit v1.41.1), steht dort
-     "passt mit … Kauf/Käufen am Ex-Tag".
-   - Reiter "Stückzahlen": alle Käufe, Verkäufe und Dividenden, auch mit
-     ganzer Stückzahl. A = auf vier Stellen gerundet gleich (nur die fünfte
-     Stelle fehlt, vorausgewählt), B = gleich, C = andere Stückzahl (einzeln
-     wählbar), D = nicht prüfbar (mit Grund).
-3. Die Tabelle "Folgeänderungen" rechnet bei jeder Auswahl über
-   `VolumeRepairPlanner` neu. Mengen-Regel (Nessie, 21.12.2026): Die
-   Zuordnung zwischen Verkäufen und Käufen bleibt, nur die Mengen ändern
-   sich; eine Zuordnung, die ihren Kauf bisher aufgebraucht hat, nimmt den
-   neuen Rest, die letzte Zuordnung eines Verkaufs den Rest bis zur neuen
-   Verkaufsmenge, `volume_sold` ist die Summe der Zuordnungen. Gehen die
-   Altdaten nicht auf, würde eine Zuordnung negativ, ein Kauf überverkauft
-   oder ändert sich etwas um mehr als 0,001 Stück, ist die Aktie "nicht
-   stimmig" — dann ist "Übernehmen" gesperrt, bis ihre Auswahl abgewählt
-   ist.
-4. "Übernehmen" fragt mit den Anzahlen nach, kopiert die Datenbank nach
-   `<Portfolio>_vor_Dividenden_Reparatur_<Zeitstempel>.<Endung>` und
-   schreibt alles in einer Transaktion (`RepairDatabase::apply()`). Jede
-   Anweisung prüft den alten Wert mit; hat sich etwas seit dem Prüfen
-   geändert, wird alles zurückgerollt. Danach entsteht neben der Datenbank
-   `<Portfolio>_Dividenden_Reparatur_Protokoll_<Zeitstempel>.csv` mit allen
-   Zeilen beider Reiter und den Folgeänderungen, und es wird erneut
-   geprüft.
 
 ## XML-Import-Tool (tools/xml-importer)
 

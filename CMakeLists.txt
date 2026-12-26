@@ -70,9 +70,6 @@ add_subdirectory(app)
 
 # ── Tools ────────────────────────────────────────────────────────────────────
 add_subdirectory(tools/xml-importer)
-# Einmalige Reparatur aus den Belegen (21.12.2026), eigene Version, nicht in
-# der Auslieferung — wird nach der Reparatur wieder entfernt.
-add_subdirectory(tools/dividenden-reparatur)
 
 # ── Tests ────────────────────────────────────────────────────────────────────
 enable_testing()
@@ -85,6 +82,3 @@ add_subdirectory(tests/app)
 add_subdirectory(tests/config)
 add_subdirectory(tests/forms)
 add_subdirectory(tests/xml-importer)
-# Einmalige Reparatur aus den Belegen (21.12.2026) — wird mit
-# tools/dividenden-reparatur zusammen wieder entfernt.
-add_subdirectory(tests/dividenden-reparatur)
