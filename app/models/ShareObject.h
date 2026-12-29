@@ -52,7 +52,7 @@ enum class ShareParsingType {
  * |-------|--------|
  * | Identity | guid, wkn, isin, name, shareType |
  * | Pricing | curPrice, prevDayPrice, currency |
- * | Update config | updateType, parsingType, marketPriceUrl, dailyValuesUrl, websiteEncoding, Kürzel/Zusatz je Verwendung |
+ * | Update config | updateType, parsingType, marketPriceUrl, dailyValuesUrl, websiteEncoding, Kürzel/Zusatz je Verwendung, dailyValuesCurrency |
  * | Dates | addDateTime, lastInternetUpdate, lastPriceUpdate |
  * | Display | imagePath, detailsWebSiteUrl |
  *
@@ -185,6 +185,18 @@ public:
     void setDailyValuesSymbol(const QString& value) { m_dailyValuesSymbol = value; }
     void setDailyValuesExtra(const QString& value)  { m_dailyValuesExtra  = value; }
 
+    // ── Währung der Tageswerte-Quelle (Database 1.7.0) ────────────────────
+    //
+    // In welcher Währung die Tageswerte-Quelle liefert (z. B. "USD", "GBX").
+    // Leer = EUR, nichts umrechnen. Nötig, weil die EODHD-Antwort keine
+    // Währung enthält: vor dem Abruf muss feststehen, ob und mit welchem
+    // Devisenpaar umgerechnet wird. Nicht zu verwechseln mit currency()
+    // oben, der Anzeigewährung des Papiers (immer EUR). Siehe
+    // ARCHITECTURE.md, "Tageswerte in Fremdwährung".
+    QString dailyValuesCurrency() const { return m_dailyValuesCurrency; } ///< Währung der Tageswerte-Quelle, leer = EUR
+
+    void setDailyValuesCurrency(const QString& value) { m_dailyValuesCurrency = value; }
+
     // ── Display ───────────────────────────────────────────────────────────
     QString detailsWebSiteUrl() const { return m_detailsWebSiteUrl; } ///< URL for share details
     QString imagePath()         const { return m_imagePath; }         ///< Path to share logo
@@ -226,6 +238,7 @@ private:
     QString          m_marketPriceExtra;
     QString          m_dailyValuesSymbol;
     QString          m_dailyValuesExtra;
+    QString          m_dailyValuesCurrency;
 
     // Display
     QString m_detailsWebSiteUrl;

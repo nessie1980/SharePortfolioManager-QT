@@ -166,7 +166,8 @@ bool Database::createSchema()
             market_price_symbol         TEXT,
             market_price_extra          TEXT,
             daily_values_symbol         TEXT,
-            daily_values_extra          TEXT
+            daily_values_extra          TEXT,
+            daily_values_currency       TEXT
         ))",
 
         // ── buys ─────────────────────────────────────────────────────────
@@ -268,6 +269,8 @@ bool Database::createSchema()
             top         REAL    DEFAULT 0,
             bottom      REAL    DEFAULT 0,
             volume      REAL    DEFAULT 0,
+            fx_currency     TEXT,
+            fx_rate_date    TEXT,
             PRIMARY KEY (share_guid, date)
         ))",
 
@@ -332,6 +335,24 @@ bool Database::createSchema()
             PRIMARY KEY (provider, isin)
         ))",
 
+        // ── fx_rates (Database 1.7.0) ─────────────────────────────────────
+        // Devisen-Schlusskurse für die Umrechnung von Tageswerten in
+        // Fremdwährung, siehe ARCHITECTURE.md, "Tageswerte in Fremdwährung".
+        // Ein Kurs je Anbieter, Währung und Tag: rate = Einheiten von
+        // `currency` je 1 EUR (EODHD EURUSD.FOREX, also z. B. 1,07 USD).
+        // `currency` ist immer die Basiswährung (GBP, nie GBX). Hängt an
+        // keiner Aktie und wird nie gelöscht: daily_values.fx_rate_date
+        // verweist auf diese Zeilen, ohne sie wäre ein umgerechneter
+        // Tageswert nicht mehr nachvollziehbar.
+        R"(
+        CREATE TABLE IF NOT EXISTS fx_rates (
+            provider    TEXT    NOT NULL,
+            currency    TEXT    NOT NULL,
+            date        TEXT    NOT NULL,
+            rate        REAL    NOT NULL CHECK(rate > 0),
+            PRIMARY KEY (provider, currency, date)
+        ))",
+
         // ── Indexes ───────────────────────────────────────────────────────
         "CREATE INDEX IF NOT EXISTS idx_buys_share     ON buys(share_guid)",
         "CREATE INDEX IF NOT EXISTS idx_buys_datetime  ON buys(datetime)",
@@ -389,6 +410,17 @@ bool Database::migrateSchema(const QString& path)
     // URL" — bestehende Aktien laufen also unverändert weiter; umgestellt
     // wird nur von Hand im Dialog "Aktie bearbeiten" (Nessies Entscheidung
     // 12.12.2026, keine automatische Umstellung).
+    //
+    // 29.12.2026 — Tageswerte in Fremdwährung (Database 1.7.0):
+    // shares.daily_values_currency ist die Währung, in der die
+    // Tageswerte-Quelle liefert (NULL/leer = EUR, nichts umrechnen). Bewusst
+    // NICHT die vorhandene Spalte shares.currency: die ist die
+    // Anzeigewährung des Papiers und steht immer auf EUR.
+    // daily_values.fx_currency / fx_rate_date halten je Zeile fest, ob und
+    // mit dem Devisenkurs welchen Tages umgerechnet wurde (NULL = nicht
+    // umgerechnet, also schon EUR). Alle drei hängen am Ende der Tabelle —
+    // createSchema() führt sie in derselben Reihenfolge, siehe
+    // test_*_columnOrder_matchesBetweenFreshAndMigratedSchema.
     static const ColumnMigration migrations[] = {
         { "share_splits", "document",            "TEXT" },
         { "dividends",    "ex_date",             "TEXT" },
@@ -397,6 +429,9 @@ bool Database::migrateSchema(const QString& path)
         { "shares",       "market_price_extra",  "TEXT" },
         { "shares",       "daily_values_symbol", "TEXT" },
         { "shares",       "daily_values_extra",  "TEXT" },
+        { "shares",       "daily_values_currency", "TEXT" },
+        { "daily_values", "fx_currency",         "TEXT" },
+        { "daily_values", "fx_rate_date",        "TEXT" },
     };
 
     for (const ColumnMigration& migration : migrations) {

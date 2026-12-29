@@ -8,6 +8,26 @@ ARCHITECTURE.md, Abschnitt "Versionierung".
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.7.0] - 2026-12-29
+
+### Hinzugefügt
+
+- Tabelle `fx_rates`: Devisen-Schlusskurse je Anbieter, Basiswährung und
+  Tag (`rate` = Einheiten der Währung je 1 EUR, `CHECK(rate > 0)`),
+  Schlüssel (provider, currency, date). Kommt per `CREATE TABLE IF NOT
+  EXISTS` auch in bestehende Portfolios; Zeilen werden nie gelöscht.
+- Tabelle `shares`: Spalte `daily_values_currency` (`TEXT`, NULL = EUR),
+  die Währung der Tageswerte-Quelle. Bewusst nicht die vorhandene Spalte
+  `currency` (Anzeigewährung, immer EUR).
+- Tabelle `daily_values`: Spalten `fx_currency` und `fx_rate_date`
+  (`TEXT`, NULL = nicht umgerechnet), Währung wie geliefert und Tag des
+  verwendeten Devisenkurses.
+- Die drei Spalten kommen über `migrateSchema()` (`ALTER TABLE … ADD
+  COLUMN`, idempotent) ans Ende der Tabellen; `createSchema()` legt sie in
+  derselben Reihenfolge an. Keine Datenumstellung. Siehe CHANGELOG.md der
+  Anwendung, `[1.41.3]`, sowie `docs/architecture/ARCHITECTURE.md`,
+  "Tageswerte in Fremdwährung".
+
 ## [1.6.0] - 2026-12-16
 
 ### Hinzugefügt

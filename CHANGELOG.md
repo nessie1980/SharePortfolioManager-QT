@@ -8,6 +8,29 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.41.3] - 2026-12-29
+
+Grundlage für Tageswerte in Fremdwährung (Schritt 1 von 3). Noch ohne
+Wirkung auf Abruf und Oberfläche; das Programm verhält sich wie vorher.
+
+### Added
+
+- **Devisenkurse und Herkunft je Tageswert in der Datenbank** (Database
+  1.7.0). Neue Tabelle `fx_rates` für Devisen-Schlusskurse je Anbieter,
+  Währung und Tag; je Tageswert halten `fx_currency` und `fx_rate_date`
+  fest, ob und mit dem Kurs welchen Tages er umgerechnet wurde; je Papier
+  nennt `daily_values_currency` die Währung der Tageswerte-Quelle (leer =
+  EUR). Bestehende Portfolios bekommen alles beim nächsten Öffnen, ohne
+  Datenumstellung.
+- **`CurrencyConverter`**: rechnet Tageswerte einer Fremdwährung in EUR um
+  (Kurs desselben Tages, sonst höchstens fünf Tage zurück und dann als
+  vorläufig markiert; Unterwährungen wie GBX über das Pfund; ohne Kurs wird
+  gar nichts umgerechnet) und rechnet vorläufige Werte mit dem genauen Kurs
+  nach.
+- **`FxRateRepository`** zum Speichern und Lesen der Devisenkurse;
+  `DailyValuesRepository::findProvisional()` liefert die vorläufig
+  umgerechneten Tageswerte eines Papiers.
+
 ## [1.41.2] - 2026-12-25
 
 ### Changed

@@ -983,6 +983,127 @@ private slots:
         Database::instance().close();
         QVERIFY(Database::instance().open(":memory:")); // Ausgangszustand wiederherstellen
     }
+
+    // ── Tageswerte in Fremdwährung (29.12.2026, Database 1.7.0) ──────────
+    //
+    // Neue Tabelle fx_rates (CREATE TABLE IF NOT EXISTS, keine Migration
+    // nötig) und drei nachgezogene Spalten: shares.daily_values_currency,
+    // daily_values.fx_currency, daily_values.fx_rate_date. Siehe
+    // ARCHITECTURE.md, "Tageswerte in Fremdwährung".
+
+    static QStringList columnsOf(const QString& table)
+    {
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QStringList columns;
+        if (q.exec(QStringLiteral("PRAGMA table_info(%1)").arg(table)))
+            while (q.next())
+                columns << q.value(1).toString();
+        return columns;
+    }
+
+    void test_fx_rates_table_exists()
+    {
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QVERIFY(q.exec("SELECT COUNT(*) FROM sqlite_master "
+                       "WHERE type='table' AND name='fx_rates'"));
+        QVERIFY(q.next());
+        QCOMPARE(q.value(0).toInt(), 1);
+        QCOMPARE(columnsOf(QStringLiteral("fx_rates")),
+                 (QStringList{ "provider", "currency", "date", "rate" }));
+    }
+
+    void test_fx_rates_onePerProviderCurrencyDay()
+    {
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QVERIFY(q.exec("DELETE FROM fx_rates"));
+        QVERIFY(q.exec("INSERT INTO fx_rates VALUES ('EODHD', 'USD', '2026-12-17', 1.07297)"));
+        QVERIFY(q.exec("INSERT INTO fx_rates VALUES ('EODHD', 'GBP', '2026-12-17', 0.85)"));
+        QVERIFY(!q.exec("INSERT INTO fx_rates VALUES ('EODHD', 'USD', '2026-12-17', 1.08)"));
+        QVERIFY(!q.exec("INSERT INTO fx_rates VALUES ('EODHD', 'USD', '2026-12-18', 0)"));
+        QVERIFY(q.exec("DELETE FROM fx_rates"));
+    }
+
+    void test_fx_columns_exist()
+    {
+        QVERIFY(columnsOf(QStringLiteral("shares")).contains(QStringLiteral("daily_values_currency")));
+        const QStringList daily = columnsOf(QStringLiteral("daily_values"));
+        QVERIFY(daily.contains(QStringLiteral("fx_currency")));
+        QVERIFY(daily.contains(QStringLiteral("fx_rate_date")));
+    }
+
+    void test_migration_addsFxColumns_keepsDailyValues_sameColumnOrder()
+    {
+        // Zustand bis Database 1.6.0: daily_values ohne fx-Spalten, mit einer
+        // Zeile. Nach dem Öffnen: Spalten nachgezogen, Zeile unverändert und
+        // als "nicht umgerechnet" (NULL), Reihenfolge wie bei einem frisch
+        // angelegten Portfolio.
+        const QStringList freshDaily  = columnsOf(QStringLiteral("daily_values"));
+        const QStringList freshShares = columnsOf(QStringLiteral("shares"));
+
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString dbPath = tempDir.path() + QStringLiteral("/migration-fx.db");
+
+        QVERIFY(Database::instance().open(dbPath));
+        {
+            QSqlQuery q(QSqlDatabase::database("spm_main"));
+            QVERIFY(q.exec("PRAGMA foreign_keys = OFF"));
+            QVERIFY(q.exec("DROP TABLE daily_values"));
+            QVERIFY(q.exec("DROP TABLE shares"));
+            QVERIFY(q.exec("CREATE TABLE shares ("
+                           "guid TEXT PRIMARY KEY, wkn TEXT NOT NULL UNIQUE, isin TEXT, "
+                           "name TEXT NOT NULL, share_type INTEGER DEFAULT 0, "
+                           "currency TEXT DEFAULT 'EUR', add_datetime TEXT, "
+                           "cur_price REAL DEFAULT 0, prev_day_price REAL DEFAULT 0, "
+                           "last_internet_update TEXT, last_price_update TEXT, "
+                           "update_type INTEGER DEFAULT 3, "
+                           "market_price_parsing_type INTEGER DEFAULT 0, market_price_url TEXT, "
+                           "market_price_encoding TEXT DEFAULT 'UTF-8', "
+                           "daily_values_parsing_type INTEGER DEFAULT 0, daily_values_url TEXT, "
+                           "daily_values_encoding TEXT DEFAULT 'UTF-8', "
+                           "details_website_url TEXT, image_path TEXT, "
+                           "market_price_symbol TEXT, market_price_extra TEXT, "
+                           "daily_values_symbol TEXT, daily_values_extra TEXT)"));
+            QVERIFY(q.exec("CREATE TABLE daily_values ("
+                           "share_guid TEXT NOT NULL REFERENCES shares(guid) ON DELETE CASCADE, "
+                           "date TEXT NOT NULL, opening REAL DEFAULT 0, closing REAL DEFAULT 0, "
+                           "top REAL DEFAULT 0, bottom REAL DEFAULT 0, volume REAL DEFAULT 0, "
+                           "PRIMARY KEY (share_guid, date))"));
+            QVERIFY(q.exec("INSERT INTO shares (guid, wkn, name, daily_values_symbol) "
+                           "VALUES ('mig-fx', 'MIGFX1', 'USD Papier', 'XYZ.US')"));
+            QVERIFY(q.exec("INSERT INTO daily_values (share_guid, date, closing) "
+                           "VALUES ('mig-fx', '2026-12-17', 200.0)"));
+        }
+        Database::instance().close();
+
+        QVERIFY(Database::instance().open(dbPath));
+
+        QCOMPARE(columnsOf(QStringLiteral("daily_values")), freshDaily);
+        QCOMPARE(columnsOf(QStringLiteral("shares")),       freshShares);
+
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QVERIFY(q.exec("SELECT closing, fx_currency, fx_rate_date FROM daily_values "
+                       "WHERE share_guid = 'mig-fx'"));
+        QVERIFY(q.next());
+        QCOMPARE(q.value(0).toDouble(), 200.0);
+        QVERIFY(q.value(1).isNull());
+        QVERIFY(q.value(2).isNull());
+
+        // Die Migration setzt keine Währung (das macht erst Commit 2 aus der
+        // Ticker-Liste, Entscheidung W8) — leer heisst EUR.
+        QVERIFY(q.exec("SELECT daily_values_currency FROM shares WHERE guid = 'mig-fx'"));
+        QVERIFY(q.next());
+        QVERIFY(q.value(0).isNull());
+
+        // Zweites Öffnen legt nichts doppelt an.
+        Database::instance().close();
+        QVERIFY(Database::instance().open(dbPath));
+        QCOMPARE(columnsOf(QStringLiteral("daily_values")).count(QStringLiteral("fx_currency")), 1);
+        QCOMPARE(columnsOf(QStringLiteral("shares")).count(QStringLiteral("daily_values_currency")), 1);
+
+        Database::instance().close();
+        QVERIFY(Database::instance().open(":memory:")); // Ausgangszustand wiederherstellen
+    }
 };
 
 QTEST_MAIN(TestDatabase)

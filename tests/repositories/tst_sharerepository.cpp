@@ -196,6 +196,31 @@ private slots:
         QVERIFY(found.dailyValuesSymbol().isEmpty());
     }
 
+    void test_dailyValuesCurrency_roundTripInsertAndUpdate()
+    {
+        // Währung der Tageswerte-Quelle (v1.41.3, Database 1.7.0).
+        ShareRepository repo;
+        const QString guid = newGuid();
+        auto share = makeShare(guid, "USD001", "USD Papier");
+        QVERIFY(share.dailyValuesCurrency().isEmpty());   // Standard: EUR
+        share.setDailyValuesCurrency("USD");
+        QVERIFY(repo.insert(share));
+
+        auto found = repo.findByGuid(guid);
+        QCOMPARE(found.dailyValuesCurrency(), QString("USD"));
+        QCOMPARE(found.currency(), QString("EUR"));       // Anzeigewährung unberührt
+
+        found.setDailyValuesCurrency(QString());           // zurück auf EUR
+        QVERIFY(repo.update(found));
+
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QVERIFY(q.exec(QStringLiteral("SELECT daily_values_currency FROM shares "
+                                      "WHERE guid = '%1'").arg(guid)));
+        QVERIFY(q.next());
+        QVERIFY(q.value(0).isNull());                      // leer = NULL
+        QVERIFY(repo.findByGuid(guid).dailyValuesCurrency().isEmpty());
+    }
+
     void test_updatePrice()
     {
         ShareRepository repo;

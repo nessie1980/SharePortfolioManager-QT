@@ -156,3 +156,23 @@ target_link_libraries(tst_sharetickerrepository
 set_target_properties(tst_sharetickerrepository PROPERTIES AUTOMOC ON)
 
 add_test(NAME tst_sharetickerrepository COMMAND tst_sharetickerrepository)
+
+# ── FxRateRepository tests ────────────────────────────────────────────────────
+# Devisenkurse für Tageswerte in Fremdwährung (v1.41.3, Database 1.7.0), siehe
+# ARCHITECTURE.md, "Tageswerte in Fremdwährung". Keine Modell-.cpp: FxRate
+# ist ein Werttyp im Header des Repositorys.
+qt_add_executable(tst_fxraterepository tst_fxraterepository.cpp
+    ../../app/repositories/FxRateRepository.cpp
+)
+
+target_include_directories(tst_fxraterepository
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+)
+
+target_link_libraries(tst_fxraterepository
+    PRIVATE Qt6::Test Qt6::Sql Database
+)
+
+set_target_properties(tst_fxraterepository PROPERTIES AUTOMOC ON)
+
+add_test(NAME tst_fxraterepository COMMAND tst_fxraterepository)

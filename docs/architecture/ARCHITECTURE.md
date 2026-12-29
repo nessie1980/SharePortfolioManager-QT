@@ -3394,11 +3394,16 @@ share_tickers          ← mögliche Ticker je ISIN und Anbieter (seit Database 
 share_ticker_searches  ← Suchstand je ISIN und Anbieter (seit Database 1.6.0)
                          beide ohne Fremdschlüssel auf shares, siehe
                          "Ticker-Liste je ISIN (EODHD)"
+
+fx_rates               ← Devisen-Schlusskurse je Anbieter, Währung und Tag
+                         (seit Database 1.7.0), ohne Fremdschlüssel, siehe
+                         "Tageswerte in Fremdwährung"
 @endcode
 
 Alle Tabellen unter `shares` verwenden `TEXT`-GUIDs als Primärschlüssel; die
 beiden Ticker-Tabellen hängen an der ISIN statt an einer Aktie und haben
-eigene Schlüssel (siehe "Ticker-Liste je ISIN (EODHD)"). Foreign Keys aktiviert
+eigene Schlüssel (siehe "Ticker-Liste je ISIN (EODHD)"); `fx_rates` hat den
+Schlüssel (provider, currency, date) (siehe "Tageswerte in Fremdwährung"). Foreign Keys aktiviert
 (`PRAGMA foreign_keys = ON`), WAL-Modus aktiv (`PRAGMA journal_mode = WAL`).
 
 ### Schema-Migration bestehender Portfolios (08.08.2026)
@@ -6573,9 +6578,110 @@ Aktien-Dialogen) für diesen Fall aufgehoben.
 - Je umgestellter Aktie eine Zeile im Status-Log; MainWindow baut danach die
   Tabellen neu auf.
 
+## Tageswerte in Fremdwährung (ab v1.41.3, 29.12.2026)
+
+Anlass (Nessie, 18.12.2026): Ein Papier ist bei EODHD nur in USD zu
+bekommen. Bis dahin galten alle Werte in `daily_values` als EUR; ein
+USD-Ticker erzeugte nur die Warnung der Ticker-Liste. Konzept mit Nessie
+vom 18. bis 29.12.2026 abgestimmt und freigegeben (Claude-Projekt,
+`claude/Konzept-Fremdwaehrung.md`, Entscheidungen W1 bis W9). Umsetzung in
+drei Schritten:
+
+| Schritt | Inhalt | Versionen | Stand |
+| --- | --- | --- | --- |
+| 1 | Tabelle fx_rates, Spalten, FxRateRepository, CurrencyConverter, Tests; noch ohne Wirkung auf Abruf und Oberfläche | App 1.41.3, Database 1.7.0 | umgesetzt 29.12.2026 |
+| 2 | Abruf der Devisenkurse und Umrechnung beim Tageswerte-Abruf, Nachrechnen vorläufiger Zeilen, Währung bestehender Papiere aus der Ticker-Liste, Hinweise in den Dialogen, Knopf "Tageswerte neu abrufen" | App 1.42.0 | offen |
+| 3 | Aktueller Kurs (Yahoo) in Fremdwährung umrechnen | App 1.43.0 | offen |
+
+### Festlegungen (Nessie, 18. bis 29.12.2026)
+
+- Wechselkurse kommen zunächst von EODHD (`EUR<WÄHRUNG>.FOREX`, gleicher
+  Aufruf und gleiche Antwortform wie Aktien-Tageswerte). Die Richtung ist
+  Einheiten der Fremdwährung je 1 EUR, also `EUR = Betrag / Kurs`. Belegt an
+  Nessies Testabruf vom 18.12.2026: 362 Einträge über genau ein Jahr
+  (Free-Tarif), kein fehlender Werktag, Wochenendtage mit dünnen Kursen,
+  `volume` unbrauchbar, `adjusted_close` gleich `close`.
+- Umgerechnet wird beim Abruf, gespeichert wird EUR. Alle Leser von
+  `daily_values` (Charts, Tabellen, Bericht, Kurs am Auszahlungstag der
+  Dividende) bleiben dadurch unverändert, ebenso ältere spm-qt-Versionen.
+- Die Wechselkurse liegen in einer eigenen Tabelle `fx_rates`, getrennt von
+  den Tageswerten (Variante T, Nessie 28.12.2026). Je Tageswert halten zwei
+  Spalten fest, ob und mit dem Kurs welchen Tages umgerechnet wurde.
+- Jeder Tageswert braucht den Kurs seines eigenen Tages. Fehlt er, gilt der
+  letzte Kurs davor, höchstens 5 Kalendertage zurück; die Zeile ist dann
+  vorläufig und wird beim nächsten Lauf mit dem genauen Kurs nachgerechnet.
+  Ohne Kurs im Fenster wird für das Papier nichts gespeichert (Meldung).
+  Ein nicht umgerechneter Wert landet nie in der Datenbank.
+- Unterwährungen (GBX/GBp, ZAc, ILA) werden mit dem festen Faktor 1/100 in
+  die Basiswährung gebracht, bevor der Wechselkurs gilt.
+- Bestehende Papiere mit Fremdwährungs-Ticker bekommen die Währung in
+  Schritt 2 einmalig aus `share_tickers.currency` (der Ticker selbst bleibt
+  unberührt); ist sie dort unbekannt, nur ein Hinweis (W8).
+- Erneutes Abrufen überschreibt nur die gelieferten Tage; ältere Zeilen, die
+  EODHD nicht mehr liefert (Free-Tarif: ein Jahr), bleiben und werden
+  gemeldet (W5).
+- Der aktuelle Kurs kommt weiter von Yahoo; seine Währung steht in jeder
+  Yahoo-Antwort (`currency`), der Wechselkurs kommt dann ebenfalls von
+  Yahoo (`EUR<WÄHRUNG>=X`), mit dem letzten Kurs aus `fx_rates` als Rückfall
+  (W6, Schritt 3).
+
+### Datenmodell (Database 1.7.0)
+
+Neue Tabelle `fx_rates`, per `CREATE TABLE IF NOT EXISTS` auch in
+bestehenden Portfolios:
+
+| Spalte | Typ | Inhalt |
+| --- | --- | --- |
+| provider | TEXT | Anbieter, zunächst `EODHD` |
+| currency | TEXT | Basiswährung (USD, GBP; nie die Unterwährung GBX) |
+| date | TEXT | ISO-Datum |
+| rate | REAL | Schlusskurs, Einheiten von currency je 1 EUR; CHECK(rate > 0) |
+
+Schlüssel (provider, currency, date). Zeilen werden nie gelöscht, weil
+umgerechnete Tageswerte auf sie verweisen.
+
+Neue Spalten, per `migrateSchema()` auch in bestehenden Portfolios (immer
+am Ende der Tabelle, `createSchema()` in derselben Reihenfolge):
+
+| Spalte | Typ | Inhalt |
+| --- | --- | --- |
+| shares.daily_values_currency | TEXT | Währung der Tageswerte-Quelle; NULL = EUR |
+| daily_values.fx_currency | TEXT | Währung, wie geliefert (USD, GBX); NULL = nicht umgerechnet |
+| daily_values.fx_rate_date | TEXT | Tag des verwendeten Kurses; früher als `date` = vorläufig |
+
+`shares.daily_values_currency` ist bewusst nicht die vorhandene Spalte
+`shares.currency`: die ist die Anzeigewährung des Papiers und steht immer
+auf EUR (der Editieren-Dialog setzt sie fest). Die neue Spalte ist nötig,
+weil die EODHD-Antwort keine Währung enthält; vor dem Abruf muss feststehen,
+ob und mit welchem Devisenpaar umgerechnet wird.
+
+Der Originalwert einer Zeile lässt sich immer zurückrechnen:
+EUR × Kurs aus `fx_rates` (fx_currency als Basiswährung, fx_rate_date) ÷
+Faktor der Unterwährung.
+
+### Bausteine (Schritt 1)
+
+| Baustein | Ort | Aufgabe |
+| --- | --- | --- |
+| CurrencyConverter | app/utils, header-only | Basiswährung und Faktor eines Codes, Kurs je Tag mit Rückblick, Umrechnung einer Tageswerte-Liste (alles oder nichts), Nachrechnen vorläufiger Zeilen, Fehlertext |
+| FxRateRepository | app/repositories | Kurse schreiben (Transaktion, unbrauchbare Kurse übersprungen), lesen je Zeitraum und Tag, neuester Kurs, ältester und neuester Tag |
+| DailyValuesObject | app/models | fxCurrency(), fxRateDate(), isConverted(), isProvisional(), setFxConversion(), clearFxConversion() |
+| DailyValuesRepository | app/repositories | neue Spalten lesen und schreiben (leer als NULL), findProvisional(); upsertList() erkennt eine geänderte Umrechnung als Änderung |
+| ShareObject / ShareRepository | app/models, app/repositories | dailyValuesCurrency(), leer als NULL gespeichert |
+
+Bis Schritt 2 nutzt noch kein Abruf diese Bausteine; das Programm verhält
+sich nach dem Update wie vorher.
+
+Weitere Einzelheiten im Kopf von `CurrencyConverter.h`. Zur Rechnung:
+Eröffnung, Hoch, Tief und Schluss werden mit dem Schlusskurs des
+Devisentages umgerechnet (Näherung für Eröffnung/Hoch/Tief, für ein Depot
+ausreichend), das Volumen bleibt. Beim Nachrechnen gilt
+`EUR neu = EUR alt × Kurs alt / Kurs neu`; der Faktor der Unterwährung
+kürzt sich heraus.
+
 ## Offene Punkte
 
-### Übersicht und Priorität (Stand 21.12.2026)
+### Übersicht und Priorität (Stand 29.12.2026)
 
 Diese Tabelle ist die einzige Liste der offenen Punkte des Projekts.
 Notizen ausserhalb des Repositorys (Claude-Projekt, Claude Docs) verweisen
@@ -6605,7 +6711,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 | Übersetzung ist vollständig offen | Feature | Ruht | Entscheidung, ob Englisch ein Ziel ist |
 | Spin-offs und Kapitalmaßnahmen mit Barkomponente | Feature | Ruht | Bewusst nicht abgedeckt; erst bei einem realen Fall |
 | Börsennamen auf Deutsch: Namen der EODHD-Börsenliste übersetzen | Feature | Niedrig | Angelegt 17.12.2026 mit v1.39.0; bis dahin zeigen die Tooltips die englischen Namen von EODHD (Nessie: vorerst kein Problem, später eine saubere Lösung) |
-| Fremdwährung umrechnen: Tageswerte in USD, GBX o. Ä. in EUR | Feature | Niedrig | Angelegt 16.12.2026 mit v1.36.1; bis dahin nur die Währungswarnung der Ticker-Liste; Einstufung vorläufig, von Nessie zu bestätigen |
+| Fremdwährung umrechnen: Tageswerte in USD, GBX o. Ä. in EUR | Feature | Hoch | Von Nessie am 18.12.2026 vorgezogen (Papier nur in USD erhältlich); Schritt 1 von 3 in v1.41.3 umgesetzt, als Nächstes Schritt 2 (siehe "Tageswerte in Fremdwährung") |
 | Farben zentral und benannt: positive/negative Werte, Hinweise, Fehler | Refactor | Niedrig | Angelegt 14.12.2026; Einstufung von Nessie bestätigt; vorher die Grundsatzfrage "Log-Farben oder eigene Anzeigefarben" klären (siehe Abschnitt) |
 | Manuelles Theme, GitHub-Release-Automatisierung, konfigurierbare Locale | Backlog-Idee | Ruht | Keine konkrete Anfrage |
 
@@ -6628,7 +6734,15 @@ Offene Fragen vor dem Entwurf:
 - Oder über das Übersetzungssystem von Qt, falls die Anwendung ohnehin
   übersetzt wird (offener Punkt "Übersetzung ist vollständig offen")?
 
-### Fremdwährung umrechnen (offen, 16.12.2026)
+### Fremdwährung umrechnen (offen, 16.12.2026, in Arbeit seit 29.12.2026)
+
+@note Seit 29.12.2026 in Arbeit; Festlegungen, Datenmodell und Stand der
+drei Schritte stehen in "Tageswerte in Fremdwährung". Die offenen Fragen
+unten sind dort beantwortet: Kurse von EODHD (`EURUSD.FOREX`, 1 Abruf je
+Währung und Lauf), Unterwährungen mit festem Faktor, umgerechnet
+gespeichert (EUR) mit Herkunft je Zeile. Käufe, Verkäufe und Dividenden
+bleiben wie sie sind (Belege in EUR bzw. mit eigenem Devisenkurs im Beleg).
+Der Punkt wird nach Schritt 3 archiviert.
 
 Anlass (Nessie, 15.12.2026): Die EODHD-Suche liefert je Börsenplatz die
 Handelswährung, oft nicht EUR (z. B. USD an US-Börsen, GBX an der LSE, also

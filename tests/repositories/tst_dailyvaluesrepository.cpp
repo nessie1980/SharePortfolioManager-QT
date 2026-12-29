@@ -331,6 +331,120 @@ private slots:
         const auto found = repo.findByShareAndDate(k_shareGuid, QDate(2024, 1, 1));
         QVERIFY(!found.isValid());
     }
+
+    // ── Fremdwährung (v1.41.3, Database 1.7.0) ────────────────────────────
+    //
+    // fx_currency / fx_rate_date halten fest, ob und mit dem Devisenkurs
+    // welchen Tages eine Zeile umgerechnet wurde. Siehe ARCHITECTURE.md,
+    // "Tageswerte in Fremdwährung".
+
+    void test_dailyValuesObject_fxConversion()
+    {
+        DailyValuesObject entry(k_shareGuid, QDate(2026, 12, 18));
+        QVERIFY(!entry.isConverted());
+        QVERIFY(!entry.isProvisional());
+
+        entry.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 18));
+        QVERIFY(entry.isConverted());
+        QVERIFY(!entry.isProvisional());
+
+        entry.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 17));
+        QVERIFY(entry.isProvisional());
+
+        entry.clearFxConversion();
+        QVERIFY(!entry.isConverted());
+        QVERIFY(!entry.fxRateDate().isValid());
+    }
+
+    void test_fxConversion_roundTrip()
+    {
+        DailyValuesRepository repo;
+        DailyValuesObject entry = makeEntry(QDate(2026, 12, 17), 185.0, 186.4, 188.0, 184.0, 500.0);
+        entry.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 17));
+        QVERIFY(repo.upsert(entry));
+
+        const auto found = repo.findByShareAndDate(k_shareGuid, QDate(2026, 12, 17));
+        QCOMPARE(found.closingPrice(), 186.4);
+        QCOMPARE(found.fxCurrency(), QStringLiteral("USD"));
+        QCOMPARE(found.fxRateDate(), QDate(2026, 12, 17));
+    }
+
+    void test_fxConversion_notConverted_storedAsNull()
+    {
+        // Nicht umgerechnete Zeilen (EUR-Quellen) tragen NULL — wie alle
+        // Zeilen aus der Zeit vor Database 1.7.0.
+        DailyValuesRepository repo;
+        QVERIFY(repo.upsert(makeEntry(QDate(2026, 12, 17))));
+
+        QSqlQuery q(QSqlDatabase::database("spm_main"));
+        QVERIFY(q.exec("SELECT fx_currency, fx_rate_date FROM daily_values"));
+        QVERIFY(q.next());
+        QVERIFY(q.value(0).isNull());
+        QVERIFY(q.value(1).isNull());
+
+        const auto found = repo.findByShareAndDate(k_shareGuid, QDate(2026, 12, 17));
+        QVERIFY(!found.isConverted());
+    }
+
+    void test_fxConversion_upsertEuroClearsConversion()
+    {
+        // Wechselt ein Papier auf einen EUR-Ticker, überschreibt ein neuer
+        // Abruf die Zeile ohne Umrechnung — die alte Angabe darf nicht
+        // stehen bleiben.
+        DailyValuesRepository repo;
+        DailyValuesObject usd = makeEntry(QDate(2026, 12, 17));
+        usd.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 17));
+        QVERIFY(repo.upsert(usd));
+        QVERIFY(repo.upsert(makeEntry(QDate(2026, 12, 17))));
+
+        QVERIFY(!repo.findByShareAndDate(k_shareGuid, QDate(2026, 12, 17)).isConverted());
+    }
+
+    void test_upsertList_stats_conversionChangeIsUpdate()
+    {
+        // Gleiche Kurse, aber nachgerechnet (Kursdatum wechselt vom Vortag
+        // auf den Tag selbst): das ist eine Änderung und wird geschrieben.
+        DailyValuesRepository repo;
+        DailyValuesObject provisional = makeEntry(QDate(2026, 12, 18));
+        provisional.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 17));
+        QVERIFY(repo.upsert(provisional));
+
+        DailyValuesObject exact = provisional;
+        exact.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 18));
+
+        DailyValuesRepository::UpsertStats stats;
+        QVERIFY(repo.upsertList({ exact }, &stats));
+        QCOMPARE(stats.updated, 1);
+        QCOMPARE(stats.unchanged, 0);
+        QVERIFY(!repo.findByShareAndDate(k_shareGuid, QDate(2026, 12, 18)).isProvisional());
+
+        // Ein zweites Mal dasselbe: jetzt unverändert.
+        QVERIFY(repo.upsertList({ exact }, &stats));
+        QCOMPARE(stats.unchanged, 1);
+    }
+
+    void test_findProvisional()
+    {
+        DailyValuesRepository repo;
+
+        DailyValuesObject exact = makeEntry(QDate(2026, 12, 16));
+        exact.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 16));
+        DailyValuesObject provisionalA = makeEntry(QDate(2026, 12, 18));
+        provisionalA.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 17));
+        DailyValuesObject provisionalB = makeEntry(QDate(2026, 12, 21));
+        provisionalB.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 17));
+
+        QVERIFY(repo.upsertList({ provisionalB, exact, makeEntry(QDate(2026, 12, 15)),
+                                  provisionalA }));
+
+        const auto provisional = repo.findProvisional(k_shareGuid);
+        QCOMPARE(provisional.size(), 2);
+        QCOMPARE(provisional.at(0).date(), QDate(2026, 12, 18));  // oldest first
+        QCOMPARE(provisional.at(1).date(), QDate(2026, 12, 21));
+        QVERIFY(provisional.at(0).isProvisional());
+
+        QVERIFY(repo.findProvisional(QStringLiteral("other-share")).isEmpty());
+    }
 };
 
 QTEST_MAIN(TestDailyValuesRepository)

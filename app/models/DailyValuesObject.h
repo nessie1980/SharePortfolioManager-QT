@@ -15,6 +15,17 @@
  *
  * The primary key in the database is the composite (shareGuid, date).
  *
+ * ### Currency (since Database 1.7.0)
+ *
+ * The prices are always EUR. A row that came from a source in a foreign
+ * currency was converted before it was stored; fxCurrency() then names the
+ * currency as delivered (e.g. "USD", "GBX") and fxRateDate() the day of the
+ * exchange rate used (table `fx_rates`). Both empty = not converted. A rate
+ * date before the trading date marks a provisional conversion (the rate of
+ * the day itself was missing, see CurrencyConverter) that is recomputed as
+ * soon as the exact rate is available. See ARCHITECTURE.md, "Tageswerte in
+ * Fremdwährung".
+ *
  * ### Example
  * @code
  * DailyValuesObject entry(
@@ -77,6 +88,37 @@ public:
     void setValues(double openingPrice, double closingPrice,
                    double top, double bottom, double volume);
 
+    // ── Currency conversion (since Database 1.7.0) ────────────────────────
+    QString fxCurrency() const { return m_fxCurrency; } ///< Currency as delivered; empty = not converted (EUR)
+    QDate   fxRateDate() const { return m_fxRateDate; } ///< Day of the exchange rate used; invalid = not converted
+
+    /// True if the prices were converted from a foreign currency.
+    bool isConverted() const { return !m_fxCurrency.isEmpty(); }
+
+    /// True if converted with the rate of an earlier day (rate of the day itself was missing).
+    bool isProvisional() const
+    {
+        return isConverted() && m_fxRateDate.isValid() && m_date.isValid() && m_fxRateDate < m_date;
+    }
+
+    /**
+     * @brief Record that the prices were converted to EUR.
+     * @param currency  Currency as delivered by the source (e.g. "USD", "GBX").
+     * @param rateDate  Day of the exchange rate used.
+     */
+    void setFxConversion(const QString& currency, const QDate& rateDate)
+    {
+        m_fxCurrency = currency;
+        m_fxRateDate = rateDate;
+    }
+
+    /// Mark the prices as not converted (EUR from the source).
+    void clearFxConversion()
+    {
+        m_fxCurrency.clear();
+        m_fxRateDate = QDate();
+    }
+
     // ── Validity ──────────────────────────────────────────────────────────
     /**
      * @brief Returns true if the object contains valid data.
@@ -95,4 +137,7 @@ private:
     double  m_top          = 0.0;
     double  m_bottom       = 0.0;
     double  m_volume       = 0.0;
+
+    QString m_fxCurrency;
+    QDate   m_fxRateDate;
 };

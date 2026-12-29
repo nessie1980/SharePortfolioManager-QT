@@ -32,6 +32,7 @@ ctest --output-on-failure
 ./bin/tst_dailyvaluesrepository
 ./bin/tst_sharesplitrepository
 ./bin/tst_sharetickerrepository
+./bin/tst_fxraterepository
 ./bin/tst_database
 ./bin/tst_appstartup
 ./bin/tst_iconprovider
@@ -54,6 +55,7 @@ ctest --output-on-failure
 ./bin/tst_numberparser
 ./bin/tst_shareapiurl
 ./bin/tst_isinvalidator
+./bin/tst_currencyconverter
 ./bin/tst_tickercatalog
 ./bin/tst_eodhduserstatusquery
 ./bin/tst_tickerlistupdater
@@ -402,6 +404,38 @@ beide Tabellen vor jedem Testfall.
 | `test_removeUnused_keepsRecentSearchOfCancelledAddDialog` | Ungenutzt, aber jünger als die Grenze: bleibt |
 | `test_removeUnused_markedWithoutSearch_isRemovedWhenUnused` | Nur vorgemerkt, nie gesucht, ungenutzt: wird gelöscht |
 
+`FxRateRepository`-Tests (tst_fxraterepository.cpp, neu 29.12.2026,
+v1.41.3, siehe ARCHITECTURE.md, "Tageswerte in Fremdwährung"). In-Memory-
+Datenbank; Testdaten sind echte EURUSD-Kurse aus Nessies Testabruf vom
+18.12.2026. Der Test leert `fx_rates` vor jedem Testfall.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_upsertRates_storesAll` | Alle Kurse gespeichert, Rückgabe = Anzahl |
+| `test_upsertRates_replacesSameDay` | Ein Kurs desselben Tages ersetzt den alten, keine zweite Zeile |
+| `test_upsertRates_skipsUnusableRates` | Kurs 0, negativer Kurs und ungültiges Datum werden übersprungen |
+| `test_upsertRates_emptyMap` | Leere Liste: 0, nichts geschrieben |
+| `test_table_refusesNonPositiveRate` | CHECK(rate > 0) der Tabelle greift auch an `upsertRates()` vorbei |
+| `test_ratesInRange_inclusiveAndPerCurrency` | Zeitraum mit beiden Grenzen, Währungen getrennt |
+| `test_ratesInRange_otherProviderSeparate` | Kurse eines anderen Anbieters zählen nicht |
+| `test_rateOn_missingDay` | Kurs eines Tages; fehlender Tag ergibt keinen Wert |
+| `test_latestRate` | Neuester Kurs mit Datum; ohne Kurse keiner |
+| `test_earliestAndLatestDate` | Ältester und neuester Tag je Währung; ohne Kurse ungültig |
+
+Ergänzungen in `tst_dailyvaluesrepository.cpp` und `tst_sharerepository.cpp`
+(29.12.2026, v1.41.3, Database 1.7.0), siehe ARCHITECTURE.md, "Tageswerte in
+Fremdwaehrung":
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_dailyValuesObject_fxConversion` | isConverted() und isProvisional() je nach Kursdatum; clearFxConversion() setzt beides zurück |
+| `test_fxConversion_roundTrip` | fx_currency und fx_rate_date werden gespeichert und gelesen |
+| `test_fxConversion_notConverted_storedAsNull` | Nicht umgerechnete Zeile trägt NULL in beiden Spalten |
+| `test_fxConversion_upsertEuroClearsConversion` | Überschreiben ohne Umrechnung (Wechsel auf EUR-Ticker) löscht die alte Angabe |
+| `test_upsertList_stats_conversionChangeIsUpdate` | Gleiche Kurse, anderes Kursdatum (nachgerechnet): zählt als Änderung; zweites Mal unverändert |
+| `test_findProvisional` | Nur vorläufige Zeilen der Aktie, älteste zuerst |
+| `test_dailyValuesCurrency_roundTripInsertAndUpdate` (tst_sharerepository) | Währung der Tageswerte-Quelle über insert/update; leer wird NULL; Anzeigewährung `currency` bleibt EUR |
+
 ---
 
 ### tests/database/ — Database Unit-Tests
@@ -443,6 +477,16 @@ ARCHITECTURE.md, "Zentrale URL-Vorlagen und Kuerzel je Aktie"):
 | ---- | ----- |
 | `test_shares_has_symbol_and_extra_columns` | Die vier Spalten sind nach `open()` vorhanden |
 | `test_migration_addsMissingShareSymbolColumns_keepsUrls` | Alte `shares`-Tabelle ohne die Spalten → nachgezogen, URL unverändert, Kürzel leer (keine automatische Umstellung); zweites Öffnen legt nichts doppelt an |
+
+Tageswerte in Fremdwährung (ergänzt 29.12.2026, Database 1.7.0, siehe
+ARCHITECTURE.md, "Tageswerte in Fremdwaehrung"):
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_fx_rates_table_exists` | `fx_rates` wird angelegt, Spalten in der erwarteten Reihenfolge |
+| `test_fx_rates_onePerProviderCurrencyDay` | Gleicher Tag in anderer Währung erlaubt, doppelt nicht; Kurs 0 abgewiesen |
+| `test_fx_columns_exist` | `shares.daily_values_currency`, `daily_values.fx_currency` und `fx_rate_date` sind vorhanden |
+| `test_migration_addsFxColumns_keepsDailyValues_sameColumnOrder` | Stand Database 1.6.0 → Spalten nachgezogen, Tageswert unverändert und NULL (nicht umgerechnet), Währung des Papiers NULL, Spaltenreihenfolge von `daily_values` und `shares` wie bei einem frischen Portfolio, zweites Öffnen legt nichts doppelt an |
 
 Depotnummer-Migration (ergänzt 18.09.2026, siehe ARCHITECTURE.md,
 "Depotnummern im alten Format (Nummer - Bank)"):
@@ -4569,6 +4613,40 @@ vorab unabhaengig nachgerechnet.
 | `test_normalized_trimsAndUppercases` | Leerzeichen und Kleinbuchstaben werden bereinigt |
 | `test_invalidFormat` (datengetrieben, 8 Zeilen) | Leer, zu kurz, zu lang, Ziffer im Länderteil, Buchstabe als Prüfziffer, Leer- und Sonderzeichen; Prüfziffer -1 |
 | `test_errorText_emptyAsksForInput` | Leere Eingabe: "Bitte eine ISIN eingeben." |
+
+### CurrencyConverter (tests/utils/tst_currencyconverter.cpp)
+
+Executable: `tst_currencyconverter`
+Klasse unter Test: `CurrencyConverter`
+
+Neu 29.12.2026 (v1.41.3), siehe ARCHITECTURE.md, "Tageswerte in
+Fremdwährung". Header-only, nur `Qt6::Test` und `DailyValuesObject.cpp`.
+Testdaten sind echte EURUSD-Schlusskurse aus Nessies Testabruf vom
+18.12.2026 (Wochenende 12./13.12. mit duennen Kursen, letzter Kurs 17.12.).
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_isEuro` | EUR und leer gelten als EUR, auch mit Leerzeichen und klein geschrieben |
+| `test_unitOf` (datengetrieben, 10 Zeilen) | ISO-Codes mit Faktor 1; GBX, GBp, ZAc/ZAC, ILA mit Basiswährung und Faktor 0,01; GBP bleibt das Pfund |
+| `test_unitOf_unknown` (datengetrieben, 5 Zeilen) | Leer, falsche Länge, Ziffer, Sonderzeichen: unbekannt |
+| `test_rateFor_sameDay` | Kurs desselben Tages |
+| `test_rateFor_today_takesYesterday` | Heute ohne Kurs: Kurs von gestern |
+| `test_rateFor_exactlyFiveDaysBack` | Fünf Tage zurück: noch im Fenster |
+| `test_rateFor_sixDaysBack_notFound` | Sechs Tage zurück: kein Kurs |
+| `test_rateFor_ignoresNonPositiveRate` | Kurs 0 zählt nicht, der Vortag gilt |
+| `test_rateFor_invalidDay` | Ungültiges Datum: kein Kurs |
+| `test_rateRangeStart` | Fünf Tage vor dem ersten Tageswert |
+| `test_toEuro` | USD und GBX (über Pfund) richtig umgerechnet; Kurs 0 ergibt 0 |
+| `test_convert_usd_allFieldsButVolume` | Eröffnung, Schluss, Hoch, Tief umgerechnet, Volumen unverändert, Währung und Kursdatum gesetzt |
+| `test_convert_todayWithYesterdaysRate_isProvisional` | Mit dem Vortageskurs umgerechnet und als vorläufig erkennbar |
+| `test_convert_gbx_keepsDeliveredCode` | Pence über Pfund umgerechnet; die Zeile trägt GBX, nicht GBP |
+| `test_convert_euro_passesThroughUnchanged` | EUR und leer: Werte unverändert, alte Umrechnungsangabe gelöscht |
+| `test_convert_unknownCurrency_errorNoValues` | Unbekannter Code: Fehler mit Code im Text, keine Werte |
+| `test_convert_missingRate_allOrNothing` | Ein Tag ohne Kurs: gar keine Werte, der Tag in der Liste und im Text |
+| `test_convert_emptyList_ok` | Leere Liste ist kein Fehler |
+| `test_recomputed_matchesDirectConversion` | Nachgerechnete vorläufige Zeile gleich der direkten Umrechnung mit dem genauen Kurs; Kursdatum = Tag |
+| `test_recomputed_invalidRates_unchanged` | Kurs 0: Zeile unverändert |
+| `test_missingRatesText_listsAtMostFiveDays` | Text nennt die Anzahl und höchstens fünf Tage, danach "…" |
 
 ### TickerCatalog (tests/utils/tst_tickercatalog.cpp)
 

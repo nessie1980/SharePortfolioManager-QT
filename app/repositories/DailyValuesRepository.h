@@ -63,7 +63,8 @@ public:
      *
      * Each record is compared against the existing DB row (via
      * findByShareAndDate()) before writing: rows with identical values
-     * (within a tight floating-point tolerance) are skipped entirely — no
+     * (within a tight floating-point tolerance) and identical conversion
+     * info (fxCurrency, fxRateDate) are skipped entirely — no
      * DB write occurs for them. Rows that are new or whose values changed
      * go through upsert() as before. This comparison always runs,
      * regardless of whether @p stats is provided.
@@ -103,6 +104,19 @@ public:
      * @return DailyValuesObject; isValid() == false if not found.
      */
     DailyValuesObject findByShareAndDate(const QString& shareGuid, const QDate& date) const;
+
+    /**
+     * @brief All provisionally converted rows of a share, oldest first.
+     *
+     * A row is provisional when it was converted from a foreign currency
+     * with the exchange rate of an earlier day (fx_rate_date < date) because
+     * the rate of the day itself was missing (see CurrencyConverter). Such
+     * rows are recomputed once the exact rate is in `fx_rates`.
+     *
+     * @param shareGuid  Parent share GUID.
+     * @return Provisional rows; empty if there are none.
+     */
+    QList<DailyValuesObject> findProvisional(const QString& shareGuid) const;
 
     /**
      * @brief Returns the most recent trading date for a share.

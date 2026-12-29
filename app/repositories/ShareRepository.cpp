@@ -9,6 +9,17 @@
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+namespace {
+
+// Währung der Tageswerte-Quelle: leer (EUR) wird als NULL gespeichert, so
+// wie in Portfolios, die die Spalte erst per Migration bekommen haben.
+QVariant currencyOrNull(const QString& currency)
+{
+    return currency.isEmpty() ? QVariant() : QVariant(currency);
+}
+
+} // namespace
+
 ShareObject ShareRepository::fromQuery(const QSqlQuery& sqlQuery) const
 {
     ShareObject share(
@@ -40,6 +51,8 @@ ShareObject ShareRepository::fromQuery(const QSqlQuery& sqlQuery) const
     share.setMarketPriceExtra(sqlQuery.value("market_price_extra").toString());
     share.setDailyValuesSymbol(sqlQuery.value("daily_values_symbol").toString());
     share.setDailyValuesExtra(sqlQuery.value("daily_values_extra").toString());
+    // Währung der Tageswerte-Quelle (Database 1.7.0); NULL = EUR.
+    share.setDailyValuesCurrency(sqlQuery.value("daily_values_currency").toString());
     return share;
 }
 
@@ -58,7 +71,8 @@ bool ShareRepository::insert(const ShareObject& share)
              daily_values_parsing_type, daily_values_url, daily_values_encoding,
              details_website_url, image_path,
              market_price_symbol, market_price_extra,
-             daily_values_symbol, daily_values_extra)
+             daily_values_symbol, daily_values_extra,
+             daily_values_currency)
         VALUES
             (:guid, :wkn, :isin, :name, :share_type, :currency,
              :add_datetime, :cur_price, :prev_day_price,
@@ -68,7 +82,8 @@ bool ShareRepository::insert(const ShareObject& share)
              :daily_values_parsing_type, :daily_values_url, :daily_values_encoding,
              :details_website_url, :image_path,
              :market_price_symbol, :market_price_extra,
-             :daily_values_symbol, :daily_values_extra)
+             :daily_values_symbol, :daily_values_extra,
+             :daily_values_currency)
     )");
 
     sqlQuery.bindValue(":guid",                      share.guid());
@@ -95,6 +110,7 @@ bool ShareRepository::insert(const ShareObject& share)
     sqlQuery.bindValue(":market_price_extra",        share.marketPriceExtra());
     sqlQuery.bindValue(":daily_values_symbol",       share.dailyValuesSymbol());
     sqlQuery.bindValue(":daily_values_extra",        share.dailyValuesExtra());
+    sqlQuery.bindValue(":daily_values_currency",     currencyOrNull(share.dailyValuesCurrency()));
 
     if (!sqlQuery.exec()) {
         m_lastError = sqlQuery.lastError();
@@ -214,7 +230,8 @@ bool ShareRepository::update(const ShareObject& share)
             market_price_symbol       = :market_price_symbol,
             market_price_extra        = :market_price_extra,
             daily_values_symbol       = :daily_values_symbol,
-            daily_values_extra        = :daily_values_extra
+            daily_values_extra        = :daily_values_extra,
+            daily_values_currency     = :daily_values_currency
         WHERE guid = :guid
     )");
 
@@ -241,6 +258,7 @@ bool ShareRepository::update(const ShareObject& share)
     sqlQuery.bindValue(":market_price_extra",        share.marketPriceExtra());
     sqlQuery.bindValue(":daily_values_symbol",       share.dailyValuesSymbol());
     sqlQuery.bindValue(":daily_values_extra",        share.dailyValuesExtra());
+    sqlQuery.bindValue(":daily_values_currency",     currencyOrNull(share.dailyValuesCurrency()));
 
     if (!sqlQuery.exec()) {
         m_lastError = sqlQuery.lastError();

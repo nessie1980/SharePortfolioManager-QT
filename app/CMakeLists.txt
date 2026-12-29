@@ -41,6 +41,9 @@ set(APP_SOURCES
     repositories/ShareSplitRepository.cpp
     repositories/ShareTickerRepository.h
     repositories/ShareTickerRepository.cpp
+    # Devisenkurse für Tageswerte in Fremdwährung (v1.41.3, Database 1.7.0).
+    repositories/FxRateRepository.h
+    repositories/FxRateRepository.cpp
     core/DocumentRootMigrator.h
     core/DocumentRootMigrator.cpp
     core/SingleInstanceGuard.h
@@ -94,6 +97,8 @@ set(APP_SOURCES
     utils/ShareApiUrl.h
     # Header-only, bewusst ohne .cpp — Begruendung im Dateikopf (v1.36.1).
     utils/IsinValidator.h
+    # Header-only, bewusst ohne .cpp — Begründung im Dateikopf (v1.41.3).
+    utils/CurrencyConverter.h
     utils/TickerCatalog.h
     utils/TickerCatalog.cpp
     # EODHD-Abrufe der Ticker-Liste (v1.37.0): Nutzerstatus und Such-Lauf.

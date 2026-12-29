@@ -645,3 +645,24 @@ target_link_libraries(tst_exchangecatalog
 set_target_properties(tst_exchangecatalog PROPERTIES AUTOMOC ON)
 
 add_test(NAME tst_exchangecatalog COMMAND tst_exchangecatalog)
+
+# ── CurrencyConverter tests ─────────────────────────────────────────────────────
+# Tageswerte in Fremdwährung nach EUR (v1.41.3), siehe ARCHITECTURE.md,
+# "Tageswerte in Fremdwährung". Header-only; DailyValuesObject.cpp nur wegen
+# des Konstruktors der Tageswerte. Testdaten sind echte EURUSD-Kurse aus
+# Nessies Testabruf vom 18.12.2026.
+qt_add_executable(tst_currencyconverter tst_currencyconverter.cpp
+    ../../app/models/DailyValuesObject.cpp
+)
+
+target_include_directories(tst_currencyconverter
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+)
+
+target_link_libraries(tst_currencyconverter
+    PRIVATE Qt6::Test
+)
+
+set_target_properties(tst_currencyconverter PROPERTIES AUTOMOC ON)
+
+add_test(NAME tst_currencyconverter COMMAND tst_currencyconverter)

@@ -25,7 +25,23 @@ bool valuesEqual(const DailyValuesObject& a, const DailyValuesObject& b)
         && std::abs(a.closingPrice() - b.closingPrice()) < kValueEpsilon
         && std::abs(a.top()          - b.top())          < kValueEpsilon
         && std::abs(a.bottom()       - b.bottom())       < kValueEpsilon
-        && std::abs(a.volume()       - b.volume())       < kValueEpsilon;
+        && std::abs(a.volume()       - b.volume())       < kValueEpsilon
+        // A changed conversion is a change, even with identical prices
+        // (e.g. a provisional row recomputed to the same rounded value).
+        && a.fxCurrency() == b.fxCurrency()
+        && a.fxRateDate() == b.fxRateDate();
+}
+
+// NULL for "not converted" instead of an empty string, so that SQL
+// (fx_currency IS NULL) and the rows written before Database 1.7.0 agree.
+QVariant nullIfEmpty(const QString& text)
+{
+    return text.isEmpty() ? QVariant() : QVariant(text);
+}
+
+QVariant nullIfInvalid(const QDate& date)
+{
+    return date.isValid() ? QVariant(date.toString(Qt::ISODate)) : QVariant();
 }
 
 } // namespace
@@ -34,7 +50,7 @@ bool valuesEqual(const DailyValuesObject& a, const DailyValuesObject& b)
 
 DailyValuesObject DailyValuesRepository::fromQuery(const QSqlQuery& sqlQuery) const
 {
-    return DailyValuesObject(
+    DailyValuesObject dailyValues(
         sqlQuery.value("share_guid").toString(),
         QDate::fromString(sqlQuery.value("date").toString(), Qt::ISODate),
         sqlQuery.value("opening").toDouble(),
@@ -43,6 +59,13 @@ DailyValuesObject DailyValuesRepository::fromQuery(const QSqlQuery& sqlQuery) co
         sqlQuery.value("bottom").toDouble(),
         sqlQuery.value("volume").toDouble()
     );
+    // NULL (rows before Database 1.7.0, EUR sources) reads as "not converted".
+    const QString fxCurrency = sqlQuery.value("fx_currency").toString();
+    if (!fxCurrency.isEmpty())
+        dailyValues.setFxConversion(
+            fxCurrency,
+            QDate::fromString(sqlQuery.value("fx_rate_date").toString(), Qt::ISODate));
+    return dailyValues;
 }
 
 // ── Create / Update ───────────────────────────────────────────────────────────
@@ -53,9 +76,11 @@ bool DailyValuesRepository::upsert(const DailyValuesObject& dailyValues)
     QSqlQuery sqlQuery(QSqlDatabase::database("spm_main"));
     sqlQuery.prepare(R"(
         INSERT OR REPLACE INTO daily_values
-            (share_guid, date, opening, closing, top, bottom, volume)
+            (share_guid, date, opening, closing, top, bottom, volume,
+             fx_currency, fx_rate_date)
         VALUES
-            (:share_guid, :date, :opening, :closing, :top, :bottom, :volume)
+            (:share_guid, :date, :opening, :closing, :top, :bottom, :volume,
+             :fx_currency, :fx_rate_date)
     )");
 
     sqlQuery.bindValue(":share_guid", dailyValues.shareGuid());
@@ -65,6 +90,10 @@ bool DailyValuesRepository::upsert(const DailyValuesObject& dailyValues)
     sqlQuery.bindValue(":top",        dailyValues.top());
     sqlQuery.bindValue(":bottom",     dailyValues.bottom());
     sqlQuery.bindValue(":volume",     dailyValues.volume());
+    sqlQuery.bindValue(":fx_currency",  nullIfEmpty(dailyValues.fxCurrency()));
+    sqlQuery.bindValue(":fx_rate_date", dailyValues.isConverted()
+                                            ? nullIfInvalid(dailyValues.fxRateDate())
+                                            : QVariant());
 
     if (!sqlQuery.exec()) {
         m_lastError = sqlQuery.lastError();
@@ -169,6 +198,31 @@ DailyValuesObject DailyValuesRepository::findByShareAndDate(
         return DailyValuesObject{};
     }
     return fromQuery(sqlQuery);
+}
+
+QList<DailyValuesObject> DailyValuesRepository::findProvisional(const QString& shareGuid) const
+{
+    QList<DailyValuesObject> result;
+    QSqlQuery sqlQuery(QSqlDatabase::database("spm_main"));
+    // ISO dates compare correctly as text.
+    sqlQuery.prepare(R"(
+        SELECT * FROM daily_values
+        WHERE share_guid = :sg
+          AND fx_currency IS NOT NULL
+          AND fx_rate_date IS NOT NULL
+          AND fx_rate_date < date
+        ORDER BY date ASC
+    )");
+    sqlQuery.bindValue(":sg", shareGuid);
+
+    if (!sqlQuery.exec()) {
+        m_lastError = sqlQuery.lastError();
+        qWarning() << "[DailyValuesRepository] findProvisional failed:" << m_lastError.text();
+        return result;
+    }
+    while (sqlQuery.next())
+        result.append(fromQuery(sqlQuery));
+    return result;
 }
 
 QDate DailyValuesRepository::latestDate(const QString& shareGuid) const
