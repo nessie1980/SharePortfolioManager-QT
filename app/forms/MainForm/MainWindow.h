@@ -35,13 +35,17 @@
 #include "../../utils/SplitAudit.h"
 #include "../../utils/TickerCatalog.h"
 #include "../../core/Database.h"          // DepotNumberMigrationReport
+#include "../../models/DailyValuesObject.h"
 
+#include <QDate>
 #include <QList>
+#include <QMap>
 #include <QQueue>
 
 class QNetworkAccessManager;
 class EodhdUserStatusQuery;
 class EodhdExchangeListQuery;
+class FxRateQuery;
 
 /**
  * @brief Main application window.
@@ -815,6 +819,65 @@ private:
      */
     void finaliseRefresh();
 
+    // ── Tageswerte in Fremdwährung (v1.42.0) ──────────────────────────────
+    //
+    // Liefert die Tageswerte-Quelle in einer Fremdwährung
+    // (ShareObject::dailyValuesCurrency()), werden die Tageswerte vor dem
+    // Speichern in EUR umgerechnet. Fehlen dafür Devisenkurse in fx_rates,
+    // holt m_fxRateQuery sie zuerst (1 Abruf, höchstens einmal je Währung
+    // und Lauf). Siehe ARCHITECTURE.md, "Tageswerte in Fremdwährung".
+
+    /// Tageswerte in EUR speichern und melden (Weg wie bis v1.41.x).
+    void storeEuroDailyValues(const QList<DailyValuesObject>& values);
+
+    /**
+     * @brief Tageswerte in Fremdwährung: Devisenkurse prüfen, ggf. holen,
+     * dann completeForeignDailyValues(). Schliesst den Tageswerte-Schritt
+     * selbst ab (finishDailyValuesStep() / failDailyValuesStep()).
+     */
+    void processForeignDailyValues(const QList<DailyValuesObject>& delivered);
+
+    /// Umrechnen, speichern, vorläufige Zeilen nachrechnen, Schritt abschliessen.
+    void completeForeignDailyValues(const QList<DailyValuesObject>& delivered);
+
+    /// Vorläufig umgerechnete Zeilen mit dem genauen Kurs nachrechnen; Anzahl oder -1.
+    int recomputeProvisionalDailyValues(const QString& shareGuid);
+
+    /// Antwort von m_fxRateQuery.
+    void onFxRatesFetched(bool ok, const QString& baseCurrency,
+                          const QMap<QDate, double>& rates,
+                          const ParserLib::ParserInfoState& state);
+
+    /// Gemeinsamer Abschluss eines erfolgreichen Tageswerte-Schritts (Split-Prüfung, Weiterschalten).
+    void finishDailyValuesStep();
+
+    /// Tageswerte-Schritt mit Fehler beenden ("Alle aktualisieren" bricht ab).
+    void failDailyValuesStep(const QString& message);
+
+    /**
+     * @brief Leere Tageswerte-Währung bestehender EODHD-Papiere aus der
+     * Ticker-Liste setzen und ins Status-Log schreiben (W8, v1.42.0).
+     *
+     * Läuft beim Öffnen eines Portfolios (aus checkTickerListAtStartup())
+     * und nach dem Dialog "API-Einstellungen" (die Ticker-Liste kann sich
+     * dort geändert haben). Papiere, deren Währung die Liste nicht kennt,
+     * werden nur gemeldet. Siehe DailyValuesCurrency::assignMissing().
+     */
+    void assignDailyValuesCurrencies();
+
+    /**
+     * @brief Tageswerte eines Papiers vollständig neu abrufen (W5, v1.42.0).
+     *
+     * Aus "Aktie editieren" (Häkchen "Tageswerte beim Speichern neu
+     * abrufen"): Abruf ab dem frühesten Datum statt ab dem letzten
+     * gespeicherten Tag; die gelieferten Tage werden überschrieben (bei
+     * Fremdwährung umgerechnet), ältere bleiben und werden gemeldet.
+     */
+    Q_INVOKABLE void refetchDailyValues(const QString& shareGuid);   // Q_INVOKABLE für die Tests
+
+    /// Nach einem vollständigen Neuabruf: ältere, nicht umgerechnete Zeilen melden (W5).
+    void reportUnconvertedOlderDailyValues(const QList<DailyValuesObject>& delivered);
+
     /**
      * @brief Play the configured "Aktualisierung erfolgreich"-Sound (Feature 21.07.2026).
      *
@@ -1281,6 +1344,22 @@ private:
 
     /// Abfrage der EODHD-Börsenliste (v1.39.0), in initialize() angelegt.
     EodhdExchangeListQuery* m_exchangeListQuery = nullptr;
+
+    /// Devisenkurse für Tageswerte in Fremdwährung (v1.42.0), in initialize() angelegt.
+    FxRateQuery*             m_fxRateQuery = nullptr;
+    /// Tageswerte von m_refreshShare, die auf die Devisenkurse warten (v1.42.0).
+    QList<DailyValuesObject> m_fxPendingValues;
+    /// true, solange m_fxRateQuery für m_refreshShare läuft (v1.42.0).
+    bool                     m_fxWaiting = false;
+    /// Erster angefragter Tag der laufenden Devisenabfrage (v1.42.0).
+    QDate                    m_fxRequestedFrom;
+    /// Laufender Abruf holt die ganze Historie (refetchDailyValues(), v1.42.0).
+    bool                     m_refetchFullHistory = false;
+    /// Basiswährungen, deren Kurse im laufenden Aktualisierungslauf schon
+    /// geholt wurden, mit dem Tag, ab dem angefragt wurde — je Währung
+    /// höchstens ein Abruf je Lauf, solange kein früherer Tag gebraucht
+    /// wird (v1.42.0).
+    QMap<QString, QDate>     m_fxFetchedInRun;
 
     /// Starthinweis Ticker-Liste wartet auf das Kontingent (v1.37.0).
     bool                    m_tickerHintPending = false;

@@ -101,9 +101,15 @@ set(APP_SOURCES
     utils/CurrencyConverter.h
     utils/TickerCatalog.h
     utils/TickerCatalog.cpp
+    # Tageswerte-Währung aus der Ticker-Liste (v1.42.0).
+    utils/DailyValuesCurrency.h
+    utils/DailyValuesCurrency.cpp
     # EODHD-Abrufe der Ticker-Liste (v1.37.0): Nutzerstatus und Such-Lauf.
     utils/EodhdUserStatusQuery.h
     utils/EodhdUserStatusQuery.cpp
+    # Devisenkurse für Tageswerte in Fremdwährung (v1.42.0).
+    utils/FxRateQuery.h
+    utils/FxRateQuery.cpp
     utils/TickerListUpdater.h
     utils/TickerListUpdater.cpp
     # EODHD-Börsenliste (v1.39.0): Datei eodhd-exchanges.json und Abruf.

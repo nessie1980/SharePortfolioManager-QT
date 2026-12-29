@@ -111,6 +111,25 @@ private slots:
 
     // ── symbolState ───────────────────────────────────────────────────────
 
+    void test_currencyOf_listedSymbol_caseInsensitive()
+    {
+        // Echte Liste IE00B4L5Y983 (15.12.2026): zwei Handelslinien an der LSE.
+        const QList<ShareTicker> list = { t("XETRA", "EUNL", "EUR"),
+                                          t("LSE", "IWDA", "USD"),
+                                          t("LSE", "SWDA", "GBX") };
+        QCOMPARE(TickerCatalog::currencyOf(list, QStringLiteral("SWDA.LSE")), QStringLiteral("GBX"));
+        QCOMPARE(TickerCatalog::currencyOf(list, QStringLiteral("iwda.lse")), QStringLiteral("USD"));
+        QCOMPARE(TickerCatalog::currencyOf(list, QStringLiteral("EUNL.XETRA")), QStringLiteral("EUR"));
+    }
+
+    void test_currencyOf_notListedOrEmpty()
+    {
+        const QList<ShareTicker> list = { t("XETRA", "EUNL", "EUR"), t("US", "XYZ", "") };
+        QVERIFY(TickerCatalog::currencyOf(list, QStringLiteral("EUNL.F")).isEmpty());
+        QVERIFY(TickerCatalog::currencyOf(list, QStringLiteral("XYZ.US")).isEmpty());
+        QVERIFY(TickerCatalog::currencyOf({}, QStringLiteral("EUNL.XETRA")).isEmpty());
+    }
+
     void test_symbolState_allCases()
     {
         const QList<ShareTicker> list = etf();

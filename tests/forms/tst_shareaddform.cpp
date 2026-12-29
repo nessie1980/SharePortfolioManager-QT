@@ -129,6 +129,9 @@ public:
     bool     dailyValuesUsesOwnUrl() const override { return m_dailyOwnUrl; }
     QString  dailyValuesSymbol()const override { return m_dailyOwnUrl ? QString() : m_dailySymbol; }
     QString  dailyValuesExtra() const override { return m_dailyOwnUrl ? QString() : m_dailyExtra; }
+    /// Währung der Tageswerte aus dem Dialog (v1.42.0).
+    QString  dailyCurrencyToReturn;
+    QString  dailyValuesCurrency() const override { return dailyCurrencyToReturn; }
     QDateTime buyDateTime()     const override { return m_buyDateTime; }
     QString  depotNumber()      const override { return m_depotNr; }
     QString  orderNumber()      const override { return m_orderNr; }
@@ -1036,14 +1039,21 @@ private slots:
         QCOMPARE(ShareTickerRepository().findByIsin(QStringLiteral("EODHD"),
                                                     QStringLiteral("IE00B4L5Y983")).size(), 3);
 
-        // Fremdwährung wählen: Warnung, gewählt bleibt gewählt.
+        // Fremdwährung wählen: Hinweis auf die Umrechnung (v1.42.0, vorher
+        // eine Warnung), gewählt bleibt gewählt; die Währung kommt aus der
+        // Liste, die Auswahl der Währung ist gesperrt.
         combo->setCurrentIndex(2);
         emit combo->activated(2);
         QCOMPARE(dlg.dailyValuesSymbol(), QStringLiteral("IWDA.LSE"));
         QVERIFY2(daily->tickerStatusText().contains(
-                     QStringLiteral("Achtung: Ticker liefert USD, keine Umrechnung in EUR.")),
+                     QStringLiteral("Ticker liefert USD — die Tageswerte werden beim Abruf in "
+                                    "EUR umgerechnet.")),
                  qPrintable(daily->tickerStatusText()));
         QVERIFY(daily->isComplete());
+        QCOMPARE(daily->dailyCurrency(), QStringLiteral("USD"));
+        auto* currencyCombo = daily->currencyRow()->findChild<QComboBox*>(QStringLiteral("currencyCombo"));
+        QVERIFY(currencyCombo);
+        QVERIFY(!currencyCombo->isEnabled());
         AppSettings::instance().setApiKeyEodhd(QString());
     }
 

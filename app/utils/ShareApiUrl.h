@@ -597,6 +597,46 @@ inline Result buildDailyValuesUrl(const ShareObject& share,
 }
 
 /**
+ * @brief EODHD symbol of the exchange rate EUR → @p baseCurrency (v1.42.0),
+ * e.g. "EURUSD.FOREX". The rate is units of @p baseCurrency per 1 EUR.
+ */
+inline QString fxRateSymbol(const QString& baseCurrency)
+{
+    return QStringLiteral("EUR%1.FOREX").arg(baseCurrency.trimmed().toUpper());
+}
+
+/**
+ * @brief Request URL for the EODHD exchange rates EUR → @p baseCurrency
+ * from @p from on (v1.42.0, Tageswerte in Fremdwährung).
+ *
+ * Uses the EODHD daily-values template of "API-Einstellungen", so a changed
+ * host or parameter applies to the exchange rates as well; an exchange rate
+ * answers exactly like a share's daily values (same endpoint, same JSON).
+ * If the template asks for something an exchange rate does not have
+ * ({ZUSATZ}, {ISIN}, {WKN}), the built-in template is used instead.
+ *
+ * @param baseCurrency  Base currency (USD, GBP; never a sub-unit like GBX).
+ * @param from          First day wanted ({VON}).
+ * @param today         Reference day ({BIS}).
+ */
+inline Result buildFxRatesUrl(const QString& baseCurrency, const QDate& from,
+                              const QDate& today)
+{
+    constexpr ShareParsingType type = ShareParsingType::ApiEodhd;
+
+    QString tmpl = effectiveTemplate(type, Usage::DailyValues);
+    const QStringList used = placeholdersIn(tmpl);
+    if (used.contains(QStringLiteral("ZUSATZ")) || used.contains(QStringLiteral("ISIN"))
+        || used.contains(QStringLiteral("WKN")))
+        tmpl = defaultTemplate(type, Usage::DailyValues);
+
+    ShareObject rate;
+    rate.setDailyValuesParsingType(type);
+    rate.setDailyValuesSymbol(fxRateSymbol(baseCurrency));
+    return fillTemplate(type, Usage::DailyValues, tmpl, rate, from, today);
+}
+
+/**
  * @brief Check the "Kürzel"/"Zusatz" input of a share dialog in template
  * mode; returns an error text, empty if fine.
  *

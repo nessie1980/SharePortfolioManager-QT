@@ -7,6 +7,7 @@
 #include "../utils/ExchangeCatalog.h"
 #include "../utils/TickerCatalog.h"
 #include "../utils/TickerListUpdater.h"
+#include "../utils/CurrencyConverter.h"
 #include "../repositories/ShareTickerRepository.h"
 #include "../config/AppSettings.h"
 #include "../IconProvider.h"
@@ -172,6 +173,35 @@ DataSourceEditor::DataSourceEditor(ShareApiUrl::Usage usage,
     tickerLayout->addWidget(m_tickerTestButton, 0);
     tickerLayout->addWidget(m_tickerStatus, 1);
     m_tickerRow->setVisible(false);
+
+    // ── Zeile 6: Währung der Tageswerte (v1.42.0) ─────────────────────────
+    if (m_usage == ShareApiUrl::Usage::DailyValues) {
+        m_currencyRow = new QWidget(parentWidget);
+        m_currencyRow->setObjectName(QStringLiteral("currencyRow"));
+        auto* currencyLayout = new QHBoxLayout(m_currencyRow);
+        currencyLayout->setContentsMargins(0, 0, 0, 0);
+        currencyLayout->setSpacing(6);
+        m_currencyCombo = new QComboBox(m_currencyRow);
+        m_currencyCombo->setObjectName(QStringLiteral("currencyCombo"));
+        m_currencyCombo->setEditable(true);
+        m_currencyCombo->setInsertPolicy(QComboBox::NoInsert);
+        m_currencyCombo->addItems({ QStringLiteral("EUR"), QStringLiteral("USD"),
+                                    QStringLiteral("GBP"), QStringLiteral("GBX"),
+                                    QStringLiteral("CHF"), QStringLiteral("JPY"),
+                                    QStringLiteral("CAD"), QStringLiteral("AUD"),
+                                    QStringLiteral("DKK"), QStringLiteral("NOK"),
+                                    QStringLiteral("SEK") });
+        m_currencyCombo->setToolTip(tr("Währung, in der die Quelle die Tageswerte liefert. "
+                                       "Alles außer EUR wird beim Abruf mit dem Devisenkurs "
+                                       "des Tages in EUR umgerechnet."));
+        m_currencyHint = new QLabel(m_currencyRow);
+        m_currencyHint->setObjectName(QStringLiteral("currencyHint"));
+        m_currencyHint->setWordWrap(true);
+        currencyLayout->addWidget(m_currencyCombo, 0);
+        currencyLayout->addWidget(m_currencyHint, 1);
+        connect(m_currencyCombo, &QComboBox::currentTextChanged,
+                this, [this](const QString&) { updateCurrencyRow(); emit changed(); });
+    }
 
     connect(m_tickerCombo, QOverload<int>::of(&QComboBox::activated),
             this, &DataSourceEditor::onTickerChosen);
@@ -421,6 +451,7 @@ void DataSourceEditor::refresh(bool prefill)
     m_suggestionRow->setVisible(showSuggestion);
 
     updateTickerUi();
+    updateCurrencyRow();
 
     m_refreshing = false;
     emit changed();
@@ -451,6 +482,79 @@ QString DataSourceEditor::previewUrl() const
 }
 
 // ── Ticker-Auswahl EODHD (v1.38.0) ────────────────────────────────────────────
+
+// ── Währung der Tageswerte (v1.42.0) ──────────────────────────────────────────
+
+namespace {
+
+// Speicherform wie DailyValuesCurrency::storedForm() (EUR = leer) — hier
+// ohne dessen .cpp, damit die Dialog-Tests keine Repositorys mehr brauchen.
+QString storedCurrency(const QString& currency)
+{
+    const QString code = currency.trimmed();
+    return CurrencyConverter::isEuro(code) ? QString() : code;
+}
+
+} // namespace
+
+QString DataSourceEditor::listedCurrency() const
+{
+    return TickerCatalog::currencyOf(m_tickers, m_symbolEdit->text().trimmed());
+}
+
+QString DataSourceEditor::dailyCurrency() const
+{
+    if (!m_currencyCombo)
+        return {};
+    if (isTickerMode()) {
+        const QString listed = listedCurrency();
+        if (!listed.isEmpty())
+            return storedCurrency(listed);
+    }
+    return storedCurrency(m_currencyCombo->currentText());
+}
+
+void DataSourceEditor::setDailyCurrency(const QString& currency)
+{
+    if (!m_currencyCombo)
+        return;
+    const QString code = currency.trimmed().isEmpty() ? QStringLiteral("EUR") : currency.trimmed();
+    const int index = m_currencyCombo->findText(code);
+    if (index >= 0)
+        m_currencyCombo->setCurrentIndex(index);
+    else
+        m_currencyCombo->setEditText(code);
+    updateCurrencyRow();
+}
+
+void DataSourceEditor::updateCurrencyRow()
+{
+    if (!m_currencyCombo)
+        return;
+
+    const bool    fromList = isTickerMode();
+    const QString listed   = fromList ? listedCurrency() : QString();
+    m_currencyCombo->setEnabled(!fromList || listed.isEmpty());
+
+    QString hint;
+    int     color = 1;
+    if (fromList && !listed.isEmpty()) {
+        hint = tr("aus der Ticker-Liste: %1").arg(listed);
+    } else {
+        const QString code = m_currencyCombo->currentText().trimmed();
+        if (CurrencyConverter::isEuro(code)) {
+            hint = tr("keine Umrechnung");
+        } else if (CurrencyConverter::unitOf(code).isValid()) {
+            hint = tr("wird beim Abruf in EUR umgerechnet");
+        } else {
+            hint = tr("unbekannte Währung — bitte einen dreistelligen Code wie USD angeben");
+            color = 3;
+        }
+    }
+    m_currencyHint->setText(hint);
+    m_currencyHint->setStyleSheet(QStringLiteral("color: %1;")
+                                      .arg(AppSettings::instance().logColorAt(color).name()));
+}
 
 bool DataSourceEditor::isTickerMode() const
 {
@@ -558,9 +662,17 @@ void DataSourceEditor::updateTickerUi()
     } else if (symbolState == TickerCatalog::SymbolState::InList) {
         const ShareTicker& chosen = m_tickers.at(TickerCatalog::indexOfSymbol(m_tickers, symbol));
         if (!chosen.isEuro()) {
-            state = tr("Achtung: Ticker liefert %1, keine Umrechnung in EUR.")
-                        .arg(chosen.currency.isEmpty() ? tr("keine EUR") : chosen.currency);
-            color = 3;
+            // v1.42.0: bekannte Fremdwährung wird beim Abruf umgerechnet —
+            // nur noch ein Hinweis; unbekannt bleibt eine Warnung.
+            if (CurrencyConverter::unitOf(chosen.currency).isValid()) {
+                state = tr("Ticker liefert %1 — die Tageswerte werden beim Abruf in EUR "
+                           "umgerechnet.").arg(chosen.currency.trimmed());
+            } else {
+                state = tr("Achtung: Ticker liefert %1 — keine Umrechnung in EUR möglich.")
+                            .arg(chosen.currency.isEmpty() ? tr("keine bekannte Währung")
+                                                           : chosen.currency);
+                color = 3;
+            }
         }
     } else if (symbol.isEmpty()) {
         state = tr("Bitte einen Ticker wählen.");

@@ -10,10 +10,18 @@ qt_add_executable(tst_mainwindow tst_mainwindow.cpp
     ../../app/repositories/ShareTickerRepository.cpp
     ../../app/utils/TickerCatalog.h
     ../../app/utils/TickerCatalog.cpp
+    # Tageswerte-Währung aus der Ticker-Liste (v1.42.0).
+    ../../app/utils/DailyValuesCurrency.h
+    ../../app/utils/DailyValuesCurrency.cpp
     ../../app/utils/EodhdUserStatusQuery.h
     ../../app/utils/EodhdUserStatusQuery.cpp
     ../../app/utils/TickerListUpdater.h
     ../../app/utils/TickerListUpdater.cpp
+    # Tageswerte in Fremdwährung (v1.42.0): Devisenkurse abrufen und speichern.
+    ../../app/utils/FxRateQuery.h
+    ../../app/utils/FxRateQuery.cpp
+    ../../app/repositories/FxRateRepository.h
+    ../../app/repositories/FxRateRepository.cpp
     ../parser/FakeNetworkAccessManager.h
     ../parser/FakeNetworkAccessManager.cpp
     ../../app/forms/LoggerSettingsForm/LoggerSettingsForm.cpp
@@ -431,6 +439,9 @@ qt_add_executable(tst_shareaddform tst_shareaddform.cpp
     # Ticker-Auswahl EODHD im DataSourceEditor (v1.38.0)
     ../../app/repositories/ShareTickerRepository.cpp
     ../../app/utils/TickerCatalog.cpp
+    # Tageswerte-Währung aus der Ticker-Liste (v1.42.0).
+    ../../app/utils/DailyValuesCurrency.h
+    ../../app/utils/DailyValuesCurrency.cpp
     ../../app/utils/TickerListUpdater.cpp
     ../parser/FakeNetworkAccessManager.h
     ../parser/FakeNetworkAccessManager.cpp
@@ -528,6 +539,9 @@ qt_add_executable(tst_shareeditform tst_shareeditform.cpp
     # Ticker-Auswahl EODHD im DataSourceEditor (v1.38.0)
     ../../app/repositories/ShareTickerRepository.cpp
     ../../app/utils/TickerCatalog.cpp
+    # Tageswerte-Währung aus der Ticker-Liste (v1.42.0).
+    ../../app/utils/DailyValuesCurrency.h
+    ../../app/utils/DailyValuesCurrency.cpp
     ../../app/utils/TickerListUpdater.cpp
     ../parser/FakeNetworkAccessManager.h
     ../parser/FakeNetworkAccessManager.cpp
@@ -750,6 +764,9 @@ qt_add_executable(tst_apisettingsform tst_apisettingsform.cpp
     ../../app/repositories/ShareRepository.cpp
     ../../app/repositories/ShareTickerRepository.cpp
     ../../app/utils/TickerCatalog.cpp
+    # Tageswerte-Währung aus der Ticker-Liste (v1.42.0).
+    ../../app/utils/DailyValuesCurrency.h
+    ../../app/utils/DailyValuesCurrency.cpp
     ../../app/utils/EodhdUserStatusQuery.cpp
     ../../app/utils/TickerListUpdater.cpp
     # v1.39.0: Börsenliste und Sicherheitsabfrage beim Umstellen der Ticker.
@@ -1439,10 +1456,18 @@ qt_add_executable(tst_backupform tst_backupform.cpp
     ../../app/repositories/ShareTickerRepository.cpp
     ../../app/utils/TickerCatalog.h
     ../../app/utils/TickerCatalog.cpp
+    # Tageswerte-Währung aus der Ticker-Liste (v1.42.0).
+    ../../app/utils/DailyValuesCurrency.h
+    ../../app/utils/DailyValuesCurrency.cpp
     ../../app/utils/EodhdUserStatusQuery.h
     ../../app/utils/EodhdUserStatusQuery.cpp
     ../../app/utils/TickerListUpdater.h
     ../../app/utils/TickerListUpdater.cpp
+    # Tageswerte in Fremdwährung (v1.42.0): Devisenkurse abrufen und speichern.
+    ../../app/utils/FxRateQuery.h
+    ../../app/utils/FxRateQuery.cpp
+    ../../app/repositories/FxRateRepository.h
+    ../../app/repositories/FxRateRepository.cpp
     ../../app/forms/LoggerSettingsForm/LoggerSettingsForm.cpp
     ../../app/forms/SoundSettingsForm/SoundSettingsForm.cpp
     ../../app/forms/BackupSettingsForm/BackupSettingsForm.h

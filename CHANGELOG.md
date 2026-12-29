@@ -8,6 +8,35 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.42.0] - 2026-12-29
+
+Tageswerte in Fremdwährung (Schritt 2 von 3).
+
+### Added
+
+- **Tageswerte in Fremdwährung werden beim Abruf in EUR umgerechnet.**
+  Liefert die Quelle eines Papiers z. B. USD, holt der Abruf die nötigen
+  Devisenkurse von EODHD (`EURUSD.FOREX`, nur fehlende Tage, je Währung
+  höchstens ein Abruf je Lauf), rechnet mit dem Kurs desselben Tages um und
+  speichert EUR. Fehlt der Kurs des Tages, gilt der eines der fünf Tage
+  davor; solche Werte werden beim nächsten Abruf mit dem genauen Kurs
+  nachgerechnet. Ohne Kurs wird für das Papier nichts gespeichert.
+- **Währung der Tageswerte je Papier.** Bei einem EODHD-Ticker aus der
+  Ticker-Liste kommt sie aus der Liste (auch beim Umstellen im Reiter
+  EODHD); bei eigener URL oder anderer Quelle wird sie in der neuen Zeile
+  "Währung" der Aktien-Dialoge gewählt. Bestehende Papiere bekommen sie
+  beim Öffnen des Portfolios aus der Ticker-Liste; das Status-Log meldet
+  übernommene und unbekannte Währungen.
+- **"Tageswerte beim Speichern neu abrufen"** in "Aktie editieren": holt
+  die ganze Historie neu und überschreibt die gelieferten Tage; ältere,
+  nicht umgerechnete Tage werden gemeldet.
+
+### Changed
+
+- Die Ticker-Auswahl warnt bei einem Ticker in Fremdwährung nicht mehr,
+  sondern weist auf die Umrechnung hin (Warnung nur noch bei unbekannter
+  Währung).
+
 ## [1.41.3] - 2026-12-29
 
 Grundlage für Tageswerte in Fremdwährung (Schritt 1 von 3). Noch ohne

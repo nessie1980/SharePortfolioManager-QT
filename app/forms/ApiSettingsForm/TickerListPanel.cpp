@@ -10,6 +10,7 @@
 #include "../../utils/EodhdExchangeListQuery.h"
 #include "../../utils/ExchangeCatalog.h"
 #include "../../utils/IsinValidator.h"
+#include "../../utils/DailyValuesCurrency.h"
 #include "../../utils/ShareCalculator.h"
 #include "../../utils/ShareUpdateRules.h"
 #include "../../utils/TickerListUpdater.h"
@@ -583,10 +584,23 @@ int TickerListPanel::applyPendingChanges()
             || share.dailyValuesSymbol().compare(change.oldSymbol, Qt::CaseInsensitive) != 0)
             continue;
         share.setDailyValuesSymbol(change.newSymbol);
+        // Währung der Tageswerte geht mit dem Ticker (v1.42.0).
+        const QString oldCurrency = share.dailyValuesCurrency();
+        share.setDailyValuesCurrency(
+            DailyValuesCurrency::forSavedShare(share, share.dailyValuesCurrency()));
         if (!repo.update(share))
             return -1;
         m_runSummaries.append(tr("Ticker-Liste: %1 umgestellt von %2 auf %3.")
                                   .arg(change.name, change.oldSymbol, change.newSymbol));
+        if (share.dailyValuesCurrency() != oldCurrency) {
+            const auto shown = [](const QString& currency) {
+                return currency.isEmpty() ? QStringLiteral("EUR") : currency;
+            };
+            m_runSummaries.append(tr("Ticker-Liste: %1 — Währung der Tageswerte jetzt %2 "
+                                     "(vorher %3).")
+                                      .arg(change.name, shown(share.dailyValuesCurrency()),
+                                           shown(oldCurrency)));
+        }
         ++changed;
     }
     m_pending.clear();

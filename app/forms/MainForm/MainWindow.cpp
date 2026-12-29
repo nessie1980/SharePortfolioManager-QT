@@ -22,6 +22,10 @@
 #include "../../repositories/DailyValuesRepository.h"
 #include "../../repositories/ShareSplitRepository.h"
 #include "../../repositories/ShareTickerRepository.h"
+#include "../../repositories/FxRateRepository.h"
+#include "../../utils/CurrencyConverter.h"
+#include "../../utils/DailyValuesCurrency.h"
+#include "../../utils/FxRateQuery.h"
 #include "../../utils/EodhdUserStatusQuery.h"
 #include "../../utils/EodhdExchangeListQuery.h"
 #include "../../utils/ExchangeCatalog.h"
@@ -197,6 +201,12 @@ void MainWindow::initialize()
         : new EodhdUserStatusQuery(this);
     connect(m_eodhdStatusQuery, &EodhdUserStatusQuery::finished,
             this, &MainWindow::onEodhdStatusQueried);
+
+    // Devisenkurse für Tageswerte in Fremdwährung (v1.42.0), gleiche Test-Naht.
+    m_fxRateQuery = m_networkManagerForTesting
+        ? new FxRateQuery(m_networkManagerForTesting, this)
+        : new FxRateQuery(this);
+    connect(m_fxRateQuery, &FxRateQuery::finished, this, &MainWindow::onFxRatesFetched);
 
     // Börsenliste (v1.39.0), gleiche Test-Naht.
     m_exchangeListQuery = m_networkManagerForTesting
@@ -1169,6 +1179,106 @@ void MainWindow::openApiSettings(ShareParsingType source, bool startOpenTickerRu
     // Kontingent neu ins Status-Log (Nessies Vorgabe 15.12.2026).
     if (accepted || !summaries.isEmpty())
         queryEodhdStatus();
+
+    // Eine neu geladene Ticker-Liste kennt ggf. jetzt die Währung (v1.42.0).
+    if (portfolioOpen && !summaries.isEmpty())
+        assignDailyValuesCurrencies();
+}
+
+void MainWindow::refetchDailyValues(const QString& shareGuid)
+{
+    if (m_refreshInProgress || m_parserMarketValues.isBusy() || m_parserDailyValues.isBusy()) {
+        addStatusMessage(tr("Tageswerte neu abrufen: Es läuft bereits eine Aktualisierung — "
+                            "bitte danach erneut versuchen."), MessageType::Warning);
+        return;
+    }
+
+    const ShareObject share = ShareRepository().findByGuid(shareGuid);
+    if (!share.isValid())
+        return;
+    if (share.updateType() != ShareUpdateType::DailyValues
+        && share.updateType() != ShareUpdateType::Both) {
+        addStatusMessage(tr("Tageswerte neu abrufen: \"%1\" holt laut Update-Einstellung keine "
+                            "Tageswerte.").arg(share.name()), MessageType::Warning);
+        return;
+    }
+
+    addStatusMessage(tr("Tageswerte für \"%1\" werden vollständig neu abgerufen.").arg(share.name()),
+                     MessageType::Info);
+
+    m_updateAllFlag      = false;
+    m_fxFetchedInRun.clear();
+    m_refetchFullHistory = true;
+
+    m_actionRefresh->setEnabled(false);
+    m_actionRefreshAll->setEnabled(false);
+    m_actionAdd->setEnabled(false);
+    m_actionEdit->setEnabled(false);
+    m_actionDelete->setEnabled(false);
+
+    startRefreshForShare(share);
+}
+
+void MainWindow::reportUnconvertedOlderDailyValues(const QList<DailyValuesObject>& delivered)
+{
+    QDate firstDelivered;
+    for (const DailyValuesObject& value : delivered) {
+        if (!firstDelivered.isValid() || value.date() < firstDelivered)
+            firstDelivered = value.date();
+    }
+    if (!firstDelivered.isValid())
+        return;
+
+    int   count = 0;
+    QDate oldest, newest;
+    const QList<DailyValuesObject> stored = DailyValuesRepository().findByShare(m_refreshShare.guid());
+    for (const DailyValuesObject& value : stored) {
+        if (value.date() >= firstDelivered || value.isConverted())
+            continue;
+        ++count;
+        if (!oldest.isValid() || value.date() < oldest) oldest = value.date();
+        if (!newest.isValid() || value.date() > newest) newest = value.date();
+    }
+    if (count == 0)
+        return;
+
+    addStatusMessage(
+        tr("Tageswerte: \"%1\" — %2 ältere(r) Wert(e) vom %3 bis %4 hat die Quelle nicht mehr "
+           "geliefert; sie sind nicht umgerechnet und gelten weiter als EUR. Berechnungen für "
+           "diesen Zeitraum können deshalb falsch sein.")
+            .arg(m_refreshShare.name(), QString::number(count),
+                 oldest.toString(QStringLiteral("dd.MM.yyyy")),
+                 newest.toString(QStringLiteral("dd.MM.yyyy"))),
+        MessageType::Warning);
+}
+
+void MainWindow::assignDailyValuesCurrencies()
+{
+    if (!Database::instance().isOpen())
+        return;
+
+    const DailyValuesCurrency::AssignResult result = DailyValuesCurrency::assignMissing();
+    if (!result.assigned.isEmpty()) {
+        addStatusMessage(
+            tr("Währung der Tageswerte aus der Ticker-Liste übernommen: %1. Neue Tageswerte "
+               "werden ab jetzt in EUR umgerechnet; bereits gespeicherte stammen noch aus der "
+               "Zeit ohne Umrechnung und gelten weiter als EUR — bitte unter \"Aktie "
+               "editieren\" die Tageswerte neu abrufen.")
+                .arg(result.assigned.join(QStringLiteral(", "))),
+            MessageType::Warning);
+    }
+    if (!result.unknown.isEmpty()) {
+        addStatusMessage(
+            tr("Währung der Tageswerte unbekannt bei %1 Papier(en): %2 — sie gelten als EUR. "
+               "Bitte die Ticker-Liste aktualisieren (\"API-Einstellungen\", Reiter EODHD) "
+               "oder den Ticker unter \"Aktie editieren\" prüfen.")
+                .arg(QString::number(result.unknown.size()),
+                     result.unknown.join(QStringLiteral(", "))),
+            MessageType::Warning);
+    }
+    if (!result.ok)
+        addStatusMessage(tr("Währung der Tageswerte: Mindestens ein Papier konnte nicht "
+                            "gespeichert werden."), MessageType::Error);
 }
 
 void MainWindow::checkExchangeListAtStartup()
@@ -1384,6 +1494,10 @@ void MainWindow::checkTickerListAtStartup()
 {
     if (!Database::instance().isOpen())
         return;
+
+    // Währung der Tageswerte aus der Ticker-Liste (W8, v1.42.0) — vor der
+    // Übersicht, damit sie schon den neuen Stand sieht.
+    assignDailyValuesCurrencies();
 
     m_tickerHintPending  = false;
     m_tickerHintOverview = TickerListPanel::loadOverview();
@@ -2486,6 +2600,8 @@ void MainWindow::onEditShare()
     if (accepted) {
         addStatusMessage(tr("Aktie wurde gespeichert."), MessageType::Success);
         populatePortfolioTables();
+        if (dlg.refetchDailyValuesRequested())
+            refetchDailyValues(shareGuid);
     }
 }
 
@@ -3096,6 +3212,8 @@ void MainWindow::startRefreshForShare(const ShareObject& share)
     m_marketDone    = false;
     m_dailyDone     = false;
     m_errorOccurred = false;
+    m_fxWaiting     = false;
+    m_fxPendingValues.clear();
 
     // Bugfix 07.07.2026: set BEFORE selectShareRow() — see m_refreshInProgress
     // doc comment in MainWindow.h for why isBusy() alone isn't sufficient here.
@@ -3170,7 +3288,9 @@ void MainWindow::startRefreshForShare(const ShareObject& share)
             ShareApiSource::sourceFor(share.dailyValuesParsingType());
 
         DailyValuesRepository dvRepo;
-        const QDate latestDate = dvRepo.latestDate(share.guid());
+        // Vollständiger Neuabruf (v1.42.0): ohne letzten Tag, also ab dem
+        // frühesten Datum der Quelle.
+        const QDate latestDate = m_refetchFullHistory ? QDate() : dvRepo.latestDate(share.guid());
         const ShareApiUrl::Result daily =
             ShareApiUrl::buildDailyValuesUrl(share, latestDate, QDate::currentDate());
         const QString url = daily.url;
@@ -3241,6 +3361,7 @@ void MainWindow::onRefreshShare()
         return;
 
     m_updateAllFlag = false;
+    m_fxFetchedInRun.clear();
 
     // Disable actions while updating
     m_actionRefresh->setEnabled(false);
@@ -3275,6 +3396,7 @@ void MainWindow::onRefreshAll()
     }
 
     m_updateAllFlag = true;
+    m_fxFetchedInRun.clear();
 
     m_actionRefresh->setEnabled(false);
     m_actionRefreshAll->setEnabled(false);
@@ -3341,6 +3463,10 @@ void MainWindow::finaliseRefresh()
     m_updateAllFlag     = false;
     m_refreshInProgress = false;
     m_refreshQueue.clear();
+    m_fxWaiting         = false;
+    m_fxPendingValues.clear();
+    m_fxFetchedInRun.clear();
+    m_refetchFullHistory = false;
 
     m_marketValueProgress->setValue(0);
     m_dailyValuesProgress->setValue(0);
@@ -3696,7 +3822,9 @@ void MainWindow::onDailyValuesUpdated(const ParserLib::ParserInfoState& state)
 
     // ── Finished ──────────────────────────────────────────────────────────
     if (state.lastErrorCode == EC::Finished) {
-        if (m_dailyDone) return; // guard against double-firing
+        // guard against double-firing; m_fxWaiting: the step already
+        // continues with the exchange rates (v1.42.0)
+        if (m_dailyDone || m_fxWaiting) return;
 
         // Feature 21.07.2026: last_internet_update wurde bisher nur von
         // onMarketValuesUpdated() gesetzt — ein reiner DailyValues-Refresh
@@ -3712,72 +3840,322 @@ void MainWindow::onDailyValuesUpdated(const ParserLib::ParserInfoState& state)
 
         const QList<ParserLib::DailyValues>& dvList = state.dailyValuesList;
 
-        if (!dvList.isEmpty()) {
-            // Convert and upsert
-            QList<DailyValuesObject> objects;
-            objects.reserve(dvList.size());
-            for (const auto& dv : dvList) {
-                objects.append(DailyValuesObject(
-                    m_refreshShare.guid(),
-                    dv.date,
-                    dv.openingPrice,
-                    dv.closingPrice,
-                    dv.top,
-                    dv.bottom,
-                    dv.volume));
-            }
+        QList<DailyValuesObject> objects;
+        objects.reserve(dvList.size());
+        for (const auto& dv : dvList) {
+            objects.append(DailyValuesObject(
+                m_refreshShare.guid(),
+                dv.date,
+                dv.openingPrice,
+                dv.closingPrice,
+                dv.top,
+                dv.bottom,
+                dv.volume));
+        }
 
-            DailyValuesRepository dvRepo;
-            DailyValuesRepository::UpsertStats stats;
-            if (!dvRepo.upsertList(objects, &stats)) {
-                addStatusMessage(
-                    tr("Tageswerte: Speichern fehlgeschlagen für \"%1\": %2")
-                        .arg(m_refreshShare.name(), dvRepo.lastError().text()),
-                    MessageType::Error);
-            } else {
-                addStatusMessage(
-                    tr("Tageswerte aktualisiert: %1 — %2 Einträge geholt "
-                       "(Eingefügt: %3 / Aktualisiert: %4 / Unverändert: %5)")
-                        .arg(m_refreshShare.name())
-                        .arg(stats.fetched)
-                        .arg(stats.inserted)
-                        .arg(stats.updated)
-                        .arg(stats.unchanged),
-                    MessageType::Success);
-            }
+        // Tageswerte in Fremdwährung (v1.42.0): erst umrechnen, dann
+        // speichern. Der Schritt schliesst sich dort selbst ab, ggf. erst
+        // nach dem Abruf der Devisenkurse.
+        if (!CurrencyConverter::isEuro(m_refreshShare.dailyValuesCurrency())) {
+            processForeignDailyValues(objects);
+            return;
+        }
 
-            m_dailyValuesStateLabel->setText(
-                tr("Tageswerte: %1 Einträge").arg(dvList.size()));
-        } else {
+        storeEuroDailyValues(objects);
+        finishDailyValuesStep();
+    }
+}
+
+// ── Tageswerte: Speichern und Abschluss (v1.42.0 aus onDailyValuesUpdated()) ──
+
+void MainWindow::storeEuroDailyValues(const QList<DailyValuesObject>& objects)
+{
+    if (objects.isEmpty()) {
+        addStatusMessage(
+            tr("Tageswerte: Keine neuen Einträge für \"%1\"")
+                .arg(m_refreshShare.name()),
+            MessageType::Info);
+        return;
+    }
+
+    DailyValuesRepository dvRepo;
+    DailyValuesRepository::UpsertStats stats;
+    if (!dvRepo.upsertList(objects, &stats)) {
+        addStatusMessage(
+            tr("Tageswerte: Speichern fehlgeschlagen für \"%1\": %2")
+                .arg(m_refreshShare.name(), dvRepo.lastError().text()),
+            MessageType::Error);
+    } else {
+        addStatusMessage(
+            tr("Tageswerte aktualisiert: %1 — %2 Einträge geholt "
+               "(Eingefügt: %3 / Aktualisiert: %4 / Unverändert: %5)")
+                .arg(m_refreshShare.name())
+                .arg(stats.fetched)
+                .arg(stats.inserted)
+                .arg(stats.updated)
+                .arg(stats.unchanged),
+            MessageType::Success);
+    }
+
+    m_dailyValuesStateLabel->setText(
+        tr("Tageswerte: %1 Einträge").arg(objects.size()));
+}
+
+void MainWindow::finishDailyValuesStep()
+{
+    // Phase 4 der Aktiensplit-Behandlung (siehe ARCHITECTURE.md, "Offene
+    // Punkte"): nach jedem Tageswert-Abruf erneut prüfen, ob der
+    // gespeicherte prices_adjusted-Zustand der Splits dieser Aktie noch
+    // zur (jetzt ggf. frisch aktualisierten) Kurshistorie passt. Läuft
+    // unabhängig davon, ob der Abruf neue Zeilen brachte — siehe
+    // refreshSplitAuditWarningsForShare(). Schreibt nichts in die
+    // Datenbank; die eigentliche Korrektur bleibt dem ShareSplitsForm
+    // überlassen.
+    const int splitIssues = refreshSplitAuditWarningsForShare(
+        m_refreshShare.guid(), m_refreshShare.name(), m_refreshShare.wkn());
+    if (splitIssues > 0) {
+        addStatusMessage(
+            tr("Tageswerte: \"%1\" — %2 auffällige(r) Split(s) erkannt, "
+               "bitte im Split-Dialog prüfen.")
+                .arg(m_refreshShare.name())
+                .arg(splitIssues),
+            MessageType::Warning);
+    }
+
+    m_dailyDone = true;
+    if (m_marketDone)
+        onRefreshShareFinished();
+}
+
+void MainWindow::failDailyValuesStep(const QString& message)
+{
+    addStatusMessage(message, MessageType::Error);
+    m_fxWaiting = false;
+    m_fxPendingValues.clear();
+    m_dailyDone     = true;
+    m_errorOccurred = true; // signals onRefreshShareFinished() to stop the queue
+
+    // Let the market parser finish on its own — do not cancel it
+    if (m_marketDone)
+        onRefreshShareFinished();
+}
+
+// ── Tageswerte in Fremdwährung (v1.42.0) ──────────────────────────────────────
+
+namespace {
+
+/// Erster und letzter Tag, für den Devisenkurse gebraucht werden: die
+/// gelieferten Tageswerte und die noch vorläufig umgerechneten Zeilen.
+void neededFxRange(const QList<DailyValuesObject>& delivered,
+                   const QList<DailyValuesObject>& provisional,
+                   QDate* first, QDate* last)
+{
+    QDate lo, hi;
+    auto take = [&](const QDate& day) {
+        if (!day.isValid())
+            return;
+        if (!lo.isValid() || day < lo) lo = day;
+        if (!hi.isValid() || day > hi) hi = day;
+    };
+    for (const DailyValuesObject& value : delivered)
+        take(value.date());
+    for (const DailyValuesObject& value : provisional)
+        take(value.date());
+    *first = lo;
+    *last  = hi;
+}
+
+} // namespace
+
+void MainWindow::processForeignDailyValues(const QList<DailyValuesObject>& delivered)
+{
+    const QString currency = m_refreshShare.dailyValuesCurrency().trimmed();
+    const CurrencyConverter::Unit unit = CurrencyConverter::unitOf(currency);
+    if (!unit.isValid()) {
+        failDailyValuesStep(tr("Tageswerte: \"%1\" — %2").arg(
+            m_refreshShare.name(),
+            CurrencyConverter::convertDailyValues(delivered, currency, {}).errorText));
+        return;
+    }
+
+    const QList<DailyValuesObject> provisional =
+        DailyValuesRepository().findProvisional(m_refreshShare.guid());
+    if (delivered.isEmpty() && provisional.isEmpty()) {
+        storeEuroDailyValues({});   // "Keine neuen Einträge"
+        finishDailyValuesStep();
+        return;
+    }
+
+    QDate first, last;
+    neededFxRange(delivered, provisional, &first, &last);
+    const QDate from = CurrencyConverter::rateRangeStart(first);
+
+    const QString provider = FxRateRepository::providerEodhd();
+    FxRateRepository fxRepo;
+    const QDate earliest = fxRepo.earliestDate(provider, unit.baseCurrency);
+    const QDate latest   = fxRepo.latestDate(provider, unit.baseCurrency);
+    const bool covered   = earliest.isValid() && earliest <= from && latest >= last;
+
+    // Schon abgedeckt, oder in diesem Lauf schon ab diesem Tag (oder
+    // früher) angefragt: mehr liefert der Anbieter heute nicht, also ohne
+    // Abruf umrechnen. Fehlt dann ein Kurs, greift der Rückblick bzw. die
+    // Fehlermeldung des Umrechners. Braucht eine weitere Aktie Kurse vor dem
+    // damals angefragten Tag (längere Historie), wird trotzdem geholt.
+    const auto fetched = m_fxFetchedInRun.constFind(unit.baseCurrency);
+    const bool fetchedInRun = fetched != m_fxFetchedInRun.constEnd() && fetched.value() <= from;
+    if (covered || fetchedInRun) {
+        completeForeignDailyValues(delivered);
+        return;
+    }
+
+    // Nur holen, was fehlt: ab dem letzten gespeicherten Tag, ausser die
+    // gespeicherten Kurse beginnen zu spät (neue Aktie mit älterer Historie).
+    const QDate fetchFrom = (!earliest.isValid() || earliest > from) ? from : latest;
+    const ShareApiUrl::Result url =
+        ShareApiUrl::buildFxRatesUrl(unit.baseCurrency, fetchFrom, QDate::currentDate());
+    const ShareApiSource::Source source = ShareApiSource::sourceFor(ShareParsingType::ApiEodhd);
+
+    if (!url.ok()) {
+        failDailyValuesStep(tr("Devisenkurse EUR/%1: %2 (\"%3\")")
+                                .arg(unit.baseCurrency, url.error, m_refreshShare.name()));
+        return;
+    }
+    if (source.apiKey.isEmpty()) {
+        failDailyValuesStep(
+            tr("Devisenkurse EUR/%1: Kein API-Schlüssel für %2 hinterlegt — bitte unter "
+               "\"API-Einstellung\" eintragen (\"%3\")")
+                .arg(unit.baseCurrency, source.displayName, m_refreshShare.name()));
+        return;
+    }
+
+    m_fxPendingValues = delivered;
+    m_fxWaiting       = true;
+    m_fxRequestedFrom = fetchFrom;
+    m_dailyValuesStateLabel->setText(tr("Tageswerte: Devisenkurse EUR/%1...").arg(unit.baseCurrency));
+    if (!m_fxRateQuery->start(QUrl(url.url), source.apiKey, source.apiKeyQueryName,
+                              unit.baseCurrency)) {
+        failDailyValuesStep(tr("Devisenkurse EUR/%1: Abruf konnte nicht gestartet werden (\"%2\")")
+                                .arg(unit.baseCurrency, m_refreshShare.name()));
+    }
+}
+
+void MainWindow::onFxRatesFetched(bool ok, const QString& baseCurrency,
+                                  const QMap<QDate, double>& rates,
+                                  const ParserLib::ParserInfoState& state)
+{
+    if (!m_fxWaiting)
+        return;   // gehört zu keinem laufenden Tageswerte-Schritt
+    m_fxWaiting = false;
+
+    if (!ok) {
+        failDailyValuesStep(describeFetchError(tr("Devisenkurse EUR/%1").arg(baseCurrency),
+                                               m_refreshShare.name(), state));
+        return;
+    }
+
+    m_fxFetchedInRun.insert(baseCurrency, m_fxRequestedFrom);
+    if (FxRateRepository().upsertRates(FxRateRepository::providerEodhd(), baseCurrency, rates) < 0) {
+        failDailyValuesStep(tr("Devisenkurse EUR/%1: Speichern fehlgeschlagen (\"%2\")")
+                                .arg(baseCurrency, m_refreshShare.name()));
+        return;
+    }
+    addStatusMessage(tr("Devisenkurse EUR/%1: %2 Kurs(e) geholt").arg(baseCurrency, QString::number(rates.size())),
+                     MessageType::Info);
+
+    const QList<DailyValuesObject> delivered = m_fxPendingValues;
+    m_fxPendingValues.clear();
+    completeForeignDailyValues(delivered);
+}
+
+void MainWindow::completeForeignDailyValues(const QList<DailyValuesObject>& delivered)
+{
+    const QString currency = m_refreshShare.dailyValuesCurrency().trimmed();
+    const CurrencyConverter::Unit unit = CurrencyConverter::unitOf(currency);
+
+    QDate first, last;
+    neededFxRange(delivered, {}, &first, &last);
+    const QMap<QDate, double> rates = first.isValid()
+        ? FxRateRepository().ratesInRange(FxRateRepository::providerEodhd(), unit.baseCurrency,
+                                          CurrencyConverter::rateRangeStart(first), last)
+        : QMap<QDate, double>();
+
+    const CurrencyConverter::Result result =
+        CurrencyConverter::convertDailyValues(delivered, currency, rates);
+    if (!result.ok()) {
+        failDailyValuesStep(tr("Tageswerte: \"%1\" — %2").arg(m_refreshShare.name(), result.errorText));
+        return;
+    }
+
+    if (!result.values.isEmpty()) {
+        storeEuroDailyValues(result.values);
+
+        int provisionalCount = 0;
+        QDate rateDate;
+        for (const DailyValuesObject& value : result.values) {
+            if (value.isProvisional())
+                ++provisionalCount;
+            if (!rateDate.isValid() || value.fxRateDate() > rateDate)
+                rateDate = value.fxRateDate();
+        }
+        addStatusMessage(
+            tr("Tageswerte: \"%1\" aus %2 in EUR umgerechnet (Devisenkurse EUR/%3 bis %4)")
+                .arg(m_refreshShare.name(), currency, unit.baseCurrency,
+                     rateDate.toString(QStringLiteral("dd.MM.yyyy"))),
+            MessageType::Info);
+        if (provisionalCount > 0) {
             addStatusMessage(
-                tr("Tageswerte: Keine neuen Einträge für \"%1\"")
-                    .arg(m_refreshShare.name()),
+                tr("Tageswerte: \"%1\" — %2 Wert(e) vorläufig mit dem Devisenkurs eines "
+                   "Vortags umgerechnet; sie werden beim nächsten Abruf nachgerechnet.")
+                    .arg(m_refreshShare.name(), QString::number(provisionalCount)),
                 MessageType::Info);
         }
-
-        // Phase 4 der Aktiensplit-Behandlung (siehe ARCHITECTURE.md, "Offene
-        // Punkte"): nach jedem Tageswert-Abruf erneut prüfen, ob der
-        // gespeicherte prices_adjusted-Zustand der Splits dieser Aktie noch
-        // zur (jetzt ggf. frisch aktualisierten) Kurshistorie passt. Läuft
-        // unabhängig davon, ob dvList oben neue Zeilen brachte — siehe
-        // refreshSplitAuditWarningsForShare(). Schreibt nichts in die
-        // Datenbank; die eigentliche Korrektur bleibt dem ShareSplitsForm
-        // überlassen.
-        const int splitIssues = refreshSplitAuditWarningsForShare(
-            m_refreshShare.guid(), m_refreshShare.name(), m_refreshShare.wkn());
-        if (splitIssues > 0) {
-            addStatusMessage(
-                tr("Tageswerte: \"%1\" — %2 auffällige(r) Split(s) erkannt, "
-                   "bitte im Split-Dialog prüfen.")
-                    .arg(m_refreshShare.name())
-                    .arg(splitIssues),
-                MessageType::Warning);
-        }
-
-        m_dailyDone = true;
-        if (m_marketDone)
-            onRefreshShareFinished();
+    } else {
+        storeEuroDailyValues({});   // "Keine neuen Einträge"
     }
+
+    if (m_refetchFullHistory)
+        reportUnconvertedOlderDailyValues(delivered);
+
+    const int recomputed = recomputeProvisionalDailyValues(m_refreshShare.guid());
+    if (recomputed < 0) {
+        failDailyValuesStep(tr("Tageswerte: Nachrechnen fehlgeschlagen für \"%1\"")
+                                .arg(m_refreshShare.name()));
+        return;
+    }
+    if (recomputed > 0) {
+        addStatusMessage(
+            tr("Tageswerte: \"%1\" — %2 vorläufige(r) Wert(e) mit dem genauen Devisenkurs "
+               "nachgerechnet.").arg(m_refreshShare.name(), QString::number(recomputed)),
+            MessageType::Info);
+    }
+
+    finishDailyValuesStep();
+}
+
+int MainWindow::recomputeProvisionalDailyValues(const QString& shareGuid)
+{
+    DailyValuesRepository dvRepo;
+    FxRateRepository      fxRepo;
+    const QString provider = FxRateRepository::providerEodhd();
+
+    QList<DailyValuesObject> exact;
+    const QList<DailyValuesObject> provisional = dvRepo.findProvisional(shareGuid);
+    for (const DailyValuesObject& value : provisional) {
+        // Die Basiswährung der Zeile, nicht die heutige des Papiers — ein
+        // Papier kann den Ticker gewechselt haben.
+        const CurrencyConverter::Unit unit = CurrencyConverter::unitOf(value.fxCurrency());
+        if (!unit.isValid())
+            continue;
+        const std::optional<double> exactRate = fxRepo.rateOn(provider, unit.baseCurrency, value.date());
+        const std::optional<double> oldRate   = fxRepo.rateOn(provider, unit.baseCurrency, value.fxRateDate());
+        if (!exactRate || !oldRate)
+            continue;
+        exact.append(CurrencyConverter::recomputed(value, *oldRate, *exactRate));
+    }
+
+    if (exact.isEmpty())
+        return 0;
+    return dvRepo.upsertList(exact) ? static_cast<int>(exact.size()) : -1;
 }
 
 // ── setupTableDelegates ───────────────────────────────────────────────────────

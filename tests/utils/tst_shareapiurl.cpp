@@ -673,6 +673,46 @@ private slots:
                                             static_cast<ShareApiUrl::Usage>(usage), storedUrl),
                  expected);
     }
+
+    // ── Devisenkurse (v1.42.0, Tageswerte in Fremdwährung) ────────────────
+
+    void test_fxRateSymbol()
+    {
+        QCOMPARE(ShareApiUrl::fxRateSymbol(QStringLiteral("USD")), QStringLiteral("EURUSD.FOREX"));
+        QCOMPARE(ShareApiUrl::fxRateSymbol(QStringLiteral(" gbp ")), QStringLiteral("EURGBP.FOREX"));
+    }
+
+    void test_buildFxRatesUrl_defaultTemplate()
+    {
+        const ShareApiUrl::Result r =
+            ShareApiUrl::buildFxRatesUrl(QStringLiteral("USD"), QDate(2026, 11, 27), kToday);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.url, QStringLiteral("https://eodhd.com/api/eod/EURUSD.FOREX?fmt=json&from=2026-11-27"));
+    }
+
+    void test_buildFxRatesUrl_usesCustomEodhdTemplate()
+    {
+        // Eine geänderte EODHD-Vorlage gilt auch für die Devisenkurse.
+        ShareApiUrl::storeTemplate(ShareParsingType::ApiEodhd, ShareApiUrl::Usage::DailyValues,
+            QStringLiteral("https://eu.eodhd.com/api/eod/{KUERZEL}?fmt=json&from={VON}&to={BIS}"));
+        const ShareApiUrl::Result r =
+            ShareApiUrl::buildFxRatesUrl(QStringLiteral("GBP"), QDate(2026, 12, 1), kToday);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.url, QStringLiteral("https://eu.eodhd.com/api/eod/EURGBP.FOREX?fmt=json"
+                                       "&from=2026-12-01&to=2026-12-12"));
+    }
+
+    void test_buildFxRatesUrl_templateWithIsin_fallsBackToDefault()
+    {
+        // Ein Devisenkurs hat keine ISIN: statt eines Fehlers gilt die
+        // eingebaute Vorlage.
+        ShareApiUrl::storeTemplate(ShareParsingType::ApiEodhd, ShareApiUrl::Usage::DailyValues,
+            QStringLiteral("https://eodhd.com/api/eod/{KUERZEL}?fmt=json&from={VON}&isin={ISIN}"));
+        const ShareApiUrl::Result r =
+            ShareApiUrl::buildFxRatesUrl(QStringLiteral("USD"), QDate(2026, 11, 27), kToday);
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.url, QStringLiteral("https://eodhd.com/api/eod/EURUSD.FOREX?fmt=json&from=2026-11-27"));
+    }
 };
 
 int main(int argc, char* argv[])

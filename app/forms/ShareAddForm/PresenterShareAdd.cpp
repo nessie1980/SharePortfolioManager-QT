@@ -7,6 +7,7 @@
 #include "../../utils/DocumentClassifier.h"
 #include "../../utils/ShareApiUrl.h"
 #include "../../utils/IsinValidator.h"
+#include "../../utils/DailyValuesCurrency.h"
 
 #include <QTimer>
 #include <QUuid>
@@ -283,6 +284,10 @@ void PresenterShareAdd::onSave()
     share.setMarketPriceExtra(m_view->marketPriceExtra());
     share.setDailyValuesSymbol(m_view->dailyValuesSymbol());
     share.setDailyValuesExtra(m_view->dailyValuesExtra());
+    // Währung der Tageswerte (v1.42.0): bei einem EODHD-Ticker der Liste
+    // dessen Handelswährung, sonst die Auswahl im Dialog.
+    share.setDailyValuesCurrency(
+        DailyValuesCurrency::forSavedShare(share, m_view->dailyValuesCurrency()));
 
     // ── Build BuyObject ───────────────────────────────────────────────────
     const QString buyGuid = QUuid::createUuid().toString(QUuid::WithoutBraces);

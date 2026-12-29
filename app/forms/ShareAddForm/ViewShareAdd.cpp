@@ -256,6 +256,17 @@ QGroupBox* ViewShareAdd::createDataSourceGroup(const QString& title,
     m_statusLabels[urlKey] = addRow(grid, row, tr("Webseite:"), editor->urlEdit());
     m_inputWidgets[urlKey] = editor->urlEdit();
 
+    // Währung der Tageswerte (v1.42.0), nur in der Tageswerte-Box; grau
+    // beschriftet wie der Schlüssel-Stand.
+    if (QWidget* currencyRow = editor->currencyRow()) {
+        auto* currencyLabel = new QLabel(tr("Währung:"));
+        currencyLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        currencyLabel->setStyleSheet("color: gray;");
+        grid->addWidget(currencyLabel, row, 0);
+        grid->addWidget(currencyRow,   row, 1, 1, 2);
+        ++row;
+    }
+
     // Nur Anzeige: hinterlegt / fehlt / nicht nötig (Nessies Entscheidung
     // 12.12.2026) — der Schlüssel selbst wird unter "API-Einstellung" gepflegt.
     auto* keyLabel = new QLabel(tr("API-Schlüssel:"));
@@ -588,6 +599,7 @@ QString  ViewShareAdd::dailyValuesUrl()   const { return m_dailySource->url(); }
 bool     ViewShareAdd::dailyValuesUsesOwnUrl() const { return m_dailySource->usesOwnUrl(); }
 QString  ViewShareAdd::dailyValuesSymbol()const { return m_dailySource->symbol(); }
 QString  ViewShareAdd::dailyValuesExtra() const { return m_dailySource->extra(); }
+QString  ViewShareAdd::dailyValuesCurrency() const { return m_dailySource->dailyCurrency(); }
 QString  ViewShareAdd::orderNumber()      const { return m_orderNumber->text(); }
 QString  ViewShareAdd::documentPath()     const { return m_documentPath->text(); }
 QString  ViewShareAdd::dividendInterval() const { return m_divInterval->currentText(); }

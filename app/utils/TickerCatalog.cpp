@@ -89,6 +89,12 @@ TickerCatalog::SymbolState TickerCatalog::symbolState(const QList<ShareTicker>& 
                                                : SymbolState::NotInList;
 }
 
+QString TickerCatalog::currencyOf(const QList<ShareTicker>& tickers, const QString& symbol)
+{
+    const int index = indexOfSymbol(tickers, symbol);
+    return index >= 0 ? tickers.at(index).currency.trimmed() : QString();
+}
+
 QString TickerCatalog::suggestionFor(const QList<ShareTicker>& tickers, const QString& symbol)
 {
     if (indexOfSymbol(tickers, symbol) >= 0)

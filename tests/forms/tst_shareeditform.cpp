@@ -98,6 +98,9 @@ public:
     QString          dailyValuesSymbol()      const override
         { return dailyOwnUrlToReturn ? QString() : dailySymbolToReturn; }
     QString          dailyValuesExtra()       const override { return QString(); }
+    /// Währung der Tageswerte aus dem Dialog (v1.42.0) — je Test setzbar.
+    QString          dailyCurrencyToReturn;
+    QString          dailyValuesCurrency()    const override { return dailyCurrencyToReturn; }
     ShareUpdateType  updateType()             const override { return updateTypeToReturn; }
 
     void loadShare(const ShareObject&)   override { loadShareCalled = true; }
@@ -807,6 +810,39 @@ private slots:
         QVERIFY(dlg.dailyValuesSymbol().isEmpty());
     }
 
+    void test_viewShareEdit_dailyCurrency_ownUrl_editableAndLoaded()
+    {
+        // v1.42.0: Währung der Tageswerte bei eigener URL im Dialog wählbar,
+        // vorbelegt aus dem Papier; Häkchen "neu abrufen" aus.
+        openMemoryDb();
+        const QString guid = insertTestShare();
+        ViewShareEdit dlg(guid, &m_docsConfig);
+        ShareObject s = makeShare(guid);
+        s.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+        s.setDailyValuesUrl(QStringLiteral("https://eodhd.com/api/eod/IWDA.LSE?fmt=json&from={0}"));
+        s.setDailyValuesCurrency(QStringLiteral("USD"));
+        dlg.loadShare(s);
+
+        DataSourceEditor* daily = sourceEditor(dlg, "dailyValuesSource");
+        QVERIFY(daily->currencyRow());
+        auto* combo = daily->currencyRow()->findChild<QComboBox*>(QStringLiteral("currencyCombo"));
+        QVERIFY(combo);
+        QVERIFY(combo->isEnabled());
+        QCOMPARE(dlg.dailyValuesCurrency(), QStringLiteral("USD"));
+
+        combo->setCurrentText(QStringLiteral("EUR"));
+        QVERIFY(dlg.dailyValuesCurrency().isEmpty());   // EUR = leer
+
+        auto* refetch = dlg.findChild<QCheckBox*>(QStringLiteral("refetchDailyCheck"));
+        QVERIFY(refetch);
+        QVERIFY(!dlg.refetchDailyValuesRequested());
+        refetch->setChecked(true);
+        QVERIFY(dlg.refetchDailyValuesRequested());
+
+        // Der Kurs-Editor hat keine Währungszeile.
+        QVERIFY(!sourceEditor(dlg, "marketPriceSource")->currencyRow());
+    }
+
     void test_viewShareEdit_nonMatchingOwnUrl_offersNoSwitch()
     {
         openMemoryDb();
@@ -837,6 +873,50 @@ private slots:
         QVERIFY2(view.closedCalled, qPrintable(view.lastError));
         QCOMPARE(model.savedShare.dailyValuesSymbol(), QStringLiteral("EUNL.XETRA"));
         QCOMPARE(model.savedShare.dailyValuesParsingType(), ShareParsingType::ApiEodhd);
+    }
+
+    void test_presenterShareEdit_onSave_eodhdTicker_takesCurrencyFromTickerList()
+    {
+        // v1.42.0: die Tageswerte-Währung kommt aus der Ticker-Liste.
+        openMemoryDb();
+        ShareTicker iwda;
+        iwda.exchange = QStringLiteral("LSE"); iwda.code = QStringLiteral("IWDA");
+        iwda.currency = QStringLiteral("USD");
+        QVERIFY(ShareTickerRepository().replaceForIsin(QStringLiteral("EODHD"),
+                                                       QStringLiteral("IE00B4L5Y983"), { iwda },
+                                                       QDateTime::currentDateTimeUtc()));
+        StubViewShareEdit  view;
+        view.dailyParsingToReturn = ShareParsingType::ApiEodhd;
+        view.dailyOwnUrlToReturn  = false;
+        view.dailySymbolToReturn  = QStringLiteral("IWDA.LSE");
+        StubModelShareEdit model;
+        model.shareToReturn = ShareObject(QStringLiteral("guid-1"), QStringLiteral("A0RPWH"),
+                                          QStringLiteral("IE00B4L5Y983"),
+                                          QStringLiteral("iShares MSCI World"));
+        PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
+        p.onSave();
+
+        QVERIFY2(view.closedCalled, qPrintable(view.lastError));
+        QCOMPARE(model.savedShare.dailyValuesCurrency(), QStringLiteral("USD"));
+    }
+
+    void test_presenterShareEdit_onSave_ownUrl_takesCurrencyFromDialog()
+    {
+        // Kein EODHD-Ticker (Vorgabe des Stubs: eigene URL): die Liste sagt
+        // nichts, es gilt die Auswahl im Dialog (v1.42.0, Teil 2c).
+        openMemoryDb();
+        StubViewShareEdit  view;
+        view.dailyCurrencyToReturn = QStringLiteral("USD");
+        StubModelShareEdit model;
+        model.shareToReturn = ShareObject(QStringLiteral("guid-1"), QStringLiteral("A0RPWH"),
+                                          QStringLiteral("IE00B4L5Y983"),
+                                          QStringLiteral("iShares MSCI World"));
+        model.shareToReturn.setDailyValuesCurrency(QStringLiteral("USD"));
+        PresenterShareEdit p(&view, &model, QStringLiteral("guid-1"));
+        p.onSave();
+
+        QVERIFY2(view.closedCalled, qPrintable(view.lastError));
+        QCOMPARE(model.savedShare.dailyValuesCurrency(), QStringLiteral("USD"));
     }
 
     void test_presenterShareEdit_onSave_templateModeWithoutSymbol_blocksSave()

@@ -663,6 +663,34 @@ private slots:
         Database::instance().close();
     }
 
+    void test_grid_choose_usdTicker_setsDailyValuesCurrency()
+    {
+        // v1.42.0: die Währung der Tageswerte geht mit dem Ticker — USD-Ticker
+        // gewählt, also USD; zurück auf einen EUR-Ticker, also wieder leer.
+        seedWithTickers();
+        {
+            ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+            dialog.setConfirmHandler([](const QString&) { return true; });
+            QVERIFY(dialog.tickerListPanel()->chooseTicker(QStringLiteral("g-etf"),
+                                                           QStringLiteral("IWDA.LSE")));
+            child<QPushButton>(dialog, QStringLiteral("btnSave"))->click();
+            QCOMPARE(ShareRepository().findByGuid(QStringLiteral("g-etf")).dailyValuesCurrency(),
+                     QStringLiteral("USD"));
+            QVERIFY2(dialog.tickerRunSummaries().last().contains(
+                         QStringLiteral("Währung der Tageswerte jetzt USD (vorher EUR)")),
+                     qPrintable(dialog.tickerRunSummaries().join(QLatin1Char('\n'))));
+        }
+        {
+            ApiSettingsForm dialog(ShareParsingType::ApiEodhd, true);
+            dialog.setConfirmHandler([](const QString&) { return true; });
+            QVERIFY(dialog.tickerListPanel()->chooseTicker(QStringLiteral("g-etf"),
+                                                           QStringLiteral("EUNL.XETRA")));
+            child<QPushButton>(dialog, QStringLiteral("btnSave"))->click();
+            QVERIFY(ShareRepository().findByGuid(QStringLiteral("g-etf")).dailyValuesCurrency().isEmpty());
+        }
+        Database::instance().close();
+    }
+
     void test_grid_choose_confirmNo_savesNothing()
     {
         seedWithTickers();

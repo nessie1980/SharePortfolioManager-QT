@@ -14,6 +14,7 @@
 #include <QGroupBox>
 #include <QGridLayout>
 #include <QButtonGroup>
+#include <QCheckBox>
 
 class PresenterShareEdit;
 class DataSourceEditor;
@@ -80,6 +81,11 @@ public:
 
     /// true, wenn Suche oder Testabruf EODHD gefragt haben (Kontingent neu).
     bool dataSourceUsedNetwork() const;
+
+    /// Häkchen "Tageswerte beim Speichern neu abrufen" (v1.42.0, W5): MainWindow
+    /// holt nach dem Speichern die ganze Historie neu und überschreibt die
+    /// gelieferten Tage. Nur nach "Speichern" auszuwerten.
+    bool refetchDailyValuesRequested() const;
     ~ViewShareEdit() override = default;
 
     // ── IViewShareEdit read accessors ─────────────────────────────────────
@@ -102,6 +108,7 @@ public:
     bool             dailyValuesUsesOwnUrl()  const override;
     QString          dailyValuesSymbol()      const override;
     QString          dailyValuesExtra()       const override;
+    QString          dailyValuesCurrency()    const override;
 
     ShareUpdateType  updateType()             const override;
 
@@ -199,6 +206,8 @@ private:
     /// hier mit Umstell-Hinweis für eigene URLs, die zur Vorlage passen.
     DataSourceEditor* m_marketSource = nullptr;
     DataSourceEditor* m_dailySource  = nullptr;
+    /// Tageswerte beim Speichern neu abrufen (v1.42.0), nur in der Tageswerte-Box.
+    QCheckBox*        m_refetchDailyCheck = nullptr;
     int               m_lastContentHeight = -1;  ///< zuletzt gemessene sizeHint()-Höhe
     QComboBox*    m_countryInfo     = nullptr;
     QComboBox*    m_divInterval     = nullptr;

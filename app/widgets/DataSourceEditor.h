@@ -131,6 +131,23 @@ public:
     /// nur im Ticker-Modus sichtbar.
     QWidget* tickerRow() const { return m_tickerRow; }
 
+    // ── Währung der Tageswerte (v1.42.0) ──────────────────────────────────
+    //
+    // Nur bei Tageswerten (sonst nullptr). Im Ticker-Modus (EODHD aus der
+    // Liste) gilt die Währung des gewählten Tickers, die Auswahl ist dann
+    // gesperrt und nennt sie; sonst (eigene URL, andere Quelle) wählt der
+    // Benutzer, in welcher Währung die Quelle liefert. Nicht-EUR wird beim
+    // Abruf umgerechnet. Siehe ARCHITECTURE.md, "Tageswerte in Fremdwährung".
+
+    /// Zeile "Währung" fürs Raster des Dialogs; nullptr bei Kurs-Editoren.
+    QWidget* currencyRow() const { return m_currencyRow; }
+
+    /// Währung der Quelle in Speicherform (EUR = leer); im Ticker-Modus die des gewählten Tickers.
+    QString dailyCurrency() const;
+
+    /// Gespeicherte Währung übernehmen (leer = EUR).
+    void setDailyCurrency(const QString& currency);
+
     /// true: Tageswerte, Quelle EODHD, keine eigene URL — Auswahlliste aktiv.
     bool isTickerMode() const;
 
@@ -234,6 +251,14 @@ private:
     int     m_tickerMessageColor = 1;
     bool    m_busy = false;
     QString m_testSymbol;
+
+    // ── Währung der Tageswerte (v1.42.0) ──────────────────────────────────
+    QWidget*   m_currencyRow   = nullptr;
+    QComboBox* m_currencyCombo = nullptr;
+    QLabel*    m_currencyHint  = nullptr;
+    /// Währung des gewählten Tickers laut Liste; leer, wenn nicht gelistet.
+    QString listedCurrency() const;
+    void updateCurrencyRow();
 
     QNetworkAccessManager*             m_networkManager = nullptr;
     TickerListUpdater*                 m_updater = nullptr;

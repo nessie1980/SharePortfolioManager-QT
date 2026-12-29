@@ -53,6 +53,14 @@ public:
     /// Index of @p symbol in @p tickers (case-insensitive), -1 if not found.
     static int indexOfSymbol(const QList<ShareTicker>& tickers, const QString& symbol);
 
+    /**
+     * @brief Trading currency of @p symbol as listed (v1.42.0), e.g. "USD",
+     * "GBX", "EUR"; empty if the symbol is not in @p tickers or the list has
+     * no currency for it. Used for the currency of a share's daily values,
+     * see DailyValuesCurrency.
+     */
+    static QString currencyOf(const QList<ShareTicker>& tickers, const QString& symbol);
+
     /// What a stored symbol means relative to the list of its ISIN.
     enum class SymbolState {
         NoSymbol,     ///< Nothing stored (empty symbol)

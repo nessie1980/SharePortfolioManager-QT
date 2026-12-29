@@ -32,6 +32,7 @@
                      // ergänzt dafür ${CMAKE_BINARY_DIR}/app in target_include_directories(tst_mainwindow)
 #include "../../app/forms/MainForm/MainWindow.h"
 #include "../../app/utils/ShareApiUrl.h"  // eodhdEarliestStartDate()
+#include "../../app/repositories/FxRateRepository.h"  // Tageswerte in Fremdwährung (v1.42.0)
 #include "../../app/forms/MainForm/TwoLineDelegate.h"  // TwoLineRole::Top/Bottom
 #include "../../app/widgets/GridStyle.h"
 #include "../../app/forms/ShareAddForm/ViewShareAdd.h"
@@ -2387,6 +2388,303 @@ private slots:
         QVERIFY2(!text.contains(key), qPrintable(text));
     }
 
+    // ── Tageswerte in Fremdwährung (v1.42.0) ──────────────────────────────
+    //
+    // Papier mit Tageswerte-Währung USD: nach dem Tageswerte-Abruf holt
+    // MainWindow die Devisenkurse EURUSD.FOREX (Standard-Vorlage von EODHD,
+    // ab fünf Tage vor dem ersten Tageswert), speichert sie in fx_rates und
+    // die Tageswerte in EUR. Devisenkurse sind echte Werte aus Nessies
+    // Testabruf vom 18.12.2026. Siehe ARCHITECTURE.md, "Tageswerte in
+    // Fremdwährung".
+
+    static QUrl eodhdFxUrl(const QString& apiKey, const QDate& from)
+    {
+        return QUrl(QStringLiteral("https://eodhd.com/api/eod/EURUSD.FOREX?fmt=json&from=%1&api_token=%2")
+                        .arg(from.toString(QStringLiteral("yyyy-MM-dd")), apiKey));
+    }
+
+    /// EURUSD 02.12. und 05.12.2026; 08.12. fehlt bewusst (Rückblick auf den 05.12.).
+    static QByteArray eurUsdJsonWithoutDec8()
+    {
+        return QByteArrayLiteral(R"([
+            {"date":"2026-12-02","open":1.08827,"high":1.092565,"low":1.08523,"close":1.08576,"adjusted_close":1.08576,"volume":299},
+            {"date":"2026-12-05","open":1.08303,"high":1.08353,"low":1.08245,"close":1.08294,"adjusted_close":1.08294,"volume":119}
+        ])");
+    }
+
+    /// Alle Aktien des Portfolios liefern ihre Tageswerte in USD.
+    static void setAllDailyValuesCurrency(const QStringList& guids, const QString& currency)
+    {
+        ShareRepository repo;
+        for (const QString& guid : guids) {
+            ShareObject share = repo.findByGuid(guid);
+            share.setDailyValuesCurrency(currency);
+            QVERIFY(repo.update(share));
+        }
+    }
+
+    void test_onRefreshShare_eodhdUsd_fetchesFxRatesAndStoresEuro_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdUsd.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        setAllDailyValuesCurrency(guids, QStringLiteral("USD"));
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[0], key), eodhdDailyJson());
+        // Erster Tageswert 02.12. -> Kurse ab 27.11.
+        fakeNam.setResponse(eodhdFxUrl(key, QDate(2026, 11, 27)), eurUsdJsonWithoutDec8());
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Einzel-Refresh (EODHD, USD) hat nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 2);
+        QCOMPARE(fakeNam.lastRequestedUrl(), eodhdFxUrl(key, QDate(2026, 11, 27)));
+
+        const auto entries = DailyValuesRepository().findByShare(guids[0]);
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).closingPrice(), 130.52 / 1.08576);
+        QCOMPARE(entries.at(0).fxCurrency(), QStringLiteral("USD"));
+        QCOMPARE(entries.at(0).fxRateDate(), QDate(2026, 12, 2));
+        QVERIFY(!entries.at(0).isProvisional());
+        QCOMPARE(entries.at(1).closingPrice(), 127.59 / 1.08294);
+        QCOMPARE(entries.at(1).fxRateDate(), QDate(2026, 12, 5));
+        QVERIFY(entries.at(1).isProvisional());
+
+        const auto rates = FxRateRepository().ratesInRange(
+            FxRateRepository::providerEodhd(), QStringLiteral("USD"),
+            QDate(2026, 11, 1), QDate(2026, 12, 31));
+        QCOMPARE(rates.size(), 2);
+        // Ungerundet gespeichert — der Parser rundet Tageswerte auf zwei
+        // Stellen, ein Devisenkurs darf das nicht (1,08576, nicht 1,09).
+        QCOMPARE(rates.value(QDate(2026, 12, 2)), 1.08576);
+
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(QStringLiteral("Devisenkurse EUR/USD: 2 Kurs(e) geholt")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("\"AAA Eodhd Share\" aus USD in EUR umgerechnet")),
+                 qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("1 Wert(e) vorläufig")), qPrintable(text));
+        QVERIFY(!text.contains(key));
+    }
+
+    void test_onRefreshShare_eodhdUsd_secondRun_recomputesProvisionalValue_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdUsdRecompute.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        setAllDailyValuesCurrency(guids, QStringLiteral("USD"));
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        // Stand nach dem ersten Lauf: 08.12. vorläufig mit dem Kurs vom 05.12.
+        QVERIFY(FxRateRepository().upsertRates(FxRateRepository::providerEodhd(), QStringLiteral("USD"),
+                                               { { QDate(2026, 12, 2), 1.08576 },
+                                                 { QDate(2026, 12, 5), 1.08294 } }) == 2);
+        DailyValuesObject provisional(guids[0], QDate(2026, 12, 8), 1.0, 127.59 / 1.08294, 1.0, 1.0, 10.0);
+        provisional.setFxConversion(QStringLiteral("USD"), QDate(2026, 12, 5));
+        QVERIFY(DailyValuesRepository().upsert(provisional));
+
+        // Zweiter Lauf: Tageswerte ab dem 08.12. (nichts Neues ausser dem
+        // 08.12. selbst), Devisenkurse ab dem letzten gespeicherten Tag.
+        const QUrl dailyUrl(QStringLiteral("https://example.com/eodhd/%1?fmt=json&from=2026-12-08&api_token=%2")
+                                .arg(guids[0], key));
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(dailyUrl, QByteArrayLiteral(R"([
+            {"date":"2026-12-08","open":128.32,"high":128.705,"low":127.49,"close":127.59,"adjusted_close":127.59,"volume":186010}
+        ])"));
+        fakeNam.setResponse(eodhdFxUrl(key, QDate(2026, 12, 5)), QByteArrayLiteral(R"([
+            {"date":"2026-12-05","open":1.08303,"high":1.08353,"low":1.08245,"close":1.08294,"adjusted_close":1.08294,"volume":119},
+            {"date":"2026-12-08","open":1.08712,"high":1.08769,"low":1.08357,"close":1.08646,"adjusted_close":1.08646,"volume":201}
+        ])"));
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Zweiter Refresh (EODHD, USD) hat nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 2);
+        const DailyValuesObject exact =
+            DailyValuesRepository().findByShareAndDate(guids[0], QDate(2026, 12, 8));
+        QCOMPARE(exact.closingPrice(), 127.59 / 1.08646);
+        QCOMPARE(exact.fxRateDate(), QDate(2026, 12, 8));
+        QVERIFY(!exact.isProvisional());
+        QVERIFY(DailyValuesRepository().findProvisional(guids[0]).isEmpty());
+    }
+
+    void test_onRefreshAll_eodhdUsd_fxRatesFetchedOncePerRun_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdUsdTwice.db");
+        const QStringList guids = seedEodhdQueuePortfolio(2, dbPath);
+        setAllDailyValuesCurrency(guids, QStringLiteral("USD"));
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[0], key), eodhdDailyJson());
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[1], key), eodhdDailyJson());
+        fakeNam.setResponse(eodhdFxUrl(key, QDate(2026, 11, 27)), eurUsdJsonWithoutDec8());
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QAction* actionRefreshAll = findActionByStatusTip(window,
+            QStringLiteral("Kurse aller Aktien aktualisieren"));
+        QVERIFY(actionRefreshAll);
+
+        QMetaObject::invokeMethod(&window, "onRefreshAll", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefreshAll->isEnabled(); }, 2000),
+                 "\"Alle aktualisieren\" (USD) hat nicht beendet.");
+
+        // Tageswerte A, Devisenkurse, Tageswerte B — kein zweiter Devisenabruf.
+        QCOMPARE(fakeNam.requestCount(), 3);
+        for (const QString& guid : guids) {
+            const auto entries = DailyValuesRepository().findByShare(guid);
+            QCOMPARE(entries.size(), 2);
+            QCOMPARE(entries.at(0).closingPrice(), 130.52 / 1.08576);
+        }
+    }
+
+    void test_onRefreshAll_eodhdUsd_noFxRate_savesNothingAndAbortsQueue_viaFakeNetwork()
+    {
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdUsdNoRate.db");
+        const QStringList guids = seedEodhdQueuePortfolio(2, dbPath);
+        setAllDailyValuesCurrency(guids, QStringLiteral("USD"));
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[0], key), eodhdDailyJson());
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[1], key), eodhdDailyJson());
+        // Anbieter liefert keinen einzigen Kurs.
+        fakeNam.setResponse(eodhdFxUrl(key, QDate(2026, 11, 27)), QByteArrayLiteral("[]"));
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QAction* actionRefreshAll = findActionByStatusTip(window,
+            QStringLiteral("Kurse aller Aktien aktualisieren"));
+        QVERIFY(actionRefreshAll);
+
+        QMetaObject::invokeMethod(&window, "onRefreshAll", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefreshAll->isEnabled(); }, 2000),
+                 "\"Alle aktualisieren\" wurde nach dem fehlenden Devisenkurs nicht beendet.");
+
+        // Nichts gespeichert — kein USD-Wert darf als EUR in der Datenbank landen.
+        QCOMPARE(fakeNam.requestCount(), 2);
+        QVERIFY(DailyValuesRepository().findByShare(guids[0]).isEmpty());
+        QVERIFY(DailyValuesRepository().findByShare(guids[1]).isEmpty());
+
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(QStringLiteral("fehlt ein Devisenkurs EUR/USD")), qPrintable(text));
+        QVERIFY2(!text.contains(QStringLiteral("Aktualisierung gestartet: BBB Eodhd Share")),
+                 qPrintable(text));
+    }
+
+    void test_refetchDailyValues_fullHistory_convertsDeliveredDays_reportsOlder_viaFakeNetwork()
+    {
+        // W5 (v1.42.0): "Tageswerte beim Speichern neu abrufen" — Abruf ab
+        // dem frühesten Datum, die gelieferten Tage werden umgerechnet
+        // überschrieben; ein älterer, nicht mehr gelieferter Tag bleibt
+        // unumgerechnet und wird gemeldet.
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefetchEodhdUsd.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        setAllDailyValuesCurrency(guids, QStringLiteral("USD"));
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        // Stand vor der Umstellung: USD-Werte, als EUR gespeichert.
+        QVERIFY(DailyValuesRepository().upsertList({
+            DailyValuesObject(guids[0], QDate(2025, 6, 2), 99.0, 100.0, 101.0, 98.0, 1.0),
+            DailyValuesObject(guids[0], QDate(2026, 12, 2), 130.0, 130.52, 131.0, 129.0, 1.0) }));
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        // Ganze Historie (ab dem frühesten Datum), nicht ab dem 02.12.2026.
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[0], key), eodhdDailyJson());
+        fakeNam.setResponse(eodhdFxUrl(key, QDate(2026, 11, 27)), eurUsdJsonWithoutDec8());
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QVERIFY(QMetaObject::invokeMethod(&window, "refetchDailyValues", Qt::DirectConnection,
+                                          Q_ARG(QString, guids[0])));
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Neuabruf (EODHD, USD) hat nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 2);
+        const DailyValuesObject dec2 =
+            DailyValuesRepository().findByShareAndDate(guids[0], QDate(2026, 12, 2));
+        QCOMPARE(dec2.closingPrice(), 130.52 / 1.08576);
+        QVERIFY(dec2.isConverted());
+        const DailyValuesObject older =
+            DailyValuesRepository().findByShareAndDate(guids[0], QDate(2025, 6, 2));
+        QCOMPARE(older.closingPrice(), 100.0);
+        QVERIFY(!older.isConverted());
+
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(QStringLiteral("werden vollständig neu abgerufen")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral(
+                     "1 ältere(r) Wert(e) vom 02.06.2025 bis 02.06.2025 hat die Quelle nicht mehr geliefert")),
+                 qPrintable(text));
+    }
+
+    void test_onRefreshShare_euroShare_fetchesNoFxRates_viaFakeNetwork()
+    {
+        // Gegenprobe: ohne Tageswerte-Währung (EUR) bleibt alles wie bisher,
+        // kein Devisenabruf, keine Umrechnungsangabe.
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/RefreshEodhdEur.db");
+        const QStringList guids = seedEodhdQueuePortfolio(1, dbPath);
+        const QString key = QStringLiteral("eodhd-test-key");
+        AppSettings::instance().setApiKeyEodhd(key);
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(eodhdRequestUrlFor(guids[0], key), eodhdDailyJson());
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Einzel-Refresh (EODHD, EUR) hat nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 1);
+        const auto entries = DailyValuesRepository().findByShare(guids[0]);
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).closingPrice(), 130.52);
+        QVERIFY(!entries.at(0).isConverted());
+    }
+
     // ── Ticker-Liste: Vormerken und Kontingentzeile (v1.37.0) ─────────────
 
     static QUrl eodhdStatusUrl(const QString& apiKey)
@@ -2658,6 +2956,70 @@ private slots:
                      "0 Kürzel beim Anbieter unbekannt)")),
                  qPrintable(text));
         // Start-Dialoge und Statusabfrage sind in Tests aus: kein Abruf.
+        QCOMPARE(fakeNam.requestCount(), 0);
+    }
+
+    void test_startup_takesDailyValuesCurrencyFromTickerList()
+    {
+        // W8 (v1.42.0): bestehende EODHD-Papiere mit leerer Tageswerte-Währung
+        // bekommen sie beim Öffnen aus der Ticker-Liste — nur Fremdwährung
+        // wird gesetzt, der Ticker bleibt; unbekannt wird nur gemeldet.
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/StartupCurrency.db");
+        QFile::remove(dbPath);
+        QVERIFY(Database::instance().open(dbPath));
+
+        auto eodhdShare = [](const QString& guid, const QString& wkn, const QString& isin,
+                             const QString& name, const QString& symbol) {
+            ShareObject share(guid, wkn, isin, name);
+            share.setDailyValuesParsingType(ShareParsingType::ApiEodhd);
+            share.setDailyValuesSymbol(symbol);
+            return share;
+        };
+        QVERIFY(ShareRepository().insert(eodhdShare(QStringLiteral("g-apple"), QStringLiteral("865985"),
+            QStringLiteral("US0378331005"), QStringLiteral("Apple Inc"), QStringLiteral("AAPL.US"))));
+        QVERIFY(ShareRepository().insert(eodhdShare(QStringLiteral("g-sap"), QStringLiteral("716460"),
+            QStringLiteral("DE0007164600"), QStringLiteral("SAP SE"), QStringLiteral("SAP.XETRA"))));
+        QVERIFY(ShareRepository().insert(eodhdShare(QStringLiteral("g-etf"), QStringLiteral("A0RPWH"),
+            QStringLiteral("IE00B4L5Y983"), QStringLiteral("iShares MSCI World"), QStringLiteral("EUNL.XETRA"))));
+
+        auto ticker = [](const QString& isin, const QString& exchange, const QString& code,
+                         const QString& currency) {
+            ShareTicker t;
+            t.isin = isin; t.exchange = exchange; t.code = code; t.currency = currency;
+            return t;
+        };
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        ShareTickerRepository tickers;
+        QVERIFY(tickers.replaceForIsin(QStringLiteral("EODHD"), QStringLiteral("US0378331005"),
+            { ticker(QStringLiteral("US0378331005"), QStringLiteral("US"), QStringLiteral("AAPL"), QStringLiteral("USD")),
+              ticker(QStringLiteral("US0378331005"), QStringLiteral("XETRA"), QStringLiteral("APC"), QStringLiteral("EUR")) },
+            now));
+        QVERIFY(tickers.replaceForIsin(QStringLiteral("EODHD"), QStringLiteral("DE0007164600"),
+            { ticker(QStringLiteral("DE0007164600"), QStringLiteral("XETRA"), QStringLiteral("SAP"), QStringLiteral("EUR")) },
+            now));
+        // iShares: nie gesucht -> Währung unbekannt.
+        AppSettings::instance().setPortfolioPath(dbPath);
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        MainWindow window(&fakeNam);
+
+        QCOMPARE(ShareRepository().findByGuid(QStringLiteral("g-apple")).dailyValuesCurrency(),
+                 QStringLiteral("USD"));
+        QCOMPARE(ShareRepository().findByGuid(QStringLiteral("g-apple")).dailyValuesSymbol(),
+                 QStringLiteral("AAPL.US"));
+        QVERIFY(ShareRepository().findByGuid(QStringLiteral("g-sap")).dailyValuesCurrency().isEmpty());
+        QVERIFY(ShareRepository().findByGuid(QStringLiteral("g-etf")).dailyValuesCurrency().isEmpty());
+
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(QStringLiteral(
+                     "Währung der Tageswerte aus der Ticker-Liste übernommen: Apple Inc (USD).")),
+                 qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral(
+                     "Währung der Tageswerte unbekannt bei 1 Papier(en): iShares MSCI World")),
+                 qPrintable(text));
+        QVERIFY2(!text.contains(QStringLiteral("SAP SE (")), qPrintable(text));
         QCOMPARE(fakeNam.requestCount(), 0);
     }
 

@@ -4648,6 +4648,31 @@ Testdaten sind echte EURUSD-Schlusskurse aus Nessies Testabruf vom
 | `test_recomputed_invalidRates_unchanged` | Kurs 0: Zeile unverändert |
 | `test_missingRatesText_listsAtMostFiveDays` | Text nennt die Anzahl und höchstens fünf Tage, danach "…" |
 
+### Tageswerte in Fremdwährung, Schritt 2 (verschiedene Testziele)
+
+Neu 29.12.2026 (v1.42.0), siehe ARCHITECTURE.md, "Tageswerte in
+Fremdwährung", Abschnitt "Abruf und Umrechnung". Die Abruf-Tests laufen über
+`FakeNetworkAccessManager` mit echten EURUSD-Kursen aus Nessies Testabruf
+vom 18.12.2026; der Kurs des 08.12. fehlt bewusst, damit der Rückblick
+greift.
+
+| Testziel | Test | Prüft |
+| ---- | ---- | ----- |
+| tst_mainwindow | `test_onRefreshShare_eodhdUsd_fetchesFxRatesAndStoresEuro_viaFakeNetwork` | Devisenabruf ab fünf Tage vor dem ersten Tageswert, Kurse ungerundet gespeichert (1,08576), Werte in EUR, 08.12. vorläufig mit dem Kurs vom 05.12., Meldungen im Status-Log |
+| tst_mainwindow | `test_onRefreshShare_eodhdUsd_secondRun_recomputesProvisionalValue_viaFakeNetwork` | Zweiter Lauf: Kurse ab dem letzten gespeicherten Tag, vorläufiger Wert mit dem genauen Kurs nachgerechnet |
+| tst_mainwindow | `test_onRefreshAll_eodhdUsd_fxRatesFetchedOncePerRun_viaFakeNetwork` | Zwei USD-Papiere: nur ein Devisenabruf, auch wenn der Anbieter vor dem 02.12. keinen Kurs hat |
+| tst_mainwindow | `test_onRefreshAll_eodhdUsd_noFxRate_savesNothingAndAbortsQueue_viaFakeNetwork` | Kein Kurs: nichts gespeichert, Fehlermeldung, Lauf bricht ab |
+| tst_mainwindow | `test_onRefreshShare_euroShare_fetchesNoFxRates_viaFakeNetwork` | Gegenprobe EUR: kein Devisenabruf, keine Umrechnungsangabe |
+| tst_mainwindow | `test_refetchDailyValues_fullHistory_convertsDeliveredDays_reportsOlder_viaFakeNetwork` | Neuabruf ab dem frühesten Datum, gelieferte Tage umgerechnet überschrieben, älterer Tag bleibt und wird gemeldet |
+| tst_mainwindow | `test_startup_takesDailyValuesCurrencyFromTickerList` | Beim Öffnen: USD aus der Liste übernommen, EUR bleibt leer, unbekannt nur gemeldet, Ticker unverändert |
+| tst_apisettingsform | `test_grid_choose_usdTicker_setsDailyValuesCurrency` | Umstellen im Reiter EODHD setzt die Währung (USD) und wieder zurück (EUR = leer) |
+| tst_shareeditform | `test_presenterShareEdit_onSave_eodhdTicker_takesCurrencyFromTickerList` | Speichern mit Ticker der Liste: dessen Währung |
+| tst_shareeditform | `test_presenterShareEdit_onSave_ownUrl_takesCurrencyFromDialog` | Ohne EODHD-Ticker: die Auswahl im Dialog |
+| tst_shareeditform | `test_viewShareEdit_dailyCurrency_ownUrl_editableAndLoaded` | Zeile "Währung" vorbelegt und wählbar, EUR = leer, Häkchen "neu abrufen", keine Währungszeile beim Kurs |
+| tst_shareaddform | `test_tickerSearch_fillsListAndPreselectsXetraEur` (Ergänzung) | Ticker in Fremdwährung: Hinweis auf die Umrechnung statt Warnung, Währung aus der Liste, Auswahl gesperrt |
+| tst_shareapiurl | `test_fxRateSymbol`, `test_buildFxRatesUrl_defaultTemplate`, `test_buildFxRatesUrl_usesCustomEodhdTemplate`, `test_buildFxRatesUrl_templateWithIsin_fallsBackToDefault` | Kürzel und URL der Devisenkurse, auch mit geänderter Vorlage |
+| tst_tickercatalog | `test_currencyOf_listedSymbol_caseInsensitive`, `test_currencyOf_notListedOrEmpty` | Währung eines Tickers laut Liste |
+
 ### TickerCatalog (tests/utils/tst_tickercatalog.cpp)
 
 Executable: `tst_tickercatalog`

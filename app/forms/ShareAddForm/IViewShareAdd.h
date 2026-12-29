@@ -54,6 +54,9 @@ public:
     virtual bool             dailyValuesUsesOwnUrl()   const = 0;
     virtual QString          dailyValuesSymbol()       const = 0;
     virtual QString          dailyValuesExtra()        const = 0;
+    /// Währung der Tageswerte-Quelle in Speicherform (EUR = leer), v1.42.0;
+    /// im EODHD-Ticker-Modus die des gewählten Tickers laut Liste.
+    virtual QString          dailyValuesCurrency()     const = 0;
 
     // ── Buy transaction data ──────────────────────────────────────────────
     virtual QDateTime buyDateTime()    const = 0;

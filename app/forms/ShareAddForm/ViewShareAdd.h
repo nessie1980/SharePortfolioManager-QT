@@ -93,6 +93,7 @@ public:
     bool             dailyValuesUsesOwnUrl()  const override;
     QString          dailyValuesSymbol()      const override;
     QString          dailyValuesExtra()       const override;
+    QString          dailyValuesCurrency()    const override;
 
     QDateTime buyDateTime()  const override;
     QString   depotNumber()  const override;

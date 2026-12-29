@@ -6590,7 +6590,7 @@ drei Schritten:
 | Schritt | Inhalt | Versionen | Stand |
 | --- | --- | --- | --- |
 | 1 | Tabelle fx_rates, Spalten, FxRateRepository, CurrencyConverter, Tests; noch ohne Wirkung auf Abruf und Oberfläche | App 1.41.3, Database 1.7.0 | umgesetzt 29.12.2026 |
-| 2 | Abruf der Devisenkurse und Umrechnung beim Tageswerte-Abruf, Nachrechnen vorläufiger Zeilen, Währung bestehender Papiere aus der Ticker-Liste, Hinweise in den Dialogen, Knopf "Tageswerte neu abrufen" | App 1.42.0 | offen |
+| 2 | Abruf der Devisenkurse und Umrechnung beim Tageswerte-Abruf, Nachrechnen vorläufiger Zeilen, Währung bestehender Papiere aus der Ticker-Liste, Währung in den Dialogen, "Tageswerte beim Speichern neu abrufen" | App 1.42.0 | umgesetzt 29.12.2026 |
 | 3 | Aktueller Kurs (Yahoo) in Fremdwährung umrechnen | App 1.43.0 | offen |
 
 ### Festlegungen (Nessie, 18. bis 29.12.2026)
@@ -6669,8 +6669,7 @@ Faktor der Unterwährung.
 | DailyValuesRepository | app/repositories | neue Spalten lesen und schreiben (leer als NULL), findProvisional(); upsertList() erkennt eine geänderte Umrechnung als Änderung |
 | ShareObject / ShareRepository | app/models, app/repositories | dailyValuesCurrency(), leer als NULL gespeichert |
 
-Bis Schritt 2 nutzt noch kein Abruf diese Bausteine; das Programm verhält
-sich nach dem Update wie vorher.
+In Schritt 1 nutzte noch kein Abruf diese Bausteine; das kam mit Schritt 2.
 
 Weitere Einzelheiten im Kopf von `CurrencyConverter.h`. Zur Rechnung:
 Eröffnung, Hoch, Tief und Schluss werden mit dem Schlusskurs des
@@ -6678,6 +6677,70 @@ Devisentages umgerechnet (Näherung für Eröffnung/Hoch/Tief, für ein Depot
 ausreichend), das Volumen bleibt. Beim Nachrechnen gilt
 `EUR neu = EUR alt × Kurs alt / Kurs neu`; der Faktor der Unterwährung
 kürzt sich heraus.
+
+### Abruf und Umrechnung (Schritt 2, v1.42.0)
+
+Ablauf im Tageswerte-Schritt von `MainWindow`, wenn
+`ShareObject::dailyValuesCurrency()` nicht EUR ist (EUR-Papiere laufen
+unverändert, ohne Devisenabruf):
+
+1. Tageswerte wie bisher abrufen, noch nicht speichern.
+2. Gebrauchter Zeitraum: fünf Tage vor dem ersten bis zum letzten Tag der
+   Antwort, dazu die Tage der noch vorläufig umgerechneten Zeilen
+   (`findProvisional()`).
+3. Deckt `fx_rates` den Zeitraum ab, ohne Abruf weiter. Sonst holt
+   `FxRateQuery` die Kurse ab dem letzten gespeicherten Tag (oder ab dem
+   Beginn des Zeitraums, wenn die gespeicherten Kurse später beginnen) und
+   speichert sie. Je Währung höchstens ein Abruf je Lauf: der Lauf merkt
+   sich, ab welchem Tag schon angefragt wurde, und fragt nur neu, wenn ein
+   früherer Tag gebraucht wird (`m_fxFetchedInRun`).
+4. `CurrencyConverter::convertDailyValues()`; bei einem Fehler wird für das
+   Papier nichts gespeichert, "Alle aktualisieren" bricht ab.
+5. Speichern, dann vorläufige Zeilen nachrechnen, deren genauer Kurs jetzt
+   vorliegt (`recomputeProvisionalDailyValues()`).
+
+Das Status-Log nennt die geholten Kurse, die Umrechnung ("... aus USD in
+EUR umgerechnet (Devisenkurse EUR/USD bis ...)"), vorläufige und
+nachgerechnete Werte.
+
+`FxRateQuery` liest die Kurse ungerundet aus der Rohantwort
+(`EodhdObjects::HistoryData`), nicht aus `ParserInfoState::dailyValuesList`:
+der Parser rundet Tageswerte auf zwei Nachkommastellen (gewollt für
+Aktienkurse), ein Devisenkurs wie 1,08576 würde zu 1,09 (bis zu 0,5 %
+Fehler je Wert). Gefunden durch den Test der Umrechnung, 29.12.2026.
+
+Die Devisen-URL baut `ShareApiUrl::buildFxRatesUrl()` aus der
+EODHD-Tageswerte-Vorlage der API-Einstellungen mit dem Kürzel
+`EUR<WÄHRUNG>.FOREX`; verlangt die Vorlage {ZUSATZ}, {ISIN} oder {WKN}, gilt
+die eingebaute Vorlage.
+
+Woher die Waehrung eines Papiers kommt (`DailyValuesCurrency`):
+
+| Anlass | Währung |
+| --- | --- |
+| Speichern in "Aktie hinzufuegen" / "Aktie editieren" mit EODHD-Ticker der Liste | Handelswährung des Tickers laut Liste |
+| Speichern mit eigener URL oder anderer Quelle | Auswahl "Währung" im Dialog (EUR = leer) |
+| Ticker im Reiter EODHD umgestellt | Handelswährung des neuen Tickers, Zeile im Status-Log, wenn sie sich ändert |
+| Öffnen eines Portfolios und nach "API-Einstellungen" (W8) | bei leerer Angabe und EODHD-Ticker die Währung laut Liste, nur Fremdwährung; unbekannt nur Warnung im Status-Log |
+
+Abweichung vom Konzept: Für eine unbekannte Währung gibt es nur die Warnung
+im Status-Log, keinen eigenen Start-Dialog — ist die Ticker-Liste nie
+geladen, erscheint ohnehin der Start-Hinweis der Ticker-Liste.
+
+Dialoge: In der Tageswerte-Box beider Aktien-Dialoge steht die Zeile
+"Währung" (`DataSourceEditor::currencyRow()`). Im EODHD-Ticker-Modus ist sie
+gesperrt und nennt die Währung aus der Liste; die bisherige Warnung "keine
+Umrechnung in EUR" der Ticker-Auswahl ist zum Hinweis "wird beim Abruf in
+EUR umgerechnet" geworden (Warnung nur noch bei unbekannter Währung). Sonst
+wählt der Benutzer die Währung der Quelle.
+
+Neuabruf (W5): Statt eines eigenen Knopfs hat "Aktie editieren" das Häkchen
+"Tageswerte beim Speichern neu abrufen". Nach dem Speichern ruft
+`MainWindow::refetchDailyValues()` die Tageswerte ab dem frühesten Datum der
+Quelle ab; die gelieferten Tage werden überschrieben (bei Fremdwährung
+umgerechnet). Ältere Zeilen, die die Quelle nicht mehr liefert (Free-Tarif:
+ein Jahr), bleiben; sind sie nicht umgerechnet, meldet das Status-Log Anzahl
+und Zeitraum, weil Berechnungen dieses Zeitraums dann falsch sein können.
 
 ## Offene Punkte
 
@@ -6711,7 +6774,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 | Übersetzung ist vollständig offen | Feature | Ruht | Entscheidung, ob Englisch ein Ziel ist |
 | Spin-offs und Kapitalmaßnahmen mit Barkomponente | Feature | Ruht | Bewusst nicht abgedeckt; erst bei einem realen Fall |
 | Börsennamen auf Deutsch: Namen der EODHD-Börsenliste übersetzen | Feature | Niedrig | Angelegt 17.12.2026 mit v1.39.0; bis dahin zeigen die Tooltips die englischen Namen von EODHD (Nessie: vorerst kein Problem, später eine saubere Lösung) |
-| Fremdwährung umrechnen: Tageswerte in USD, GBX o. Ä. in EUR | Feature | Hoch | Von Nessie am 18.12.2026 vorgezogen (Papier nur in USD erhältlich); Schritt 1 von 3 in v1.41.3 umgesetzt, als Nächstes Schritt 2 (siehe "Tageswerte in Fremdwährung") |
+| Fremdwährung umrechnen: Tageswerte in USD, GBX o. Ä. in EUR | Feature | Hoch | Von Nessie am 18.12.2026 vorgezogen (Papier nur in USD erhältlich); Schritte 1 und 2 von 3 umgesetzt (v1.41.3, v1.42.0), als Nächstes Schritt 3, aktueller Kurs (siehe "Tageswerte in Fremdwährung") |
 | Farben zentral und benannt: positive/negative Werte, Hinweise, Fehler | Refactor | Niedrig | Angelegt 14.12.2026; Einstufung von Nessie bestätigt; vorher die Grundsatzfrage "Log-Farben oder eigene Anzeigefarben" klären (siehe Abschnitt) |
 | Manuelles Theme, GitHub-Release-Automatisierung, konfigurierbare Locale | Backlog-Idee | Ruht | Keine konkrete Anfrage |
 

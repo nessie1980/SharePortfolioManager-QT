@@ -371,6 +371,30 @@ QGroupBox* ViewShareEdit::createDataSourceGroup(const QString& title,
                                                    : QStringLiteral("dailyUrl")));
     grid->addWidget(editor->suggestionRow(), row++, 1);
 
+    // Währung der Tageswerte (v1.42.0), nur in der Tageswerte-Box; grau
+    // beschriftet wie der Schlüssel-Stand, nicht über addRow() (feste Höhe).
+    if (QWidget* currencyRow = editor->currencyRow()) {
+        auto* currencyLabel = new QLabel(tr("Währung:"));
+        currencyLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        currencyLabel->setStyleSheet("color: gray;");
+        grid->addWidget(currencyLabel, row, 0);
+        grid->addWidget(currencyRow,   row, 1);
+        ++row;
+
+        // W5 (Nessie, 29.12.2026): ganze Historie neu abrufen und die
+        // gelieferten Tage überschreiben, z. B. nach dem Umstellen der
+        // Währung. Ältere Tage liefert der Anbieter ggf. nicht mehr.
+        m_refetchDailyCheck = new QCheckBox(tr("Tageswerte beim Speichern neu abrufen"));
+        m_refetchDailyCheck->setObjectName(QStringLiteral("refetchDailyCheck"));
+        m_refetchDailyCheck->setToolTip(
+            tr("Holt nach dem Speichern alle Tageswerte, die die Quelle liefert, neu "
+               "(1 Abruf, bei Fremdwährung 1 weiterer für die Devisenkurse) und "
+               "überschreibt diese Tage — umgerechnet, wenn die Währung nicht EUR ist.\n"
+               "Ältere Tage, die die Quelle nicht mehr liefert (EODHD-Free-Tarif: ein "
+               "Jahr), bleiben unverändert; das Status-Log meldet sie."));
+        grid->addWidget(m_refetchDailyCheck, row++, 1);
+    }
+
     // Schlüssel-Stand grau beschriftet wie in "Aktie hinzufügen"; nicht über
     // addRow(), weil der Helfer dem Feld kFieldHeight als feste Höhe gibt.
     auto* keyLabel = new QLabel(tr("API-Schlüssel:"));
@@ -626,6 +650,7 @@ void ViewShareEdit::loadShare(const ShareObject& share)
                          share.marketPriceExtra(), share.marketPriceUrl());
     m_dailySource->load(share.dailyValuesParsingType(), share.dailyValuesSymbol(),
                         share.dailyValuesExtra(), share.dailyValuesUrl());
+    m_dailySource->setDailyCurrency(share.dailyValuesCurrency());
 
     const int ciIdx = m_countryInfo->findText(share.marketPriceEncoding().isEmpty()
                                               ? QStringLiteral("de-DE")
@@ -786,6 +811,12 @@ QString ViewShareEdit::dailyValuesUrl()        const { return m_dailySource->url
 bool    ViewShareEdit::dailyValuesUsesOwnUrl() const { return m_dailySource->usesOwnUrl(); }
 QString ViewShareEdit::dailyValuesSymbol()     const { return m_dailySource->symbol(); }
 QString ViewShareEdit::dailyValuesExtra()      const { return m_dailySource->extra(); }
+QString ViewShareEdit::dailyValuesCurrency()   const { return m_dailySource->dailyCurrency(); }
+
+bool ViewShareEdit::refetchDailyValuesRequested() const
+{
+    return m_refetchDailyCheck && m_refetchDailyCheck->isChecked();
+}
 
 ShareParsingType ViewShareEdit::marketPriceParsingType() const
 {
