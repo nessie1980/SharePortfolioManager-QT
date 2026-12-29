@@ -1263,6 +1263,49 @@ private slots:
                  QStringLiteral("Kurswert: Fehler beim Abruf von \"A\" (-2)"));
     }
 
+    // ── marketPriceRejection() (v1.42.1) ──────────────────────────────────
+
+    void test_marketPriceRejection_data()
+    {
+        QTest::addColumn<double>("price");
+        QTest::addColumn<QString>("currency");
+        QTest::addColumn<QString>("expectedPart"); // leer = Kurs wird angenommen
+
+        const QString noPrice    = QStringLiteral("Kein gültiger Kurs");
+        const QString noCurrency = QStringLiteral("nennt keine Währung");
+
+        QTest::newRow("EUR")               << 192.78 << QStringLiteral("EUR")   << QString();
+        QTest::newRow("eur, spaces")       << 192.78 << QStringLiteral(" eur ") << QString();
+        QTest::newRow("USD")               << 192.78 << QStringLiteral("USD")
+                                           << QStringLiteral("in USD statt in EUR");
+        QTest::newRow("GBp pence")         << 7450.0 << QStringLiteral("GBp")
+                                           << QStringLiteral("in GBp statt in EUR");
+        QTest::newRow("no currency")       << 192.78 << QString()               << noCurrency;
+        QTest::newRow("blank currency")    << 192.78 << QStringLiteral("  ")    << noCurrency;
+        QTest::newRow("zero")              << 0.0    << QStringLiteral("EUR")   << noPrice;
+        QTest::newRow("negative")          << -1.0   << QStringLiteral("EUR")   << noPrice;
+        QTest::newRow("NaN")               << qQNaN() << QStringLiteral("EUR")  << noPrice;
+        QTest::newRow("no price, foreign") << 0.0    << QStringLiteral("USD")   << noPrice;
+    }
+
+    void test_marketPriceRejection()
+    {
+        QFETCH(double, price);
+        QFETCH(QString, currency);
+        QFETCH(QString, expectedPart);
+
+        const QString msg =
+            MainWindow::marketPriceRejection(QStringLiteral("Aktie A"), price, currency);
+
+        if (expectedPart.isEmpty()) {
+            QVERIFY2(msg.isEmpty(), qPrintable(msg));
+            return;
+        }
+        QVERIFY2(msg.contains(expectedPart), qPrintable(msg));
+        QVERIFY2(msg.contains(QStringLiteral("\"Aktie A\"")), qPrintable(msg));
+        QVERIFY2(msg.contains(QStringLiteral("der bisherige Kurs bleibt")), qPrintable(msg));
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // MainWindow::shouldMinimizeToTray() — Minimieren wahlweise in
     // Taskleiste oder Tray (Feature 03.08.2026)
@@ -1473,6 +1516,121 @@ private slots:
         // visible instead of the grid jumping back to row 0.
         QCOMPARE(finalTbl->currentRow(),  rowForGuid(finalTbl,  guids[1]));
         QCOMPARE(marketTbl->currentRow(), rowForGuid(marketTbl, guids[1]));
+    }
+
+    // ── Schutz beim Kurs: Fremdwährung, Währung oder Preis fehlt (v1.42.1) ─
+
+    /// Yahoo-Antwort (quoteResponse) mit den Feldern, die der Parser liest.
+    static QByteArray yahooQuoteJson(const QByteArray& fields)
+    {
+        return QByteArrayLiteral("{\"quoteResponse\":{\"result\":[{") + fields
+             + QByteArrayLiteral("}],\"error\":null}}");
+    }
+
+    void test_onRefreshAll_unusableYahooQuote_keepsPriceAndAbortsQueue_data()
+    {
+        QTest::addColumn<QByteArray>("fields");
+        QTest::addColumn<QString>("expectedPart");
+
+        QTest::newRow("USD")
+            << QByteArrayLiteral("\"currency\":\"USD\",\"regularMarketPrice\":210.5,"
+                                 "\"regularMarketTime\":1798557360")
+            << QStringLiteral("in USD statt in EUR");
+        QTest::newRow("no currency")
+            << QByteArrayLiteral("\"regularMarketPrice\":210.5,"
+                                 "\"regularMarketTime\":1798557360")
+            << QStringLiteral("nennt keine Währung");
+        QTest::newRow("no price")
+            << QByteArrayLiteral("\"currency\":\"EUR\"")
+            << QStringLiteral("Kein gültiger Kurs");
+    }
+
+    void test_onRefreshAll_unusableYahooQuote_keepsPriceAndAbortsQueue()
+    {
+        QFETCH(QByteArray, fields);
+        QFETCH(QString, expectedPart);
+
+        // Eigene Datei je Datenzeile: die Datenbank der vorigen Zeile ist noch
+        // offen und liesse sich unter Windows nicht löschen.
+        QString rowName = QString::fromLatin1(QTest::currentDataTag());
+        rowName.replace(QLatin1Char(' '), QLatin1Char('_'));
+        const QString dbPath =
+            m_tempDir.path() + QStringLiteral("/UnusableQuote_%1.db").arg(rowName);
+        const QStringList guids = seedRefreshQueuePortfolio(2, dbPath);
+
+        // Erste Aktie auf Yahoo umstellen und mit einem gültigen Kurs belegen,
+        // der den Abruf unverändert überstehen muss.
+        const QString oldTimestamp = QStringLiteral("2026-12-28T10:00:00");
+        ShareRepository repo;
+        ShareObject first = repo.findByGuid(guids[0]);
+        first.setMarketPriceParsingType(ShareParsingType::ApiYahoo);
+        QVERIFY(repo.update(first));
+        QVERIFY(repo.updatePrice(guids[0], 123.45, 120.0, oldTimestamp));
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(
+            QUrl(QStringLiteral("https://example.com/onvista/%1").arg(guids[0])),
+            yahooQuoteJson(fields));
+        // Die zweite Aktie wäre in Ordnung, darf aber nicht mehr abgerufen werden.
+        fakeNam.setResponse(
+            QUrl(QStringLiteral("https://example.com/onvista/%1").arg(guids[1])),
+            onVistaRealTimeJson(101.0));
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QAction* actionRefreshAll = findActionByStatusTip(window,
+            QStringLiteral("Kurse aller Aktien aktualisieren"));
+        QVERIFY(actionRefreshAll);
+
+        QMetaObject::invokeMethod(&window, "onRefreshAll", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefreshAll->isEnabled(); }, 2000),
+                 "onRefreshAll() hat nach dem unbrauchbaren Kurs nicht beendet.");
+
+        QCOMPARE(fakeNam.requestCount(), 1);
+
+        const ShareObject after = ShareRepository().findByGuid(guids[0]);
+        QCOMPARE(after.curPrice(), 123.45);
+        QCOMPARE(after.prevDayPrice(), 120.0);
+        QCOMPARE(after.lastPriceUpdate(), oldTimestamp);
+
+        const auto* te = window.findChild<QTextEdit*>();
+        QVERIFY(te);
+        const QString text = te->toPlainText();
+        QVERIFY2(text.contains(expectedPart), qPrintable(text));
+        QVERIFY2(!text.contains(QStringLiteral("Kurswert aktualisiert")), qPrintable(text));
+    }
+
+    void test_onRefreshShare_yahooEuroQuote_storesPrice_viaFakeNetwork()
+    {
+        // Gegenprobe: ein Yahoo-Kurs in EUR wird wie bisher gespeichert.
+        const QString dbPath = m_tempDir.path() + QStringLiteral("/YahooEuroQuote.db");
+        const QStringList guids = seedRefreshQueuePortfolio(1, dbPath);
+        ShareRepository repo;
+        ShareObject share = repo.findByGuid(guids[0]);
+        share.setMarketPriceParsingType(ShareParsingType::ApiYahoo);
+        QVERIFY(repo.update(share));
+
+        ParserTestUtils::FakeNetworkAccessManager fakeNam;
+        fakeNam.setResponse(
+            QUrl(QStringLiteral("https://example.com/onvista/%1").arg(guids[0])),
+            yahooQuoteJson(QByteArrayLiteral(
+                "\"currency\":\"EUR\",\"regularMarketPrice\":192.78,"
+                "\"regularMarketTime\":1798557360")));
+
+        MainWindow window(&fakeNam);
+        QApplication::processEvents();
+        QTableWidget* finalTbl = findFinalTable(window, 1);
+        if (!finalTbl) QFAIL("Depotwert-Datentabelle nicht gefunden");
+        finalTbl->setCurrentCell(0, 0);
+        QAction* actionRefresh = findActionByStatusTip(window,
+            QStringLiteral("Kurs der ausgewählten Aktie aktualisieren"));
+        QVERIFY(actionRefresh);
+
+        QMetaObject::invokeMethod(&window, "onRefreshShare", Qt::DirectConnection);
+        QVERIFY2(QTest::qWaitFor([&]{ return actionRefresh->isEnabled(); }, 2000),
+                 "Einzel-Refresh (Yahoo, EUR) hat nicht beendet.");
+
+        QCOMPARE(ShareRepository().findByGuid(guids[0]).curPrice(), 192.78);
     }
 
     void test_onRefreshShare_completed_selectionStaysOnUpdatedShare_viaFakeNetwork()

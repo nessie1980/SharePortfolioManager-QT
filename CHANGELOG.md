@@ -8,6 +8,18 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.42.1] - 2026-12-29
+
+### Fixed
+
+- **Aktueller Kurs: Schutz bei Fremdwährung und fehlendem Preis.** Die
+  Währung in der Antwort der Kurs-Quelle wurde bisher nicht beachtet, ein
+  Kurs in USD wurde als EUR gespeichert; fehlte der Preis in der Antwort,
+  stand danach der Kurs 0 im Portfolio. Kommt ein Kurs jetzt nicht in EUR,
+  ohne Währung oder ohne gültigen Preis, wird nichts gespeichert: der
+  bisherige Kurs bleibt, das Status-Log nennt den Grund, und "Alle
+  aktualisieren" bricht wie bei jedem fehlgeschlagenen Abruf ab.
+
 ## [1.42.0] - 2026-12-29
 
 Tageswerte in Fremdwährung (Schritt 2 von 3).

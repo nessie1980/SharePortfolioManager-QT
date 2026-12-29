@@ -2676,7 +2676,7 @@ er trotzdem nirgends sichtbar wird, gilt:
   "API-Einstellung".
 
 EODHD liefert vorerst nur Tageswerte (Nessies Entscheidung 11.12.2026: erst
-die Tageswerte, der aktuelle Kurs in einem späteren Block). In den Dialogen
+die Tageswerte, der aktuelle Kurs ist seit 29.12.2026 zurückgestellt). In den Dialogen
 bietet deshalb nur die Tageswerte-Liste "ApiEodhd" an. Steht eine Aktie
 trotzdem mit EODHD als Kurs-Quelle in der Datenbank, meldet
 `startRefreshForShare()` das und bricht ab, statt sie als OnVista abzurufen.
@@ -2733,6 +2733,32 @@ einer ungültigen Tageswerte-URL weiter. Wird für eine Aktie kein einziger
 Abruf gestartet, schließt `startRefreshForShare()` den Durchlauf selbst ab
 (es kommt kein Parser-Signal mehr); sonst übernimmt das wie bisher das
 Signal des gestarteten Parsers, sonst würde der Durchlauf doppelt beendet.
+
+#### Schutz beim aktuellen Kurs (ergänzt 29.12.2026, v1.42.1)
+
+Der aktuelle Kurs (`shares.cur_price`) gilt überall als EUR. Yahoo und
+OnVista nennen in jeder Antwort die Währung (`searchResult["Currency"]`),
+bis v1.42.0 wurde sie aber nicht ausgewertet: Ein Kurs in USD wurde als EUR
+gespeichert. Fehlte der Preis in der Antwort, wurde der Kurs 0 gespeichert.
+
+`MainWindow::marketPriceRejection()` (public static, direkt getestet) prüft
+jeden gelieferten Kurs vor dem Speichern, unabhängig von der Quelle, in
+dieser Reihenfolge:
+
+| Fall | Meldung im Status-Log (gekürzt) |
+| ------ | ------ |
+| Preis fehlt, ist 0, negativ oder keine Zahl | Kurswert: Kein gültiger Kurs für "X" geliefert |
+| Währung fehlt | Kurswert: Die Quelle nennt keine Währung für "X" |
+| Währung ist nicht EUR (auch Unterwährungen wie GBp) | Kurswert: Der Kurs für "X" kommt in USD statt in EUR |
+
+In allen drei Fällen wird nichts gespeichert, der bisherige Kurs samt
+Zeitstempel bleibt, und der Schritt endet wie ein fehlgeschlagener Abruf
+(`failMarketPriceStep()`): "Alle aktualisieren" bricht ab.
+
+Eine fehlende Währung ist hier bewusst ein Fehler, obwohl
+`CurrencyConverter::isEuro()` einen leeren Code als EUR wertet. Dort steht
+leer für "bei dieser Aktie ist keine Fremdwährung eingetragen", hier hieße
+es, die Währung zu raten.
 
 #### Methode selectShareRow() — Grid-Selektion folgt dem Refresh
 
@@ -2884,7 +2910,7 @@ Quellen mit Vorlage (Stand v1.34.0):
 | Quelle | Kurs | Tageswerte |
 | ------ | ------ | ------ |
 | Yahoo | `https://yfapi.net/v6/finance/quote?region=DE&lang=de&symbols={KUERZEL}` | `https://yfapi.net/v8/finance/chart/{KUERZEL}?range={ZEITRAUM}&region=DE&interval=1d&lang=de&events=div%2Csplit` |
-| EODHD | keine (Kurs folgt mit `EodhdRealTime`) | `https://eodhd.com/api/eod/{KUERZEL}?fmt=json&from={VON}` |
+| EODHD | keine (zurückgestellt, siehe offener Punkt "EODHD auch für den aktuellen Kurs") | `https://eodhd.com/api/eod/{KUERZEL}?fmt=json&from={VON}` |
 | OnVista, Regex | keine | keine |
 
 @note Die Yahoo-Tageswerte-Vorlage ist aus der Yahoo-Dokumentation
@@ -6161,8 +6187,8 @@ Aktien-Dialogen).
 - Eine ISIN wird neu gesucht, wenn sie noch nie gesucht wurde, wenn der
   Anbieter das gespeicherte Kürzel nicht kennt, oder auf ausdrücklichen
   Wunsch. Ein Alter, ab dem eine Liste veraltet, gibt es nicht.
-- Fremdwährung führt nur zu einer Warnung (Umrechnung siehe offener Punkt
-  "Fremdwährung umrechnen").
+- Fremdwährung führte zunächst nur zu einer Warnung; seit v1.42.0 werden die
+  Tageswerte umgerechnet (siehe "Tageswerte in Fremdwährung").
 - Die ISIN wird in den Dialogen Pflicht, mit Prüfziffer; fehlende ISINs
   meldet der Starthinweis (Schritt 2 und 3). Seit v1.40.0 nur noch bei
   Papieren mit Bestand, siehe "Ohne Bestand keine ISIN-Pflicht".
@@ -6591,7 +6617,7 @@ drei Schritten:
 | --- | --- | --- | --- |
 | 1 | Tabelle fx_rates, Spalten, FxRateRepository, CurrencyConverter, Tests; noch ohne Wirkung auf Abruf und Oberfläche | App 1.41.3, Database 1.7.0 | umgesetzt 29.12.2026 |
 | 2 | Abruf der Devisenkurse und Umrechnung beim Tageswerte-Abruf, Nachrechnen vorläufiger Zeilen, Währung bestehender Papiere aus der Ticker-Liste, Währung in den Dialogen, "Tageswerte beim Speichern neu abrufen" | App 1.42.0 | umgesetzt 29.12.2026 |
-| 3 | Aktueller Kurs (Yahoo) in Fremdwährung umrechnen | App 1.43.0 | offen |
+| 3 | Aktueller Kurs (Yahoo) in Fremdwährung umrechnen | keine | entfallen 29.12.2026, siehe unten |
 
 ### Festlegungen (Nessie, 18. bis 29.12.2026)
 
@@ -6620,10 +6646,11 @@ drei Schritten:
 - Erneutes Abrufen überschreibt nur die gelieferten Tage; ältere Zeilen, die
   EODHD nicht mehr liefert (Free-Tarif: ein Jahr), bleiben und werden
   gemeldet (W5).
-- Der aktuelle Kurs kommt weiter von Yahoo; seine Währung steht in jeder
-  Yahoo-Antwort (`currency`), der Wechselkurs kommt dann ebenfalls von
-  Yahoo (`EUR<WÄHRUNG>=X`), mit dem letzten Kurs aus `fx_rates` als Rückfall
-  (W6, Schritt 3).
+- Der aktuelle Kurs wird hier nicht umgerechnet. Der dafür geplante Schritt
+  3 (W6) entfiel am 29.12.2026, weil das USD-Papier bei Yahoo einen
+  XETRA-Ticker in EUR hat (`1ANT.DE`). Kurse in Fremdwährung lehnt seit
+  v1.42.1 der "Schutz beim aktuellen Kurs" ab; die Umrechnung ist Teil des
+  offenen Punkts "EODHD auch für den aktuellen Kurs".
 
 ### Datenmodell (Database 1.7.0)
 
@@ -6766,7 +6793,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 | Gemeinsame Bibliothek für die app-Quellen der Testziele (Teil B) | Build | Niedrig | Zurückgestellt 15.11.2026; vorher die Abhängigkeit von CalculationReport auf ModelPortfolioChart klären |
 | Parsing von Split-Mitteilungen der Banken prüfen | Feature | Ruht | Zwei, drei echte Split-Mitteilungen liegen vor |
 | Consors-Themen | Robustheit | Ruht | Echte Consors-Belege; derzeit kein Handel über Consors |
-| EODHD auch für den aktuellen Kurs | Feature | Mittel | Nach Abschluss der API-URL-Vorlagen (v1.35.0) jederzeit; spätestens, wenn OnVista auch den Kurs sperrt |
+| EODHD auch für den aktuellen Kurs, mit Umrechnung bei Fremdwährung | Feature | Ruht | Zurückgestellt 29.12.2026, weil EODHD für Fonds keinen aktuellen Kurs liefert; erst wenn Yahoo ausfällt oder einzelne Papiere nicht mehr liefert, oder wenn EODHD auch Fonds abdeckt |
 | Kürzel je API statt je Verwendung | Feature | Ruht | Erst wenn öfter zwischen Anbietern gewechselt wird |
 | OnVista ganz entfernen | Refactor | Ruht | Sobald keine Aktie mehr OnVista als Quelle nutzt |
 | marketstack als weitere Tageswerte-Quelle | Feature | Ruht | Nur falls EODHD nicht trägt; vorher Fonds-Abdeckung prüfen |
@@ -6774,7 +6801,6 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 | Übersetzung ist vollständig offen | Feature | Ruht | Entscheidung, ob Englisch ein Ziel ist |
 | Spin-offs und Kapitalmaßnahmen mit Barkomponente | Feature | Ruht | Bewusst nicht abgedeckt; erst bei einem realen Fall |
 | Börsennamen auf Deutsch: Namen der EODHD-Börsenliste übersetzen | Feature | Niedrig | Angelegt 17.12.2026 mit v1.39.0; bis dahin zeigen die Tooltips die englischen Namen von EODHD (Nessie: vorerst kein Problem, später eine saubere Lösung) |
-| Fremdwährung umrechnen: Tageswerte in USD, GBX o. Ä. in EUR | Feature | Hoch | Von Nessie am 18.12.2026 vorgezogen (Papier nur in USD erhältlich); Schritte 1 und 2 von 3 umgesetzt (v1.41.3, v1.42.0), als Nächstes Schritt 3, aktueller Kurs (siehe "Tageswerte in Fremdwährung") |
 | Farben zentral und benannt: positive/negative Werte, Hinweise, Fehler | Refactor | Niedrig | Angelegt 14.12.2026; Einstufung von Nessie bestätigt; vorher die Grundsatzfrage "Log-Farben oder eigene Anzeigefarben" klären (siehe Abschnitt) |
 | Manuelles Theme, GitHub-Release-Automatisierung, konfigurierbare Locale | Backlog-Idee | Ruht | Keine konkrete Anfrage |
 
@@ -6796,40 +6822,6 @@ Offene Fragen vor dem Entwurf:
   EODHD-Namen als Rückfall für unbekannte Codes?
 - Oder über das Übersetzungssystem von Qt, falls die Anwendung ohnehin
   übersetzt wird (offener Punkt "Übersetzung ist vollständig offen")?
-
-### Fremdwährung umrechnen (offen, 16.12.2026, in Arbeit seit 29.12.2026)
-
-@note Seit 29.12.2026 in Arbeit; Festlegungen, Datenmodell und Stand der
-drei Schritte stehen in "Tageswerte in Fremdwährung". Die offenen Fragen
-unten sind dort beantwortet: Kurse von EODHD (`EURUSD.FOREX`, 1 Abruf je
-Währung und Lauf), Unterwährungen mit festem Faktor, umgerechnet
-gespeichert (EUR) mit Herkunft je Zeile. Käufe, Verkäufe und Dividenden
-bleiben wie sie sind (Belege in EUR bzw. mit eigenem Devisenkurs im Beleg).
-Der Punkt wird nach Schritt 3 archiviert.
-
-Anlass (Nessie, 15.12.2026): Die EODHD-Suche liefert je Börsenplatz die
-Handelswährung, oft nicht EUR (z. B. USD an US-Börsen, GBX an der LSE, also
-britische Pence). Die Anwendung rechnet Tageswerte heute nicht um; alle
-Werte gelten als EUR. Mit der Ticker-Liste (siehe "Ticker-Liste je ISIN
-(EODHD)") warnt der Dialog deshalb nur, wenn ein Ticker nicht in EUR
-gehandelt wird, sperrt aber nichts.
-
-Ziel: Tageswerte (und später Kurse) einer Fremdwährung beim Abruf in die
-Portfolio-Währung EUR umrechnen.
-
-Offene Fragen vor dem Entwurf:
-
-- Quelle der Wechselkurse: Tageskurse für jeden Handelstag der Historie
-  (z. B. EODHD `EURUSD.FOREX`), mit welchen Kosten an Abrufen?
-- Unterwährungen wie GBX (1/100 GBP) und ZAc: fester Faktor vor dem
-  Wechselkurs.
-- Wird umgerechnet gespeichert oder in Originalwährung mit Umrechnung bei
-  der Anzeige (dann Spalte für die Währung in `daily_values`)?
-- Was gilt für Käufe, Verkäufe und Dividenden, deren Belege in EUR
-  abgerechnet sind?
-
-Solange EUR-Ticker für alle Papiere des Portfolios verfügbar sind, besteht
-kein Druck; deshalb Niedrig (vorläufig).
 
 ### Farben zentral und benannt (offen, 14.12.2026)
 
@@ -7030,23 +7022,60 @@ erreichbar). Der Zahlenwert `ApiOnVista` = 1 in der Datenbank bleibt
 reserviert. Mitzulösen: Regex-Aktien holen ihren Kurs heute über den
 OnVista-Zweig (`ShareApiSource::sourceFor()`, bisheriges Verhalten).
 
-### EODHD auch für den aktuellen Kurs (offen, 11.12.2026)
+### EODHD auch für den aktuellen Kurs (ruht, 11.12.2026, zurückgestellt 29.12.2026)
 
 Seit v1.33.0 liefert EODHD die Tageswerte (siehe "Datenquellen und
-API-Schlüssel" bei den MainWindow-Details). Der aktuelle Kurs kommt weiter
-von OnVista (`snapshot`), das am 06.12.2026 noch ungesperrt war. Nessie
-will auf Dauer eine einzige Quelle für Aktien, ETFs und Fonds; der Kurs
-folgt deshalb in einem eigenen späteren Block (Entscheidung 11.12.2026).
+API-Schlüssel" bei den MainWindow-Details), der aktuelle Kurs kommt weiter
+von Yahoo. Geplant war, auch den Kurs auf EODHD umzustellen, damit es nur
+noch eine Quelle gibt (Entscheidung 11.12.2026).
 
-Umfang: ein Parser-Typ `EodhdRealTime` für den Endpunkt `/api/real-time/`
-(um etwa 15 Minuten verzögert), `supportsMarketPrice` in
-`ShareApiSource.h` auf `true`, "ApiEodhd" in den Kurs-Listen der beiden
-Dialoge, Tests. Seit den zentralen URL-Vorlagen (v1.33.1 bis v1.35.0)
-gehört dazu eine Standard-Kurs-Vorlage in `ShareApiUrl::defaultTemplate()`,
-etwa `https://eodhd.com/api/real-time/{KUERZEL}?fmt=json`; damit wird der
-EODHD-Kurs im Dialog "API-Einstellungen" automatisch bearbeitbar
-(Ergänzung 13.12.2026). Vorher an echten Antworten prüfen, was der Endpunkt für
-Fonds liefert (ein Fonds hat nur einen Preis pro Tag).
+Zurückgestellt (Nessie, 29.12.2026): Eine Umstellung ist nur sinnvoll, wenn
+alle Papiere darüber laufen können. EODHD liefert für Fonds keinen aktuellen
+Kurs, Yahoo liefert bei Nessie den Kurs aller Papiere. Den letzten Tageswert
+als Kurs eines Fonds zu nehmen, ist abgelehnt, weil er kein aktueller
+Marktwert ist. Aktien und ETFs würden bei EODHD zudem zwei statt einen
+Abruf je Lauf kosten.
+
+Wieder aufgreifen, wenn Yahoo ausfällt oder einzelne Papiere nicht mehr
+liefert, oder wenn EODHD auch für Fonds einen aktuellen Kurs liefert.
+
+Aus der Analyse umgesetzt ist nur der Schutz bei Fremdwährung, fehlender
+Währung und fehlendem Preis (v1.42.1, siehe "Schutz beim aktuellen Kurs").
+Er gilt für alle Kurs-Quellen und bleibt unabhängig von EODHD nötig.
+
+Befunde aus Nessies Testabrufen von `/api/real-time/` im Free-Tarif
+(29.12.2026):
+
+| Kürzel | Antwort | Folge |
+| --- | --- | --- |
+| `SAP.XETRA` (Aktie) | `close` 192.78 von 16:16 Uhr MEZ, dazu `previousClose` | verwendbar |
+| `EUNL.XETRA` (ETF) | `close` 132.43 von 16:24 Uhr MEZ, dazu `previousClose` | verwendbar |
+| `LU0114760746.EUFUND` (Fonds) | alle Kursfelder und `timestamp` als Text "NA", nur `previousClose` 26.55 (ohne Datum) | kein aktueller Kurs; "NA" darf nie als 0 gelesen werden |
+| `EURUSD.FOREX` | `close` 1.0675777196884155, USD je 1 EUR | gleiche Richtung wie `fx_rates`; ungerundet lesen |
+
+Keine der Antworten nennt eine Währung. Ein Abruf kostet laut
+EODHD-Dokumentation einen API-Abruf je Kürzel, auch wenn mehrere Kürzel in
+einer Anfrage stehen.
+
+Für eine spätere Umsetzung schon festgelegt (Nessie, 29.12.2026):
+
+- Kurse in Fremdwährung werden dann umgerechnet; abgelehnt wird nur noch,
+  was sich nicht umrechnen lässt.
+- Der Devisenkurs kommt aktuell von EODHD (`EUR<WÄHRUNG>.FOREX`, ein Abruf je
+  Währung und Lauf). Rückfall ist der letzte Kurs aus `fx_rates`, höchstens
+  fünf Kalendertage alt, mit Warnung. Ersetzt die frühere Planung mit dem
+  Devisenkurs von Yahoo (`EUR<WÄHRUNG>=X`).
+- Im Kurs-Feld der Aktien-Dialoge gibt es für EODHD dieselbe
+  Ticker-Auswahlliste wie bei den Tageswerten. Die Währung kommt aus der
+  Ticker-Liste (`share_tickers.currency`); unbekannt ist ein Fehler, nie EUR.
+
+Umfang: Parser-Typ `EodhdRealTime`, `supportsMarketPrice` in
+`ShareApiSource.h` auf `true`, Prüfung auf fehlenden API-Schlüssel auch im
+Kurs-Schritt von `startRefreshForShare()` (heute nur bei den Tageswerten),
+"ApiEodhd" in den Kurs-Listen der beiden Dialoge, Standard-Kurs-Vorlage
+`https://eodhd.com/api/real-time/{KUERZEL}?fmt=json` in
+`ShareApiUrl::defaultTemplate()` (damit im Dialog "API-Einstellungen"
+bearbeitbar), Umrechnung, Tests.
 
 ### marketstack als weitere Tageswerte-Quelle (ruht, 11.12.2026)
 
@@ -7431,6 +7460,25 @@ Vorschlagsregel) gelten fuer den Code weiter, auch wenn die Arbeit erledigt
 ist. Was von der Aktiensplit-Behandlung bewusst NICHT abgedeckt ist, steht
 weiterhin unter "Offene Punkte" — Spin-offs, Kapitalmassnahmen mit
 Barkomponente und das Parsing der Split-Mitteilungen.
+
+### Fremdwährung umrechnen: Tageswerte (16.12.2026, erledigt 29.12.2026)
+
+Anlass (Nessie, 15.12.2026): Die EODHD-Suche liefert je Börsenplatz die
+Handelswährung, oft nicht EUR (z. B. USD an US-Börsen, GBX an der LSE, also
+britische Pence). Bis v1.41.x rechnete die Anwendung nicht um, alle
+Tageswerte galten als EUR; die Dialoge warnten nur. Von Nessie am
+18.12.2026 vorgezogen, weil ein Papier bei EODHD nur in USD zu bekommen ist.
+
+Erledigt mit v1.41.3 (Datenmodell) und v1.42.0 (Abruf und Umrechnung).
+Festlegungen, Datenmodell und Ablauf stehen in "Tageswerte in
+Fremdwährung". Käufe, Verkäufe und Dividenden bleiben wie sie sind (Belege
+in EUR bzw. mit eigenem Devisenkurs im Beleg).
+
+Der geplante dritte Schritt, die Umrechnung des aktuellen Kurses von Yahoo,
+entfiel am 29.12.2026: Das USD-Papier hat bei Yahoo den XETRA-Ticker
+`1ANT.DE`, der in EUR liefert. Was vom Kurs offen bleibt, steht im offenen
+Punkt "EODHD auch für den aktuellen Kurs"; gegen Kurse in Fremdwährung
+schützt seit v1.42.1 der "Schutz beim aktuellen Kurs".
 
 ### Reparatur aus den Belegen (21.12.2026, erledigt 25.12.2026)
 

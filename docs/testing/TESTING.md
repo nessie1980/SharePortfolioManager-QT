@@ -5026,6 +5026,19 @@ behalten.
 | `test_describeFetchError_noHttpStatus_keepsQtTextLikeBefore` | Ohne HTTP-Antwort wie vor v1.33.0 |
 | `test_describeFetchError_otherCodes_unchangedWording` | Kein Inhalt, JSON-Fehler (jetzt mit Anbieter-Text), sonstiger Code |
 
+### Schutz beim Kurs (tst_mainwindow, 29.12.2026, v1.42.1)
+
+Siehe ARCHITECTURE.md, "Schutz beim aktuellen Kurs". Die Entscheidung
+steckt in `MainWindow::marketPriceRejection()` (`public static`, direkt
+getestet); zwei Abruf-Tests prüfen die Wirkung mit Yahoo-Antworten über
+`FakeNetworkAccessManager`.
+
+| Test | Prüft |
+|------|-------|
+| `test_marketPriceRejection` (datengetrieben, 10 Zeilen) | EUR (auch klein und mit Leerzeichen) angenommen; USD, GBp, fehlende Währung, Kurs 0, negativ und NaN abgelehnt; fehlender Preis geht vor Fremdwährung |
+| `test_onRefreshAll_unusableYahooQuote_keepsPriceAndAbortsQueue` (datengetrieben, 3 Zeilen) | USD, ohne Währung, ohne Preis: Kurs, Vortag und Zeitstempel in der Datenbank unverändert, Grund im Status-Log, zweite Aktie nicht mehr abgerufen |
+| `test_onRefreshShare_yahooEuroQuote_storesPrice_viaFakeNetwork` | Gegenprobe: Yahoo-Kurs in EUR wird gespeichert |
+
 ### shouldMinimizeToTray() — erledigt (03.08.2026)
 
 Reine, seiteneffektfreie Entscheidungsfunktion ihrer zwei `bool`-Parameter —

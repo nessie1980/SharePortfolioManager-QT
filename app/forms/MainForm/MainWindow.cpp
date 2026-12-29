@@ -3173,6 +3173,33 @@ QString MainWindow::describeFetchError(const QString& prefix,
     }
 }
 
+// ── marketPriceRejection ──────────────────────────────────────────────────────
+
+QString MainWindow::marketPriceRejection(const QString& shareName,
+                                         double price,
+                                         const QString& currency)
+{
+    // !(price > 0.0) statt price <= 0.0: fängt auch NaN ab.
+    if (!(price > 0.0))
+        return tr("Kurswert: Kein gültiger Kurs für \"%1\" geliefert — nichts "
+                  "gespeichert, der bisherige Kurs bleibt").arg(shareName);
+
+    const QString code = currency.trimmed();
+    // Vor isEuro(): dort gilt ein leerer Code als EUR (richtig für die
+    // Tageswerte-Währung einer Aktie, hier wäre es geraten).
+    if (code.isEmpty())
+        return tr("Kurswert: Die Quelle nennt keine Währung für \"%1\" — nichts "
+                  "gespeichert, der bisherige Kurs bleibt").arg(shareName);
+
+    if (!CurrencyConverter::isEuro(code))
+        return tr("Kurswert: Der Kurs für \"%1\" kommt in %2 statt in EUR — nichts "
+                  "gespeichert, der bisherige Kurs bleibt. Bitte unter \"Aktie "
+                  "editieren\" ein Kürzel wählen, das in EUR gehandelt wird")
+                   .arg(shareName, code);
+
+    return {};
+}
+
 // ── selectFirstShareRow ────────────────────────────────────────────────────────
 
 void MainWindow::selectFirstShareRow()
@@ -3552,14 +3579,7 @@ void MainWindow::onMarketValuesUpdated(const ParserLib::ParserInfoState& state)
         if (m_marketDone) return; // guard against double-firing
         const QString errMsg = describeFetchError(tr("Kurswert"),
                                                   m_refreshShare.name(), state);
-        addStatusMessage(errMsg, MessageType::Error);
-
-        m_marketDone    = true;
-        m_errorOccurred = true; // signals onRefreshShareFinished() to stop the queue
-
-        // Let the daily parser finish on its own — do not cancel it
-        if (m_dailyDone)
-            onRefreshShareFinished();
+        failMarketPriceStep(errMsg);
         return;
     }
 
@@ -3573,6 +3593,17 @@ void MainWindow::onMarketValuesUpdated(const ParserLib::ParserInfoState& state)
         const auto& priceList = result[QStringLiteral("Price")];
         if (!priceList.isEmpty())
             newPrice = QLocale::c().toDouble(priceList.first());
+
+        // Schutz (v1.42.1): Der Kurs gilt überall als EUR. Ein Kurs in
+        // Fremdwährung, ohne Währungsangabe oder ohne Preis wird deshalb
+        // nicht gespeichert, sondern zählt wie ein fehlgeschlagener Abruf.
+        const QString currency = result[QStringLiteral("Currency")].value(0);
+        const QString rejection =
+            marketPriceRejection(m_refreshShare.name(), newPrice, currency);
+        if (!rejection.isEmpty()) {
+            failMarketPriceStep(rejection);
+            return;
+        }
 
         // prevDayPrice: most recent entry in daily_values before today
         double prevDay = 0.0;
@@ -3759,6 +3790,17 @@ void MainWindow::onMarketValuesUpdated(const ParserLib::ParserInfoState& state)
         if (m_dailyDone)
             onRefreshShareFinished();
     }
+}
+
+void MainWindow::failMarketPriceStep(const QString& message)
+{
+    addStatusMessage(message, MessageType::Error);
+    m_marketDone    = true;
+    m_errorOccurred = true; // signals onRefreshShareFinished() to stop the queue
+
+    // Let the daily parser finish on its own — do not cancel it
+    if (m_dailyDone)
+        onRefreshShareFinished();
 }
 
 // ── onDailyValuesUpdated ──────────────────────────────────────────────────────

@@ -201,6 +201,31 @@ public:
                                       const ParserLib::ParserInfoState& state);
 
     /**
+     * @brief Reason why a delivered market price must not be stored; empty if
+     * it may be stored (v1.42.1).
+     *
+     * The current price of a share is always EUR. Until v1.42.0 the currency
+     * of the answer was ignored, so a USD quote was stored as EUR, and a
+     * missing price was stored as 0. Checked in this order:
+     *
+     * 1. price missing, not a number, zero or negative,
+     * 2. currency missing — deliberately an error and not "EUR", unlike
+     *    CurrencyConverter::isEuro(), where an empty code means EUR,
+     * 3. currency other than EUR (sub-units such as GBp included).
+     *
+     * `public static` for the same reason as describeFetchError(): a pure
+     * function of its arguments, tested directly.
+     *
+     * @param shareName  Name of the share being refreshed.
+     * @param price      Price as delivered.
+     * @param currency   Currency as delivered, e.g. "EUR", "USD", "GBp".
+     * @return           Complete message for addStatusMessage(), or empty.
+     */
+    static QString marketPriceRejection(const QString& shareName,
+                                        double price,
+                                        const QString& currency);
+
+    /**
      * @brief Resolve which existing share (if any) a parsed document belongs to.
      *
      * Extracts WKN/ISIN from @p pdfText via DocumentClassifier::extractWkn()/
@@ -853,6 +878,9 @@ private:
 
     /// Tageswerte-Schritt mit Fehler beenden ("Alle aktualisieren" bricht ab).
     void failDailyValuesStep(const QString& message);
+
+    /// Kurs-Schritt mit Fehler beenden ("Alle aktualisieren" bricht ab, v1.42.1).
+    void failMarketPriceStep(const QString& message);
 
     /**
      * @brief Leere Tageswerte-Währung bestehender EODHD-Papiere aus der
