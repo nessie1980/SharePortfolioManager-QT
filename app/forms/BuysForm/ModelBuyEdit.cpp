@@ -187,11 +187,10 @@ bool ModelBuyEdit::updateBuy(const BuyObject& buy,
 
         // Kauf zurückverlinken — Bugfix 20.07.2026, analog zu
         // ModelSaleEdit::updateSale() (15.07.2026, siehe dortiger
-        // Kommentar): ohne diesen Vorwärts-Link (buys.brokerage_guid)
-        // liefert BuyRepository::totalBuyValueBrokerageReduction() beim
-        // nächsten Laden weiterhin 0 für Provision/Gebühren/Rabatt dieses
-        // Kaufs, obwohl der Brokerage-Datensatz selbst (s.o.) korrekt
-        // existiert.
+        // Kommentar). Seit 30.12.2026 liest keine Rechnung mehr
+        // buys.brokerage_guid (siehe BrokerageAssignment.h); der Verweis
+        // wird weiter gesetzt, damit beide Richtungen in der Datenbank
+        // übereinstimmen.
         if (!m_buyRepo.updateBrokerageGuid(buy.guid(), brokerageGuid)) {
             m_lastError = QStringLiteral("Kauf konnte nicht mit Brokerage verknüpft werden: ")
                           + m_buyRepo.lastError().text();
