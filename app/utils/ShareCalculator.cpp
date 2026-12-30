@@ -183,7 +183,11 @@ ShareValues ShareCalculator::compute(const QString& guid,
     const double saleProfitLossMarket       = salePayoutMarket - soldCostMarket;
 
     // -- Aggregates from repositories --------------------------------------
-    v.totalBrokerage = roundAway(brokerageRepo.totalBrokerage(guid));
+    // Kosten netto, also abzüglich Rabatt (Bugfix 30.12.2026, v1.42.2): das
+    // ist der tatsächlich bezahlte Betrag, und nur er passt zu
+    // completePurchase und salePayoutFinal, die beide mit Rabatt rechnen.
+    // Bis v1.42.1 stand hier die Summe der Gebühren ohne Rabattabzug.
+    v.totalBrokerage = roundAway(brokerageRepo.totalBrokerageReduction(guid));
     v.totalDividend  = roundAway(divRepo.totalPayoutWithTaxes(guid));
 
     // -- Marktwert-Tab -----------------------------------------------------

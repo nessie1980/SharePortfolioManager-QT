@@ -8,6 +8,18 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.42.2] - 2026-12-30
+
+### Fixed
+
+- **Kosten einer Aktie mit Rabattabzug.** Die Spalte "Kosten / Dividenden"
+  im Depotwert-Tab, "Kosten (ges.)" in der Fußzeile sowie "Kosten gesamt"
+  im Tab "Depot- vs. Marktwert" und im Berechnungsbericht zeigten die
+  Gebühren ohne Abzug des Rabatts. Sie zeigen jetzt die tatsächlich
+  bezahlten Kosten (Gebühren minus Rabatt), wie schon die Kosten-Übersicht,
+  "Aktie editieren" und die Aktiendetails. Einzahlung, Verkäufe, Depotwert
+  und Gewinn rechneten bereits mit Rabatt und bleiben unverändert.
+
 ## [1.42.1] - 2026-12-29
 
 ### Fixed

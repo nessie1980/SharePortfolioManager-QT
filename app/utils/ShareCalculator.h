@@ -59,7 +59,9 @@
  * - purchaseValueFinal = held basis: sum(round(remVol x price) + brokeragePart - reductionPart)
  * - profitLossFinal     = curValue - purchaseValueFinal          [Aktuelle Entwicklung EUR]
  * - profitLossPctFinal  = profitLossFinal / purchaseValueFinal x 100
- * - totalBrokerage      = all brokerage entries (buy + sale + freestanding)
+ * - totalBrokerage      = all brokerage entries (buy + sale + freestanding),
+ *                         net of reduction: sum(brokerage - reduction)
+ *                         (fixed 30.12.2026, v1.42.2 — gross until then)
  * - totalDividend       = dividends after tax
  * - completePurchase    = all buys: sum(round(vol x price) + brokerage - reduction)
  *                         + freestanding brokerage entries (no buyGuid/saleGuid,
@@ -103,7 +105,7 @@ struct ShareValues
     double profitLossFinal    = 0.0; ///< Aktuelle Entwicklung EUR (final)
     double profitLossPctFinal = 0.0; ///< Aktuelle Entwicklung % (final)
 
-    double totalBrokerage     = 0.0;
+    double totalBrokerage     = 0.0; ///< Costs actually paid: brokerage - reduction
     double totalDividend      = 0.0;
     double completePurchase   = 0.0; ///< All buys, with brokerage - reduction
     double completeCurValue   = 0.0; ///< curValue + sale payouts + dividends

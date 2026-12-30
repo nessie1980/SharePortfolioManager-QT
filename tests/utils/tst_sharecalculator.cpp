@@ -647,7 +647,43 @@ private slots:
         // totalBrokerage already summed freestanding entries before this fix
         // (it is a display-only aggregate over ALL brokerage records) — pinned
         // here too so the fix does not double count it anywhere else.
-        CMP_MONEY(v.totalBrokerage, 15.00);
+        // Seit 30.12.2026 (v1.42.2) abzüglich Rabatt: 15 - 5 = 10.00,
+        // derselbe Betrag, um den completePurchase steigt.
+        CMP_MONEY(v.totalBrokerage, 10.00);
+    }
+
+    // ── Kosten netto (Bugfix 30.12.2026, v1.42.2) ─────────────────────────
+    // Je ein Rabatt an Käufen, Verkauf und freistehendem Eintrag:
+    //   Kauf 1:       9.90 - 1.00 =  8.90
+    //   Kauf 2:       5.00 - 2.00 =  3.00
+    //   Verkauf:      7.00 - 1.50 =  5.50
+    //   freistehend: 15.00 - 5.00 = 10.00
+    //   Summe netto                 27.40 (ohne Rabattabzug 36.90)
+    void test_totalBrokerage_isNetOfReduction()
+    {
+        addBuy(10.0, 4.0, 100.0, 9.90, 1.00);
+        addBuy(5.0, 0.0, 120.0, 5.00, 2.00);
+        addSale(4.0, 130.0, 7.0, 1.5, 3.0, {});
+        addFreestandingCost(15.0, 5.0);
+
+        const ShareValues v = ShareCalculator::compute(k_shareGuid, 125.0, 120.0);
+
+        CMP_MONEY(v.totalBrokerage, 27.40);
+
+        // Einzahlung, Verkäufe und Gewinn rechneten schon vorher mit Rabatt:
+        //   completePurchase   = 1008.90 + 603.00 + 10.00       = 1621.90
+        //   salePayoutFinal    = 520 - 7 + 1.5 - 3              =  511.50
+        //   completeProfitLoss = 1375 + 511.50 - 1621.90        =  264.60
+        CMP_MONEY(v.completePurchase,   1621.90);
+        CMP_MONEY(v.salePayoutFinal,     511.50);
+        CMP_MONEY(v.completeProfitLoss,  264.60);
+
+        // Gegenprobe: Marktwert ("rein Kurs") und Depotwert unterscheiden
+        // sich genau um Kosten und Steuern (hier ohne Dividenden). Das geht
+        // nur mit den Kosten netto auf: 295.00 - 264.60 = 27.40 + 3.00.
+        CMP_MONEY(v.completeProfitLossMarket, 295.00);
+        CMP_MONEY(v.completeProfitLossMarket - v.completeProfitLoss,
+                  v.totalBrokerage + 3.00);
     }
 
     void test_freestandingCost_reducesCompleteEntwicklungDepotOnly()

@@ -2238,7 +2238,7 @@ Depotwert-Tab (`m_finalValueTable`):
 | WKN | WKN-String | — |
 | Name | Aktienname | — |
 | Anteile | Netto-Volumen | — |
-| Kosten / Dividenden | `totalBrokerage` € (oben) | `totalDividend` € (unten) |
+| Kosten / Dividenden | `totalBrokerage` € (oben, abzüglich Rabatt) | `totalDividend` € (unten) |
 | Preis | `curPrice` | `prevDayPrice` |
 | (Chart-Icon) | Entwicklungs-Pfeil | — |
 | Vortag | Δ€ | Δ% |
@@ -2566,7 +2566,8 @@ Depotwert-Tab (mit Brokerage + Dividenden):
 
 - `purchaseValueFinal` = gehaltene Basis: Summe(round(remVol x price) + brokeragePart - reductionPart)
 - `profitLossFinal` = curValue - purchaseValueFinal
-- `totalBrokerage` = `BrokerageRepository::totalBrokerage()`
+- `totalBrokerage` = `BrokerageRepository::totalBrokerageReduction()` (Gebühren minus Rabatt,
+  seit v1.42.2; vorher ohne Rabattabzug)
 - `totalDividend` = `DividendRepository::totalPayoutWithTaxes()` (netto nach Steuer) —
   bei Fremdwährungs-Dividenden zweistufig gerundet: erst `rate x volume` auf 2 Nachkomma-
   stellen, dann das Ergebnis der Division durch `exchange_ratio` erneut auf 2 Nachkomma-
@@ -4671,6 +4672,20 @@ Kauf-Nebenkosten der FIFO-Zuteilung".
 Kpl. Wert ist die Summe der Rückflüsse, NICHT der Gewinn. Der Gewinn ist die
 Komplette Entwicklung.
 
+### Kosten einer Aktie
+
+Kosten einer Aktie = Summe aller Kosteneinträge, Gebühren minus Rabatt
+(`ShareValues::totalBrokerage`). Das ist der tatsächlich bezahlte Betrag. Er
+gilt für die Spalte "Kosten / Dividenden", den Footer "Kosten (ges.)" sowie
+für "Kosten gesamt" im Tab "Depot- vs. Marktwert" und im Bericht (Nessies
+Entscheidung vom 30.12.2026, v1.42.2). Bis v1.42.1 zeigten diese Stellen die
+Gebühren ohne Rabattabzug, obwohl der Erklärungstext daneben den Abzug
+nannte und Einzahlung und Verkäufe längst mit Rabatt rechneten.
+
+Gegenprobe: Komplette Entwicklung im Marktwert minus Komplette Entwicklung
+im Depotwert = Kosten + Steuern der Verkäufe - Dividenden netto. Sie geht
+nur mit den Kosten abzüglich Rabatt auf.
+
 ### Regeln Marktwert
 
 | Wert | Rechnung |
@@ -6771,7 +6786,7 @@ und Zeitraum, weil Berechnungen dieses Zeitraums dann falsch sein können.
 
 ## Offene Punkte
 
-### Übersicht und Priorität (Stand 29.12.2026)
+### Übersicht und Priorität (Stand 30.12.2026)
 
 Diese Tabelle ist die einzige Liste der offenen Punkte des Projekts.
 Notizen ausserhalb des Repositorys (Claude-Projekt, Claude Docs) verweisen
@@ -6786,7 +6801,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Mittel | Drei offene Fragen zu Commit 1 beantworten (siehe Abschnitt); Einstufung vorläufig, von Nessie zu bestätigen |
+| Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Hoch | In Arbeit, Schritt 1 von 4 mit v1.42.2 umgesetzt; als Nächstes der zentrale Helfer für die Kostenzuordnung (Einstufung von Nessie bestätigt 30.12.2026) |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
 | Kennzahl Gewinn seit Kauf auf Netto-Kapital | Feature | Niedrig | Vorher Kosten des Verkaufs vom 27.02.2020 am Beleg prüfen; dann entscheiden, ob die Kennzahl kommt |
@@ -6956,49 +6971,74 @@ in denselben Schleifen je Beleg die Zahlen mit, die er addiert. So ist die
 Summe der Zeilen einer Gruppe immer der Wert im Kasten. Ohne Protokoll
 (Tabellen, Charts, Footer) läuft alles wie bisher.
 
-Geplante Schritte (Versionen beim jeweiligen Commit vergeben; die damals
-genannten 1.32.1, 1.32.2 und 1.33.0 sind inzwischen belegt):
+Schritte (Schnitt vom 30.12.2026, ersetzt den vom 24.11.2026), je ein
+Commit:
 
-1. `Refactor:` eine zentrale Regel "Kosten je Kauf" (PATCH).
-2. `Refactor:` `ShareCalculator::calculate()` bekommt den optionalen
-   Protokoll-Parameter (PATCH).
-3. `Feature:` die aufklappbaren Gruppen (MINOR).
+1. `Bugfix:` "Kosten gesamt" abzüglich Rabatt (1.42.2, umgesetzt
+   30.12.2026, siehe "Kosten einer Aktie" bei den Rechenregeln).
+2. `Refactor:` ein zentraler Helfer liest die Zuordnung der Kosteneinträge
+   (1.42.3).
+3. `Refactor:` `ShareCalculator::compute()` bekommt den optionalen
+   Protokoll-Parameter (1.42.4).
+4. `Feature:` die aufklappbaren Gruppen (1.43.0).
+
+Database, Logger und Parser bleiben dabei unverändert.
 
 Entscheidungen (24.11.2026):
 
 - Je Kauf gibt es nur einen Kosteneintrag (Nessies Bestätigung).
 - Variante a: Der Rechner lädt Dividenden und Kosteneinträge als Liste und
-  summiert selbst, statt der SQL-Summen
-  `DividendRepository::totalPayoutWithTaxes()` und
-  `BrokerageRepository::totalBrokerage()`. Folge: im Extremfall eine
-  Abweichung um einen Cent (Rundung je Eintrag); Prüfung per `diff` des
+  summiert selbst, statt SQL-Summen zu verwenden. Prüfung per `diff` des
   Berechnungsberichts vorher/nachher, eine Abweichung wird im Commit
-  benannt. Gehört zu Schritt 2.
-- Ohne Widerspruch angenommen: Haben die beiden SQL-Summen danach keine
-  Aufrufer mehr, entfallen sie in Schritt 2. Das Protokoll speichert die
-  gerundeten Einzelwerte, so dass die Summe der Zeilen ohne Cent-Differenz
-  den Wert der Kopfzeile ergibt.
+  benannt. Gehört zu Schritt 3.
+- Ohne Widerspruch angenommen: Das Protokoll speichert die gerundeten
+  Einzelwerte, so dass die Summe der Zeilen ohne Cent-Differenz den Wert
+  der Kopfzeile ergibt.
 
-Offene Fragen an Nessie (vor Schritt 1 zu beantworten):
+Entscheidungen (Nessie, 30.12.2026):
 
-1. Kosten je Verkauf hängen anders am Beleg als Kosten je Kauf. Bei Käufen
-   zeigt der Kosteneintrag auf den Kauf (`brokerage.buy_guid`), bei
-   Verkäufen der Verkauf auf den Kosteneintrag (`sale.brokerage_guid`).
-   Ob ein Eintrag als "freistehend" gilt, entscheidet aber
-   `brokerage.sale_guid`. Ist nur `sale.brokerage_guid` gesetzt, zählt der
-   Eintrag zweimal: im Verkaufserlös und als freistehender Kostenposten.
-   a) In Schritt 1 eine zentrale Regel "welcher Kosteneintrag gehört zu
-   welchem Kauf oder Verkauf"; b) nur Käufe vereinheitlichen, den
-   Verkaufsfall als eigenen offenen Punkt eintragen.
-2. Eine dritte Kopie der Regel "Kosten je Kauf" steht in
-   `ModelPortfolioChart::loadPortfolioInput()`. Vorschlag: in Schritt 1 auf
-   den zentralen Helfer umstellen, damit Depotwert-Chart und Dialog dieselbe
-   Regel nutzen.
-3. Was zeigt die Gruppe "Kosten"? Die Anzeige nutzt heute
-   `totalBrokerage()` (Gebühren ohne Rabatt), in den Depotwert geht
-   "Gebühren minus Rabatt" ein. a) Je Eintrag Gebühr, Rabatt und netto, die
-   Kopfzeile bleibt ohne Rabattabzug; b) Kopfzeile und Einträge nur netto,
-   der angezeigte Wert ändert sich.
+- Der zentrale Helfer kommt, für Käufe, Verkäufe und den Depotwert-Chart.
+  Die Zuordnung selbst entsteht wie bisher beim Speichern; der Helfer liest
+  sie an einer Stelle aus, so dass eine Anpassung alle Lesestellen zugleich
+  trifft. Jeder Eintrag gehört genau zu einem Kauf, zu einem Verkauf oder
+  ist freistehend.
+- Die Kosten einer Aktie sind Gebühren minus Rabatt (Schritt 1).
+- Zusätzliche Gruppe "Kosten": je Eintrag Datum, Art (Kauf, Verkauf,
+  freistehend), Gebühr, Rabatt, netto und "Fließt ein in" (Alle
+  Einzahlungen bzw. Verkäufe); in der Kopfzeile netto. Freistehende Kosten
+  erscheinen auch in der Gruppe "Alle Einzahlungen" als eigene Zeile, weil
+  sie dort mitzählen.
+
+Prüfung von Nessies Datenbank (30.12.2026): 444 Kosteneinträge, davon 404 zu
+Käufen, 40 zu Verkäufen, keiner freistehend, keiner mit Kauf und Verkauf
+zugleich. Kein Verkauf ist nur einseitig verknüpft, kein Kauf hat mehrere
+Einträge, keine Dividende von 0 trägt Steuern. Schritt 2 ändert bei diesen
+Daten also keinen Wert.
+
+Beim Entwurf von Schritt 2 und 3 zu beachten:
+
+- Lesestellen der Zuordnung: `ShareCalculator::compute()` (Käufe über
+  `brokerage.buy_guid`, Verkäufe über den JOIN auf `sales.brokerage_guid`,
+  freistehend an leerem `buy_guid` und `sale_guid`),
+  `CalculationBreakdown::buyTable()` und `brokerageTable()`,
+  `ModelPortfolioChart::loadPortfolioInput()`.
+- Auch "Aktie editieren" liest die Zuordnung, über die SQL-Summen
+  `BuyRepository::totalBuyValueBrokerageReduction()`,
+  `SaleRepository::totalPayoutBrokerageReduction()` und
+  `SaleRepository::totalProfitLossBrokerageReduction()` (JOIN auf
+  `brokerage_guid`). Ob sie mit umgestellt werden, ist beim Entwurf von
+  Schritt 2 zu klären.
+- `BrokerageRepository::totalBrokerage()` hat seit v1.42.2 keinen Aufrufer
+  mehr in der Anwendung und kann in Schritt 3 entfallen.
+  `DividendRepository::totalPayoutWithTaxes()` und
+  `BrokerageRepository::totalBrokerageReduction()` braucht "Aktie
+  editieren" weiterhin.
+- Eine Dividende von 0 mit Steuern rechnen SQL-Summe (minus Steuern) und
+  `DividendObject` (0) verschieden.
+- Die Gruppen zeigen Stückzahlen mit fünf Nachkommastellen (seit v1.41.0)
+  und den Stand des Kurses, weil seit v1.42.1 ein älterer Kurs stehen
+  bleiben kann.
+- Vor Schritt 4 noch zu klären: ob alle Gruppen beim Öffnen zugeklappt sind.
 
 ### Kürzel je API statt je Verwendung (ruht, 12.12.2026)
 
