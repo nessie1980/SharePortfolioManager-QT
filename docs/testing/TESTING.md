@@ -313,12 +313,13 @@ Kürzel und Zusatz je Verwendung (ergänzt 12.12.2026, v1.34.0,
 | `test_symbolAndExtra_roundTripInsertAndUpdate` | Kürzel/Zusatz über `insert()` und `update()` gespeichert und gelesen; Zurückstellen auf leer bleibt leer |
 | `test_symbolColumns_nullReadsAsEmpty` | NULL in den Spalten (Portfolios nach der Migration) ergibt leeres Kürzel, also eigene URL |
 
-Regressionstest `test_totalPayoutWithTaxes_matchesDoubleRoundedDividendObjectSum`
-(tst_dividendrepository.cpp): Verifiziert, dass `DividendRepository::totalPayoutWithTaxes()`
-bei Fremdwährungs-Dividenden dieselbe zweistufige Rundung anwendet wie
-`DividendObject::calculateValues()`. Nutzt die realen Wechselkurse (1,07907 / 1,10526) aus
-dem Fall, der die 0,02€-Differenz zwischen Dividenden-Tab-Summe und Depotwert-Tab am
-02.07.2026 aufdeckte.
+Regressionstest `test_foreignCurrency_isRoundedTwice` (tst_dividendrepository.cpp, seit
+30.12.2026, v1.42.4): Fremdwährungs-Dividenden werden zweistufig gerundet (56,19 statt 56,18).
+Nutzt die realen Wechselkurse (1,07907 / 1,10526) aus dem Fall, der die 0,02€-Differenz zwischen
+Dividenden-Tab-Summe und Depotwert-Tab am 02.07.2026 aufdeckte. Er ersetzt
+`test_totalPayoutWithTaxes_matchesDoubleRoundedDividendObjectSum`; die SQL-Summen
+`totalPayoutWithTaxes()`, `totalPayout()`, `totalBrokerage()` und `totalBrokerageReduction()` sind
+mit ihren Tests entfallen.
 
 `DailyValuesRepository::UpsertStats`-Tests (tst_dailyvaluesrepository.cpp, ab 05.07.2026):
 Verifizieren das Change-Tracking von `upsertList()`, das seit dem 05.07.2026 bei jedem
@@ -1615,13 +1616,14 @@ ModelShareEdit (Datenbanktests):
 | `test_modelShareEdit_firstBuyDate_noBuys_returnsEmpty` | Keine Käufe vorhanden | `firstBuyDate()` leer |
 | `test_modelShareEdit_totalBuyValue_includesCosts` (30.12.2026, v1.42.3) | Zwei Käufe mit je 9,90 Provision und ein freistehender Eintrag | 819,80, der freistehende zählt nicht; `buyCount()` = 2 |
 | `test_modelShareEdit_saleTotals_includeCostsAndTaxes` (30.12.2026, v1.42.3) | Ein Verkauf mit Kosten, Rabatt, Steuer und anteiligen Kaufkosten | `totalSaleValue()` = 272,00, `totalProfitLoss()` = 68,04 |
+| `test_modelShareEdit_dividendAndCostTotals_areNet` (30.12.2026, v1.42.4) | Eine Dividende mit Steuern, Kaufkosten und ein freistehender Eintrag mit Rabatt | `totalDividendValue()` = 12,00, `totalBrokerageValue()` = 14,90 |
 
 @note `currentVolume()` und `firstBuyDate()` enthalten eigene Aggregationslogik
 (Summenbildung bzw. Auswahl des ältesten Eintrags) und sind daher trotz Delegation an
 `BuyRepository` separat getestet, ebenso seit v1.42.3 `totalBuyValue()`,
-`totalSaleValue()` und `totalProfitLoss()`. Die übrigen Aggregat-Methoden
-(`totalDividendValue`, `totalBrokerageValue`, …) sind reine
-1:1-Weiterleitungen ohne eigene Logik und werden über die bereits bestehenden
+`totalSaleValue()` und `totalProfitLoss()`, seit v1.42.4 auch
+`totalDividendValue()` und `totalBrokerageValue()`. Die übrigen Methoden sind
+reine 1:1-Weiterleitungen ohne eigene Logik und werden über die bereits bestehenden
 Repository-Tests in `tests/repositories/` abgedeckt.
 
 PresenterShareEdit (via StubView + StubModel):
@@ -3557,6 +3559,11 @@ Logik. Die Sollwerte sind gegen die C#-Referenz abgeglichen.
 | `test_totalBrokerage_isNetOfReduction` (ergänzt 30.12.2026, v1.42.2) | Kosten netto: zwei Käufe, ein Verkauf und ein freistehender Eintrag, jeweils mit Rabatt | `totalBrokerage` (27,40, nicht 36,90); `completePurchase` (1.621,90), `salePayoutFinal` (511,50), `completeProfitLoss` (264,60); Gegenprobe Marktwert minus Depotwert = Kosten netto + Steuern |
 | `test_oneSidedSaleLink_costsCountExactlyOnce` (ergänzt 30.12.2026, v1.42.3) | Verkaufskosten nur in einer Richtung verknüpft, beide Fälle | `completeProfitLoss` 190,00 in beiden Fällen (bis v1.42.2 180,00 bzw. 200,00), `totalBrokerage` 10,00; `completePurchase` / `salePayoutFinal` 810,00 / 1.000,00 bzw. 800,00 / 990,00 |
 | `test_severalCostEntriesPerBuy_areSummed` (ergänzt 30.12.2026, v1.42.3) | Zwei Kosteneinträge zu einem Kauf (10,00 und 5,00) | `completePurchase` und `purchaseValueFinal` 1.015,00, `totalBrokerage` 15,00 |
+| `test_trace_sumsMatchValues` (ergänzt 30.12.2026, v1.42.4) | Protokoll mit Teilverkauf, Rabatt, Steuern, Dividende und freistehenden Kosten | Summe jeder Spalte = Wert in `ShareValues`; Kauf 1 mit Einzahlung 1.009,90, Bestand 605,94; Verkauf 511,50; Kosten je Art 2 / 1 / 1 |
+| `test_trace_split_usesTodayScale` (v1.42.4) | Kauf vor einem 20:1-Split, teilweise verkauft | Stück 100 / 40 / 60, Kurs 50,15, anteilige Gebühr 12,00 (nicht skaliert) |
+| `test_trace_fullySoldBuy_hasNoHeldPart` (v1.42.4) | Vollständig verkaufter Kauf | Einzahlung 808,90, Bestandsteil 0 |
+| `test_trace_doesNotChangeResult` (v1.42.4) | Gleiche Daten mit und ohne Protokoll | alle Felder von `ShareValues` bitgenau gleich |
+| `test_trace_isClearedOnReuse` (v1.42.4) | Dasselbe Protokoll mehrfach übergeben | wird vorher geleert |
 | `test_freestandingCost_reducesCompleteEntwicklungDepotOnly` (umbenannt 25.10.2026, vorher `..._BothTabs`) | Gleiche Fixture — Auswirkung auf beide Tabs | `completeProfitLoss` -10,00, `completeProfitLossMarket` 0,00 (Marktwert rein Kurs kennt keine Kosten) |
 | `test_freestandingCost_doesNotDoubleCountLinkedBrokerage` | Regression: Kernfixture ohne freistehende Einträge, nur kauf-/verkaufsgebundene Brokerage | `completePurchase` unverändert (1.612,90, wie in `test_marktwert_coreScenario`) |
 | `test_beispielA_vollstaendigVerkauft` (ergänzt 25.10.2026) | Rechenbeispiel a aus ARCHITECTURE.md, "Rechenregeln Depotwert und Marktwert" (Alphabet, echte Zahlen) | Aktuell alles 0; Depotwert 9.749,95 / 23.871,34 / 23.981,14 / 14.231,19 / 145,96 %; Marktwert 9.719,00 / 29.000,00 / 19.281,00 / 198,38 % |

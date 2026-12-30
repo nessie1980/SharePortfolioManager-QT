@@ -209,32 +209,6 @@ private slots:
         QCOMPARE(repo.removeByShare(k_shareGuid), 2);
         QCOMPARE(repo.findByShare(k_shareGuid).size(), 0);
     }
-
-    void test_totalBrokerage()
-    {
-        BrokerageRepository repo;
-        // Record 1: 5 + 2 + 1 = 8
-        repo.insert(BrokerageObject(newGuid(), k_shareGuid, QString(), QString(),
-                                    "2024-01-01T10:00:00", 5.0, 2.0, 1.0, 0.0));
-        // Record 2: 3 + 1 + 0 = 4
-        repo.insert(BrokerageObject(newGuid(), k_shareGuid, QString(), QString(),
-                                    "2024-06-01T10:00:00", 3.0, 1.0, 0.0, 0.0));
-
-        QCOMPARE(repo.totalBrokerage(k_shareGuid), 12.0);
-    }
-
-    void test_totalBrokerageReduction()
-    {
-        BrokerageRepository repo;
-        // Record 1: 8 - 3 = 5
-        repo.insert(BrokerageObject(newGuid(), k_shareGuid, QString(), QString(),
-                                    "2024-01-01T10:00:00", 5.0, 2.0, 1.0, 3.0));
-        // Record 2: 4 - 1 = 3
-        repo.insert(BrokerageObject(newGuid(), k_shareGuid, QString(), QString(),
-                                    "2024-06-01T10:00:00", 3.0, 1.0, 0.0, 1.0));
-
-        QCOMPARE(repo.totalBrokerageReduction(k_shareGuid), 8.0);
-    }
 };
 
 QTEST_MAIN(TestBrokerageRepository)

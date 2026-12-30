@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(SharePortfolioManager
-    VERSION 1.42.3
+    VERSION 1.42.4
     DESCRIPTION "Share Portfolio Manager"
     LANGUAGES CXX
 )

@@ -294,46 +294,29 @@ private slots:
         QVERIFY(!repo.findByGuid(guid).isValid());
     }
 
-    void test_totalPayout()
+    void test_foreignCurrency_isRoundedTwice()
     {
+        // Fremdwährung wird zweimal gerundet: erst Satz x Stück, dann das
+        // Ergebnis der Division durch den Devisenkurs (Bugfix 02.07.2026).
+        // Bis v1.42.3 gegen die SQL-Summe totalPayoutWithTaxes() geprüft, die
+        // mit v1.42.4 entfallen ist; die Formel steht nur noch in
+        // DividendObject::calculateValues().
+        //   0,485 x 125 = 60,625 -> 60,63 USD
+        //   60,63 / 1,07907 = 56,187 -> 56,19 (einmal gerundet: 56,18)
+        //   60,63 / 1,10526 = 54,856 -> 54,86
         DividendRepository repo;
-        // 1.5 * 100 = 150
-        repo.insert(DividendObject(newGuid(), k_shareGuid, "2024-05-15T00:00:00", 1.5, 100.0));
-        // 1.0 * 50 = 50
-        repo.insert(DividendObject(newGuid(), k_shareGuid, "2024-11-15T00:00:00", 1.0, 50.0));
+        QVERIFY(repo.insert(DividendObject(newGuid(), k_shareGuid, "2024-07-01T00:00:00",
+                                           0.485, 125.0, 0.0, 0.0, 0.0, 60.0,
+                                           true, 1.07907, "USD")));
+        QVERIFY(repo.insert(DividendObject(newGuid(), k_shareGuid, "2024-10-01T00:00:00",
+                                           0.485, 125.0, 0.0, 0.0, 0.0, 60.0,
+                                           true, 1.10526, "USD")));
 
-        QCOMPARE(repo.totalPayout(k_shareGuid), 200.0);
-    }
-
-    void test_totalPayoutWithTaxes()
-    {
-        DividendRepository repo;
-        // 150 - 8.5 = 141.5
-        repo.insert(DividendObject(newGuid(), k_shareGuid, "2024-05-15T00:00:00",
-                                   1.5, 100.0, 5.0, 3.0, 0.5, 45.0));
-        // 50 - 0 = 50
-        repo.insert(DividendObject(newGuid(), k_shareGuid, "2024-11-15T00:00:00",
-                                   1.0, 50.0));
-
-        QCOMPARE(repo.totalPayoutWithTaxes(k_shareGuid), 191.5);
-    }
-
-    void test_totalPayoutWithTaxes_matchesDoubleRoundedDividendObjectSum()
-    {
-        DividendRepository repo;
-
-        DividendObject d1(newGuid(), k_shareGuid, "2024-07-01T00:00:00",
-                          0.485, 125.0, 0.0, 0.0, 0.0, 60.0,
-                          true, 1.07907, "USD");
-        DividendObject d2(newGuid(), k_shareGuid, "2024-10-01T00:00:00",
-                          0.485, 125.0, 0.0, 0.0, 0.0, 60.0,
-                          true, 1.10526, "USD");
-        QVERIFY(repo.insert(d1));
-        QVERIFY(repo.insert(d2));
-
-        const double expected = d1.dividendPayoutWithTaxes() + d2.dividendPayoutWithTaxes();
-
-        QCOMPARE(repo.totalPayoutWithTaxes(k_shareGuid), expected);
+        const QList<DividendObject> dividends = repo.findByShare(k_shareGuid);
+        QCOMPARE(dividends.size(), 2);
+        QCOMPARE(dividends.at(0).dividendPayoutFc(), 60.63);
+        QCOMPARE(dividends.at(0).dividendPayoutWithTaxes(), 56.19);
+        QCOMPARE(dividends.at(1).dividendPayoutWithTaxes(), 54.86);
     }
 };
 

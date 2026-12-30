@@ -5,6 +5,8 @@
 #include <QString>
 #include <QList>
 
+struct ShareCalculationTrace;
+
 /**
  * @brief Aggregated financial values for a single share.
  *
@@ -159,9 +161,22 @@ public:
      */
     static double roundAway(double value, int digits = 2);
 
+    /**
+     * @brief Rechnet alle Werte einer Aktie.
+     *
+     * @param guid          GUID der Aktie.
+     * @param curPrice      Aktueller Kurs, heutige Skala.
+     * @param prevDayPrice  Vortageskurs, heutige Skala.
+     * @param trace         Optionales Protokoll (30.12.2026, v1.42.4): ist es
+     *                      gesetzt, wird es geleert und je Beleg mit den
+     *                      Beträgen gefüllt, die in die Summen eingehen. Auf
+     *                      das Ergebnis hat es keinen Einfluss. Siehe
+     *                      ShareCalculationTrace.h.
+     */
     static ShareValues compute(const QString& guid,
                                double curPrice,
-                               double prevDayPrice);
+                               double prevDayPrice,
+                               ShareCalculationTrace* trace = nullptr);
 
     /**
      * @brief Footer totals of the Marktwert tab, held shares only.

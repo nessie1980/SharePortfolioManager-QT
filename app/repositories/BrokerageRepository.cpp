@@ -220,37 +220,3 @@ int BrokerageRepository::removeByShare(const QString& shareGuid)
     }
     return sqlQuery.numRowsAffected();
 }
-
-// ── Aggregates ────────────────────────────────────────────────────────────────
-
-double BrokerageRepository::totalBrokerage(const QString& shareGuid) const
-{
-    QSqlQuery sqlQuery(QSqlDatabase::database("spm_main"));
-    sqlQuery.prepare(R"(
-        SELECT COALESCE(SUM(provision + broker_fee + trader_fee), 0)
-        FROM brokerage WHERE share_guid = :sg
-    )");
-    sqlQuery.bindValue(":sg", shareGuid);
-
-    if (!sqlQuery.exec() || !sqlQuery.next()) {
-        m_lastError = sqlQuery.lastError();
-        return 0.0;
-    }
-    return sqlQuery.value(0).toDouble();
-}
-
-double BrokerageRepository::totalBrokerageReduction(const QString& shareGuid) const
-{
-    QSqlQuery sqlQuery(QSqlDatabase::database("spm_main"));
-    sqlQuery.prepare(R"(
-        SELECT COALESCE(SUM(provision + broker_fee + trader_fee - reduction), 0)
-        FROM brokerage WHERE share_guid = :sg
-    )");
-    sqlQuery.bindValue(":sg", shareGuid);
-
-    if (!sqlQuery.exec() || !sqlQuery.next()) {
-        m_lastError = sqlQuery.lastError();
-        return 0.0;
-    }
-    return sqlQuery.value(0).toDouble();
-}

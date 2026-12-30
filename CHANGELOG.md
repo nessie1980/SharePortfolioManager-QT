@@ -8,6 +8,19 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.42.4] - 2026-12-30
+
+### Changed
+
+- **Rechner schreibt die Herleitung mit (Refactor).**
+  `ShareCalculator::compute()` kann je Kauf, Verkauf, Dividende und
+  Kosteneintrag die Beträge ausgeben, die in die Summen eingehen. Grundlage
+  für die aufklappbaren Gruppen in den Aktiendetails; an der Oberfläche
+  ändert sich noch nichts.
+- Dividenden und Kosten einer Aktie summiert der Rechner jetzt selbst,
+  ebenso "Aktie editieren". Die SQL-Summen dafür sind entfallen, jede Formel
+  steht nur noch an einer Stelle.
+
 ## [1.42.3] - 2026-12-30
 
 ### Changed

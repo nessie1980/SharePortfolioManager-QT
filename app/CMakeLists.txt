@@ -99,6 +99,8 @@ set(APP_SOURCES
     utils/IsinValidator.h
     # Header-only, bewusst ohne .cpp — Begründung im Dateikopf (v1.42.3).
     utils/BrokerageAssignment.h
+    # Reine Datenstruktur, keine .cpp (v1.42.4).
+    utils/ShareCalculationTrace.h
     # Header-only, bewusst ohne .cpp — Begründung im Dateikopf (v1.41.3).
     utils/CurrencyConverter.h
     utils/TickerCatalog.h

@@ -29,10 +29,9 @@ bool ModelShareEdit::saveShare(const ShareObject& share)
 }
 
 // ── Aggregates ────────────────────────────────────────────────────────────────
-// Käufe, Verkäufe und Gewinn/Verlust werden seit 30.12.2026 (v1.42.3) aus
-// denselben Objekten summiert, die auch die Übersichten zeigen. Vorher standen
-// die Formeln samt eigener Kostenzuordnung ein zweites Mal als SQL in den
-// Repositories.
+// Alle Beträge werden seit 30.12.2026 (v1.42.3, Dividenden und Kosten seit
+// v1.42.4) aus denselben Objekten summiert, die auch die Übersichten zeigen.
+// Vorher standen die Formeln ein zweites Mal als SQL in den Repositories.
 
 double ModelShareEdit::totalBuyValue(const QString& shareGuid) const
 {
@@ -72,7 +71,10 @@ int ModelShareEdit::saleCount(const QString& shareGuid) const
 
 double ModelShareEdit::totalDividendValue(const QString& shareGuid) const
 {
-    return m_dividendRepo.totalPayoutWithTaxes(shareGuid);
+    double total = 0.0;
+    for (const DividendObject& dividend : m_dividendRepo.findByShare(shareGuid))
+        total += dividend.dividendPayoutWithTaxes();
+    return total;
 }
 
 int ModelShareEdit::dividendCount(const QString& shareGuid) const
@@ -85,7 +87,10 @@ double ModelShareEdit::totalBrokerageValue(const QString& shareGuid) const
     // All brokerage costs are stored as linked BrokerageObject entries —
     // one per buy (buyGuid set) and one per sale (saleGuid set).
     // Standalone records (neither buyGuid nor saleGuid) are included too.
-    return m_brokerageRepo.totalBrokerageReduction(shareGuid);
+    double total = 0.0;
+    for (const BrokerageObject& brokerage : m_brokerageRepo.findByShare(shareGuid))
+        total += brokerage.brokerageReduction();
+    return total;
 }
 
 int ModelShareEdit::brokerageCount(const QString& shareGuid) const

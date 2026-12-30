@@ -97,21 +97,6 @@ public:
      */
     int removeByShare(const QString& shareGuid);
 
-    // ── Aggregates ────────────────────────────────────────────────────────
-    /**
-     * @brief Total brokerage (provision + brokerFee + traderFee) for a share.
-     * @param shareGuid  GUID of the share.
-     * @return Sum of all brokerage values, 0.0 if none.
-     */
-    double totalBrokerage(const QString& shareGuid) const;
-
-    /**
-     * @brief Total brokerage minus reduction for a share.
-     * @param shareGuid  GUID of the share.
-     * @return Sum of brokerageReduction across all records, 0.0 if none.
-     */
-    double totalBrokerageReduction(const QString& shareGuid) const;
-
     // ── Error handling ────────────────────────────────────────────────────
     /**
      * @brief Returns the last SQL error, if any.

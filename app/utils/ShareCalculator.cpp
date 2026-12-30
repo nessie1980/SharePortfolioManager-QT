@@ -8,8 +8,10 @@
 #include "../models/BuyObject.h"
 #include "../models/SaleObject.h"
 #include "../models/BrokerageObject.h"
+#include "../models/DividendObject.h"
 #include "../models/ShareSplitObject.h"
 #include "BrokerageAssignment.h"
+#include "ShareCalculationTrace.h"
 #include "ShareSplitAdjuster.h"
 
 #include <QList>
@@ -32,8 +34,12 @@ double ShareCalculator::roundAway(double value, int digits)
 
 ShareValues ShareCalculator::compute(const QString& guid,
                                      double curPrice,
-                                     double prevDayPrice)
+                                     double prevDayPrice,
+                                     ShareCalculationTrace* trace)
 {
+    if (trace)
+        *trace = ShareCalculationTrace{};
+
     ShareValues v;
     v.curPrice     = curPrice;
     v.prevDayPrice = prevDayPrice;
@@ -58,7 +64,8 @@ ShareValues ShareCalculator::compute(const QString& guid,
     // Welcher Kosteneintrag zu welchem Kauf gehört oder freistehend ist,
     // entscheidet allein BrokerageAssignment (30.12.2026, v1.42.3). Die
     // Kosten der Verkäufe stehen nach derselben Regel bereits im SaleObject.
-    const BrokerageAssignment costs(brokerageRepo.findByShare(guid));
+    const QList<BrokerageObject> brokerages = brokerageRepo.findByShare(guid);
+    const BrokerageAssignment    costs(brokerages);
 
     // -- Held cost basis (current columns) ---------------------------------
     //
@@ -105,7 +112,8 @@ ShareValues ShareCalculator::compute(const QString& guid,
 
         // Complete (Kpl.) Einzahlung: full buy, with brokerage - reduction
         const double fullBuyValue = roundAway(adjVolume * adjPrice);
-        completePurchase       += fullBuyValue + buyBrokerage - buyReduction;
+        const double deposit      = fullBuyValue + buyBrokerage - buyReduction;
+        completePurchase       += deposit;
         // Marktwert: no brokerage AND no reduction — Rabatt is a discount on
         // brokerage costs, so it belongs together with "Kosten" and is
         // excluded from the Marktwert figures just like the brokerage itself
@@ -113,15 +121,38 @@ ShareValues ShareCalculator::compute(const QString& guid,
         // which was inconsistent with excluding brokerage but not its discount).
         completePurchaseMarket += fullBuyValue;
 
+        // Protokollzeile: dieselben Variablen, die oben und unten addiert
+        // werden, damit Herleitung und Ergebnis nie auseinanderlaufen.
+        ShareTraceBuy row;
+        row.guid       = buy.guid();
+        row.date       = buy.date();
+        row.volume     = adjVolume;
+        row.volumeSold = adjVolumeSold;
+        row.price      = adjPrice;
+        row.value      = fullBuyValue;
+        row.fees       = buyBrokerage;
+        row.reduction  = buyReduction;
+        row.deposit    = deposit;
+
         if (remVol > 0.0) {
             const double heldBuyValue  = roundAway(remVol * adjPrice);
             const double heldBrokerage = roundAway(buyBrokerage * frac);
             const double heldReduction = roundAway(buyReduction * frac);
 
             purchaseValueMarket += heldBuyValue; // no brokerage, no reduction
-            purchaseValueFinal  += heldBuyValue + heldBrokerage - heldReduction;
+            const double heldDeposit   = heldBuyValue + heldBrokerage - heldReduction;
+            purchaseValueFinal  += heldDeposit;
             netVolume           += remVol;
+
+            row.volumeHeld    = remVol;
+            row.heldValue     = heldBuyValue;
+            row.heldFees      = heldBrokerage;
+            row.heldReduction = heldReduction;
+            row.heldDeposit   = heldDeposit;
         }
+
+        if (trace)
+            trace->buys.append(row);
     }
 
     // Freestanding brokerage entries (Bug, 05.08.2026 — siehe ARCHITECTURE.md
@@ -168,12 +199,27 @@ ShareValues ShareCalculator::compute(const QString& guid,
             sale.salePrice(), splits, sale.date());
         const double saleValue = roundAway(adjVolume * adjPrice);
 
-        salePayoutFinal += roundAway(saleValue
-                                     - sale.brokerage()
-                                     + sale.reduction()
-                                     - sale.taxSum());
+        const double payout    = roundAway(saleValue
+                                           - sale.brokerage()
+                                           + sale.reduction()
+                                           - sale.taxSum());
 
+        salePayoutFinal  += payout;
         salePayoutMarket += saleValue;
+
+        if (trace) {
+            ShareTraceSale row;
+            row.guid      = sale.guid();
+            row.date      = sale.date();
+            row.volume    = adjVolume;
+            row.price     = adjPrice;
+            row.value     = saleValue;
+            row.fees      = sale.brokerage();
+            row.reduction = sale.reduction();
+            row.taxes     = sale.taxSum();
+            row.payout    = payout;
+            trace->sales.append(row);
+        }
     }
 
     // Cost basis of the SOLD shares = all buys minus still-held buys.
@@ -186,13 +232,47 @@ ShareValues ShareCalculator::compute(const QString& guid,
     const double realizedProfitLossWithFees = salePayoutFinal  - soldCostFinal;
     const double saleProfitLossMarket       = salePayoutMarket - soldCostMarket;
 
-    // -- Aggregates from repositories --------------------------------------
+    // -- Kosten und Dividenden ---------------------------------------------
+    // Seit 30.12.2026 (v1.42.4) hier je Eintrag summiert statt als fertige
+    // SQL-Summe geholt: die Formeln stehen damit nur noch in BrokerageObject
+    // und DividendObject, und jeder Betrag kann ins Protokoll.
+    //
     // Kosten netto, also abzüglich Rabatt (Bugfix 30.12.2026, v1.42.2): das
     // ist der tatsächlich bezahlte Betrag, und nur er passt zu
     // completePurchase und salePayoutFinal, die beide mit Rabatt rechnen.
     // Bis v1.42.1 stand hier die Summe der Gebühren ohne Rabattabzug.
-    v.totalBrokerage = roundAway(brokerageRepo.totalBrokerageReduction(guid));
-    v.totalDividend  = roundAway(divRepo.totalPayoutWithTaxes(guid));
+    double totalCosts = 0.0;
+    for (const BrokerageObject& brokerage : brokerages) {
+        totalCosts += brokerage.brokerageReduction();
+
+        if (trace) {
+            ShareTraceCost row;
+            row.guid      = brokerage.guid();
+            row.date      = brokerage.date();
+            row.kind      = BrokerageAssignment::kindOf(brokerage);
+            row.fees      = brokerage.brokerage();
+            row.reduction = brokerage.reduction();
+            row.net       = brokerage.brokerageReduction();
+            trace->costs.append(row);
+        }
+    }
+    v.totalBrokerage = roundAway(totalCosts);
+
+    double totalDividends = 0.0;
+    for (const DividendObject& dividend : divRepo.findByShare(guid)) {
+        totalDividends += dividend.dividendPayoutWithTaxes();
+
+        if (trace) {
+            ShareTraceDividend row;
+            row.guid  = dividend.guid();
+            row.date  = dividend.date();
+            row.gross = dividend.dividendPayout();
+            row.taxes = dividend.taxSum();
+            row.net   = dividend.dividendPayoutWithTaxes();
+            trace->dividends.append(row);
+        }
+    }
+    v.totalDividend = roundAway(totalDividends);
 
     // -- Marktwert-Tab -----------------------------------------------------
     v.volume          = netVolume;

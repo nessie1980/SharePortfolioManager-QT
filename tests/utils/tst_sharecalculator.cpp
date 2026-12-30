@@ -38,6 +38,7 @@
 #include "../../app/repositories/SaleRepository.h"
 #include "../../app/repositories/BrokerageRepository.h"
 #include "../../app/repositories/ShareSplitRepository.h"
+#include "../../app/utils/ShareCalculationTrace.h"
 #include "../../app/utils/ShareCalculator.h"
 
 // Compare two monetary doubles to within a tiny tolerance. Avoids the
@@ -158,6 +159,51 @@ private:
                 .arg(rate,   0, 'f', 6)
                 .arg(volume, 0, 'f', 6)
                 .arg(tax,    0, 'f', 6));
+    }
+
+    // Summen des Protokolls gegen die Ergebnisse (v1.42.4): jede Zeile der
+    // Tabelle in ShareCalculationTrace.h.
+    static void compareTraceWithValues(const ShareCalculationTrace& t, const ShareValues& v)
+    {
+        double held = 0.0, value = 0.0, deposit = 0.0, heldValue = 0.0, heldDeposit = 0.0;
+        for (const ShareTraceBuy& b : t.buys) {
+            held        += b.volumeHeld;
+            value       += b.value;
+            deposit     += b.deposit;
+            heldValue   += b.heldValue;
+            heldDeposit += b.heldDeposit;
+            CMP_MONEY(b.value + b.fees - b.reduction, b.deposit);
+            CMP_MONEY(b.heldValue + b.heldFees - b.heldReduction, b.heldDeposit);
+            CMP_MONEY(b.volume - b.volumeSold, b.volumeHeld);
+        }
+        double saleValue = 0.0, payout = 0.0;
+        for (const ShareTraceSale& s : t.sales) {
+            saleValue += s.value;
+            payout    += s.payout;
+            CMP_MONEY(s.value - s.fees + s.reduction - s.taxes, s.payout);
+        }
+        double dividends = 0.0;
+        for (const ShareTraceDividend& d : t.dividends) {
+            dividends += d.net;
+            CMP_MONEY(d.gross - d.taxes, d.net);
+        }
+        double costs = 0.0, standalone = 0.0;
+        for (const ShareTraceCost& c : t.costs) {
+            costs += c.net;
+            if (c.kind == BrokerageKind::Standalone)
+                standalone += c.net;
+            CMP_MONEY(c.fees - c.reduction, c.net);
+        }
+
+        CMP_MONEY(held,                 v.volume);
+        CMP_MONEY(value,                v.completePurchaseMarket);
+        CMP_MONEY(deposit + standalone, v.completePurchase);
+        CMP_MONEY(heldValue,            v.purchaseValue);
+        CMP_MONEY(heldDeposit,          v.purchaseValueFinal);
+        CMP_MONEY(saleValue,            v.salePayoutMarket);
+        CMP_MONEY(payout,               v.salePayoutFinal);
+        CMP_MONEY(dividends,            v.totalDividend);
+        CMP_MONEY(costs,                v.totalBrokerage);
     }
 
 private slots:
@@ -756,6 +802,144 @@ private slots:
         CMP_MONEY(v.completePurchase,   1015.00);
         CMP_MONEY(v.purchaseValueFinal, 1015.00);
         CMP_MONEY(v.totalBrokerage,       15.00);
+    }
+
+    // ── Protokoll (Refactor 30.12.2026, v1.42.4) ──────────────────────────
+
+    void test_trace_sumsMatchValues()
+    {
+        // Teilverkauf, Rabatt, Steuern, Dividende und freistehende Kosten.
+        const QString b1 = addBuy(10.0, 4.0, 100.0, 9.90, 0.0);
+        const QString b2 = addBuy(5.0, 0.0, 120.0, 5.00, 2.00,
+                                  QStringLiteral("2024-01-15T10:00:00"));
+        addSale(4.0, 130.0, 7.0, 1.5, 3.0, {});
+        addFreestandingCost(15.0, 5.0);
+        addDividend(2.0, 11.0, 4.0);
+
+        ShareCalculationTrace trace;
+        const ShareValues v = ShareCalculator::compute(k_shareGuid, 125.0, 120.0, &trace);
+
+        QCOMPARE(trace.buys.size(),      2);
+        QCOMPARE(trace.sales.size(),     1);
+        QCOMPARE(trace.dividends.size(), 1);
+        QCOMPARE(trace.costs.size(),     4);
+        compareTraceWithValues(trace, v);
+        if (QTest::currentTestFailed())
+            return;
+
+        // Kauf 1: 1.000,00 + 9,90 = 1.009,90; Rest 6 Stück: 600,00 + 5,94
+        const ShareTraceBuy& first = trace.buys.at(0);
+        QCOMPARE(first.guid, b1);
+        QCOMPARE(first.date, QDate(2024, 1, 1));
+        CMP_MONEY(first.volumeSold,     4.0);
+        CMP_MONEY(first.volumeHeld,     6.0);
+        CMP_MONEY(first.deposit,     1009.90);
+        CMP_MONEY(first.heldValue,    600.00);
+        CMP_MONEY(first.heldFees,       5.94);
+        CMP_MONEY(first.heldDeposit,  605.94);
+        QCOMPARE(trace.buys.at(1).guid, b2);
+        CMP_MONEY(trace.buys.at(1).deposit, 603.00);
+
+        // Verkauf: 520,00 - 7,00 + 1,50 - 3,00
+        CMP_MONEY(trace.sales.at(0).payout, 511.50);
+        CMP_MONEY(trace.dividends.at(0).gross, 22.00);
+        CMP_MONEY(trace.dividends.at(0).net,   18.00);
+
+        int buys = 0, sales = 0, standalone = 0;
+        for (const ShareTraceCost& c : trace.costs) {
+            buys       += (c.kind == BrokerageKind::Buy)        ? 1 : 0;
+            sales      += (c.kind == BrokerageKind::Sale)       ? 1 : 0;
+            standalone += (c.kind == BrokerageKind::Standalone) ? 1 : 0;
+        }
+        QCOMPARE(buys, 2);
+        QCOMPARE(sales, 1);
+        QCOMPARE(standalone, 1);
+    }
+
+    void test_trace_split_usesTodayScale()
+    {
+        // Kauf 5 x 1.003,00 vor dem 20:1-Split, davon 2 (Beleg-Skala)
+        // verkauft; Verkauf 40 x 60,00 danach.
+        addBuy(5.0, 2.0, 1003.0, 20.0, 0.0, QStringLiteral("2020-03-18T10:00:00"));
+        addSplit(QDate(2022, 7, 18), 20.0, 1.0);
+        addSale(40.0, 60.0, 5.0, 0.0, 0.0, {});
+
+        ShareCalculationTrace trace;
+        const ShareValues v = ShareCalculator::compute(k_shareGuid, 55.0, 55.0, &trace);
+        compareTraceWithValues(trace, v);
+        if (QTest::currentTestFailed())
+            return;
+
+        QCOMPARE(trace.buys.size(), 1);
+        const ShareTraceBuy& buy = trace.buys.at(0);
+        CMP_MONEY(buy.volume,      100.0);
+        CMP_MONEY(buy.volumeSold,   40.0);
+        CMP_MONEY(buy.volumeHeld,   60.0);
+        CMP_MONEY(buy.price,        50.15);
+        CMP_MONEY(buy.value,      5015.00);
+        CMP_MONEY(buy.heldValue,  3009.00);
+        CMP_MONEY(buy.heldFees,     12.00);   // Gebühr nicht skaliert, nur anteilig
+        CMP_MONEY(trace.sales.at(0).volume, 40.0);
+        CMP_MONEY(trace.sales.at(0).value, 2400.00);
+    }
+
+    void test_trace_fullySoldBuy_hasNoHeldPart()
+    {
+        addBuy(10.0, 10.0, 80.0, 9.90, 1.0);
+        addSale(10.0, 100.0, 10.0, 0.0, 0.0, {});
+
+        ShareCalculationTrace trace;
+        const ShareValues v = ShareCalculator::compute(k_shareGuid, 100.0, 100.0, &trace);
+        compareTraceWithValues(trace, v);
+        if (QTest::currentTestFailed())
+            return;
+
+        QCOMPARE(trace.buys.size(), 1);
+        CMP_MONEY(trace.buys.at(0).deposit,     808.90);
+        CMP_MONEY(trace.buys.at(0).volumeHeld,    0.0);
+        CMP_MONEY(trace.buys.at(0).heldDeposit,   0.0);
+    }
+
+    void test_trace_doesNotChangeResult()
+    {
+        addBuy(10.0, 4.0, 100.0, 9.90, 1.0);
+        addSale(4.0, 130.0, 7.0, 0.0, 3.0, {});
+        addFreestandingCost(15.0, 5.0);
+        addDividend(2.0, 6.0, 1.0);
+
+        ShareCalculationTrace trace;
+        const ShareValues with    = ShareCalculator::compute(k_shareGuid, 125.0, 120.0, &trace);
+        const ShareValues without = ShareCalculator::compute(k_shareGuid, 125.0, 120.0);
+
+        const auto all = [](const ShareValues& v) {
+            return QList<double>{
+                v.volume, v.curPrice, v.prevDayPrice, v.prevDayDiff, v.prevDayPct,
+                v.purchaseValue, v.curValue, v.profitLoss, v.profitLossPct,
+                v.saleProfitLoss, v.salePayoutMarket,
+                v.completePurchaseMarket, v.completeCurValueMarket,
+                v.completeProfitLossMarket, v.completeProfitPctMarket,
+                v.purchaseValueFinal, v.profitLossFinal, v.profitLossPctFinal,
+                v.totalBrokerage, v.totalDividend,
+                v.completePurchase, v.completeCurValue,
+                v.completeProfitLoss, v.completeProfitPct,
+                v.salePayoutFinal, v.saleProfitLossFinal };
+        };
+        QVERIFY(all(with) == all(without));   // bitgenau
+    }
+
+    void test_trace_isClearedOnReuse()
+    {
+        addBuy(10.0, 0.0, 100.0, 9.90, 0.0);
+
+        ShareCalculationTrace trace;
+        ShareCalculator::compute(k_shareGuid, 100.0, 100.0, &trace);
+        ShareCalculator::compute(k_shareGuid, 100.0, 100.0, &trace);
+        QCOMPARE(trace.buys.size(),  1);
+        QCOMPARE(trace.costs.size(), 1);
+
+        ShareCalculator::compute(QStringLiteral("unbekannt"), 100.0, 100.0, &trace);
+        QVERIFY(trace.buys.isEmpty());
+        QVERIFY(trace.costs.isEmpty());
     }
 };
 

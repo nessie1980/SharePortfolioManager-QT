@@ -27,10 +27,12 @@
 #include "../../app/repositories/BuyRepository.h"
 #include "../../app/repositories/BrokerageRepository.h"
 #include "../../app/repositories/SaleRepository.h"
+#include "../../app/repositories/DividendRepository.h"
 #include "../../app/models/ShareObject.h"
 #include "../../app/models/BuyObject.h"
 #include "../../app/models/BrokerageObject.h"
 #include "../../app/models/SaleObject.h"
+#include "../../app/models/DividendObject.h"
 #include "../../app/config/DocumentsConfig.h"
 
 #include "../../app/forms/ShareEditForm/IViewShareEdit.h"
@@ -1301,6 +1303,26 @@ private slots:
         QVERIFY(qAbs(model.totalSaleValue(shareGuid)  - 272.00) < 1e-6);
         QVERIFY(qAbs(model.totalProfitLoss(shareGuid) -  68.04) < 1e-6);
         QCOMPARE(model.saleCount(shareGuid), 1);
+    }
+
+    void test_modelShareEdit_dividendAndCostTotals_areNet()
+    {
+        const QString shareGuid = insertFixedTestShare();
+        insertTestBuyForShare(shareGuid, QStringLiteral("depot1"),
+                      QStringLiteral("2024-01-10T10:00:00"), 10.0, 50.0); // 9,90 Kosten
+        QVERIFY(BrokerageRepository().insert(
+            BrokerageObject(QStringLiteral("br-net"), shareGuid, QString(), QString(),
+                            QStringLiteral("2024-03-10T10:00:00"), 6.0, 1.0, 0.5, 2.5)));
+        // 1,50 x 10 = 15,00 - 3,00 Steuern
+        QVERIFY(DividendRepository().insert(
+            DividendObject(QStringLiteral("div-net"), shareGuid,
+                           QStringLiteral("2024-05-15T00:00:00"), 1.5, 10.0, 1.0, 1.5, 0.5)));
+
+        ModelShareEdit model;
+        QVERIFY(qAbs(model.totalDividendValue(shareGuid)  - 12.00) < 1e-6);
+        QCOMPARE(model.dividendCount(shareGuid), 1);
+        QVERIFY(qAbs(model.totalBrokerageValue(shareGuid) - 14.90) < 1e-6); // 9,90 + 7,50 - 2,50
+        QCOMPARE(model.brokerageCount(shareGuid), 2);
     }
 
     void test_presenterShareEdit_loadsShareOnConstruction()

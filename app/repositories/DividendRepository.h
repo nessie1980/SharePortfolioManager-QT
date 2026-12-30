@@ -81,21 +81,6 @@ public:
      */
     int removeByShare(const QString& shareGuid);
 
-    // ── Aggregates ────────────────────────────────────────────────────────
-    /**
-     * @brief Total net payout (dividendPayoutWithTaxes) for a share.
-     * @param shareGuid  GUID of the share.
-     * @return Sum of net payouts across all dividends, 0.0 if none.
-     */
-    double totalPayoutWithTaxes(const QString& shareGuid) const;
-
-    /**
-     * @brief Total gross payout (dividendPayout) for a share.
-     * @param shareGuid  GUID of the share.
-     * @return Sum of gross payouts across all dividends, 0.0 if none.
-     */
-    double totalPayout(const QString& shareGuid) const;
-
     // ── Error handling ────────────────────────────────────────────────────
     QSqlError lastError() const { return m_lastError; }
 

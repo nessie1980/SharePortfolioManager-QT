@@ -2537,6 +2537,16 @@ zurueck. Keine laufenden Salden, keine Sentinel-Guards. Die anteilige Brokerage/
 teilverkauften Kaufs wird hier aus der verknuepften Brokerage des Kaufs rekonstruiert,
 unabhaengig von den auf `SaleBuyDetail` gespeicherten Anteilen.
 
+Protokoll (seit 30.12.2026, v1.42.4): der optionale vierte Parameter
+`ShareCalculationTrace*` (`utils/ShareCalculationTrace.h`) nimmt je Kauf,
+Verkauf, Dividende und Kosteneintrag die Betraege auf, die `compute()` in
+derselben Schleife addiert. Die Summe der Zeilen ist damit immer der Wert in
+`ShareValues`; welche Spalte welchen Wert ergibt, steht als Tabelle in der
+Klassendoku. Ohne Protokoll ist das Ergebnis bitgenau dasselbe. Tabellen,
+Charts, Footer und Bericht rufen ohne Protokoll auf. Die Struktur ist frei
+von Datenbank-Abhaengigkeiten, damit Presenter und ihre Tests sie verwenden
+koennen.
+
 Beide Tabs teilen sich die "aktuellen" Spalten (Einzahlung/Marktwert, Aktuelle Entwicklung),
 fuellen sie aber mit zwei verschiedenen Wertesaetzen. Beide Basen zaehlen nur die aktuell
 GEHALTENEN Anteile (FIFO: jeder Kauf steuert sein Restvolumen bei) und sind damit konsistent
@@ -2576,17 +2586,17 @@ Depotwert-Tab (mit Brokerage + Dividenden):
 
 - `purchaseValueFinal` = gehaltene Basis: Summe(round(remVol x price) + brokeragePart - reductionPart)
 - `profitLossFinal` = curValue - purchaseValueFinal
-- `totalBrokerage` = `BrokerageRepository::totalBrokerageReduction()` (Gebühren minus Rabatt,
-  seit v1.42.2; vorher ohne Rabattabzug)
-- `totalDividend` = `DividendRepository::totalPayoutWithTaxes()` (netto nach Steuer) —
-  bei Fremdwährungs-Dividenden zweistufig gerundet: erst `rate x volume` auf 2 Nachkomma-
-  stellen, dann das Ergebnis der Division durch `exchange_ratio` erneut auf 2 Nachkomma-
-  stellen. Identisch zu `DividendObject::calculateValues()`, damit die Summe im Depotwert-
-  Tab exakt der Summe der einzeln im Dividenden-Tab angezeigten Zeilen entspricht (Bugfix
-  02.07.2026 — die SQL-Aggregation rundete zuvor nur einmal, was bei bestimmten Wechsel-
-  kursen zu Differenzen von wenigen Cent führte; siehe Regressionstest
-  `test_totalPayoutWithTaxes_matchesDoubleRoundedDividendObjectSum` in
-  `tests/repositories/tst_dividendrepository.cpp`).
+- `totalBrokerage` = Summe der Kosteneinträge, je Gebühren minus Rabatt
+  (`BrokerageObject::brokerageReduction()`)
+- `totalDividend` = Summe der Dividenden netto nach Steuer
+  (`DividendObject::dividendPayoutWithTaxes()`), bei Fremdwährung zweistufig gerundet: erst
+  `rate x volume` auf 2 Nachkommastellen, dann das Ergebnis der Division durch
+  `exchange_ratio` erneut auf 2 Nachkommastellen (Bugfix 02.07.2026).
+
+  Beide Summen holte `compute()` bis v1.42.3 als fertige SQL-Summe. Seit v1.42.4 summiert es
+  selbst, "Aktie editieren" ebenso; `totalBrokerage()`, `totalBrokerageReduction()`,
+  `totalPayoutWithTaxes()` und `totalPayout()` der Repositories sind entfallen. Die Formeln
+  stehen damit nur noch in den beiden Objekten.
 - `completePurchase` = alle Kaeufe: Summe(round(vol x price) + brokerage - reduction)
 - `completeCurValue` = curValue + Summe(Verkaufs-Auszahlung inkl. Brokerage/Rabatt) + totalDividend
 - `completeProfitLoss` = completeCurValue - completePurchase
@@ -4722,7 +4732,8 @@ Umgesetzt an zwei Stellen, die bei einer Änderung zusammen anzupassen sind:
 "Aktie editieren" summiert Käufe, Verkäufe und Gewinn/Verlust seither aus
 denselben Objekten wie die Übersichten. Die drei SQL-Summen
 `totalBuyValueBrokerageReduction()`, `totalPayoutBrokerageReduction()` und
-`totalProfitLossBrokerageReduction()` sind entfallen.
+`totalProfitLossBrokerageReduction()` sind entfallen. Mit v1.42.4 gilt das auch
+für Dividenden und Kosten, siehe "ShareCalculator".
 
 Bis v1.42.2 las jede Stelle für sich: Rechner und Chart bei Käufen über
 `buy_guid`, Verkäufe und "Aktie editieren" über `brokerage_guid`, der
@@ -6850,7 +6861,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Hoch | In Arbeit, Schritt 1 und 2 von 4 mit v1.42.2 und v1.42.3 umgesetzt; als Nächstes das Protokoll in `ShareCalculator::compute()` (Einstufung von Nessie bestätigt 30.12.2026) |
+| Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Hoch | In Arbeit, Schritt 1 bis 3 von 4 mit v1.42.2 bis v1.42.4 umgesetzt; als Nächstes die aufklappbaren Gruppen (Einstufung von Nessie bestätigt 30.12.2026) |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
 | Kennzahl Gewinn seit Kauf auf Netto-Kapital | Feature | Niedrig | Vorher Kosten des Verkaufs vom 27.02.2020 am Beleg prüfen; dann entscheiden, ob die Kennzahl kommt |
@@ -7029,7 +7040,8 @@ Commit:
    (1.42.3, umgesetzt 30.12.2026, siehe "Zuordnung der Kosteneinträge" bei
    den Rechenregeln).
 3. `Refactor:` `ShareCalculator::compute()` bekommt den optionalen
-   Protokoll-Parameter (1.42.4).
+   Protokoll-Parameter (1.42.4, umgesetzt 30.12.2026, siehe
+   "ShareCalculator").
 4. `Feature:` die aufklappbaren Gruppen (1.43.0).
 
 Database, Logger und Parser bleiben dabei unverändert.
@@ -7067,15 +7079,14 @@ zugleich. Kein Verkauf ist nur einseitig verknüpft, kein Kauf hat mehrere
 Einträge, keine Dividende von 0 trägt Steuern. Schritt 2 ändert bei diesen
 Daten also keinen Wert.
 
-Beim Entwurf von Schritt 3 und 4 zu beachten:
+Beim Entwurf von Schritt 4 zu beachten:
 
-- `BrokerageRepository::totalBrokerage()` hat seit v1.42.2 keinen Aufrufer
-  mehr in der Anwendung und kann in Schritt 3 entfallen.
-  `DividendRepository::totalPayoutWithTaxes()` und
-  `BrokerageRepository::totalBrokerageReduction()` braucht "Aktie
-  editieren" weiterhin.
-- Eine Dividende von 0 mit Steuern rechnen SQL-Summe (minus Steuern) und
-  `DividendObject` (0) verschieden.
+- Das Protokoll liegt in `ShareCalculationTrace`;
+  `IModelShareDetails::computeShareValues()` muss es noch durchreichen.
+- Eine Dividende von 0 mit Steuern zählt seit v1.42.4 überall als 0 (Regel in
+  `DividendObject`; die SQL-Summe zog vorher die Steuern ab). In Nessies
+  Datenbank kommt der Fall nicht vor, Vorabpauschalen werden bewusst nicht
+  erfasst.
 - Die Gruppen zeigen Stückzahlen mit fünf Nachkommastellen (seit v1.41.0)
   und den Stand des Kurses, weil seit v1.42.1 ein älterer Kurs stehen
   bleiben kann.
