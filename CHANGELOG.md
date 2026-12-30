@@ -8,6 +8,19 @@ Versionierung nach [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.42.3] - 2026-12-30
+
+### Changed
+
+- **Zuordnung der Kosten zentral gelesen (Refactor).** Welcher Kosteneintrag
+  zu welchem Kauf oder Verkauf gehört oder freistehend ist, entscheidet
+  jetzt überall dieselbe Regel: Es zählt, worauf der Kosteneintrag selbst
+  zeigt. Tabellen, Charts, Berechnungsbericht, Aktiendetails und "Aktie
+  editieren" lasen die Verknüpfung bisher teils in die eine, teils in die
+  andere Richtung. Bei vollständig verknüpften Daten ändert sich kein Wert;
+  einseitig verknüpfte Kosten zählen nicht mehr doppelt oder gar nicht, und
+  mehrere Einträge zu einem Beleg werden addiert.
+
 ## [1.42.2] - 2026-12-30
 
 ### Fixed

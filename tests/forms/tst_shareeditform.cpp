@@ -26,9 +26,11 @@
 #include "../../app/repositories/ShareRepository.h"
 #include "../../app/repositories/BuyRepository.h"
 #include "../../app/repositories/BrokerageRepository.h"
+#include "../../app/repositories/SaleRepository.h"
 #include "../../app/models/ShareObject.h"
 #include "../../app/models/BuyObject.h"
 #include "../../app/models/BrokerageObject.h"
+#include "../../app/models/SaleObject.h"
 #include "../../app/config/DocumentsConfig.h"
 
 #include "../../app/forms/ShareEditForm/IViewShareEdit.h"
@@ -1254,17 +1256,51 @@ private slots:
         QVERIFY(model.firstBuyDate(shareGuid).isEmpty());
     }
 
-    void test_modelShareEdit_totalBuyValue_delegatesToRepository()
+    void test_modelShareEdit_totalBuyValue_includesCosts()
     {
         const QString shareGuid = insertFixedTestShare();
+        // insertTestBuyForShare() legt je Kauf 9,90 Provision mit an, nur
+        // über brokerage.buy_guid verknüpft (seit v1.42.3 genügt das).
         insertTestBuyForShare(shareGuid, QStringLiteral("depot1"),
                       QStringLiteral("2024-01-10T10:00:00"), 10.0, 50.0);
+        insertTestBuyForShare(shareGuid, QStringLiteral("depot1"),
+                      QStringLiteral("2024-02-10T10:00:00"), 5.0, 60.0);
+        // Freistehende Kosten gehören zu keinem Kauf.
+        BrokerageRepository().insert(
+            BrokerageObject(QStringLiteral("br-free"), shareGuid, QString(), QString(),
+                            QStringLiteral("2024-03-10T10:00:00"), 4.0));
 
         ModelShareEdit model;
-        BuyRepository  buyRepo;
-        QCOMPARE(model.totalBuyValue(shareGuid),
-                 buyRepo.totalBuyValueBrokerageReduction(shareGuid));
-        QCOMPARE(model.buyCount(shareGuid), 1);
+        // 500 + 9,90 + 300 + 9,90
+        QVERIFY(qAbs(model.totalBuyValue(shareGuid) - 819.80) < 1e-6);
+        QCOMPARE(model.buyCount(shareGuid), 2);
+    }
+
+    void test_modelShareEdit_saleTotals_includeCostsAndTaxes()
+    {
+        const QString shareGuid = insertFixedTestShare();
+        const BuyObject buy = insertTestBuyForShare(
+            shareGuid, QStringLiteral("depot1"),
+            QStringLiteral("2024-01-10T10:00:00"), 10.0, 50.0);
+
+        // 4 x 70 = 280; Kosten 6 - 1 Rabatt; Steuer 3; anteilige Kaufkosten
+        // 3,96 aus dem gespeicherten Verkaufsdetail.
+        const QString saleGuid = QStringLiteral("sale-totals");
+        QVERIFY(SaleRepository().insert(
+            SaleObject(saleGuid, shareGuid, QStringLiteral("depot1"),
+                       QStringLiteral("ord-sale-totals"),
+                       QStringLiteral("2024-06-10T10:00:00"), 4.0, 70.0,
+                       { SaleBuyDetail(buy.guid(), buy.dateTime(), 4.0, 50.0, 0.0, 3.96) },
+                       0.0, 3.0, 0.0)));
+        QVERIFY(BrokerageRepository().insert(
+            BrokerageObject(QStringLiteral("br-sale-totals"), shareGuid, QString(), saleGuid,
+                            QStringLiteral("2024-06-10T10:00:00"), 6.0, 0.0, 0.0, 1.0)));
+
+        ModelShareEdit model;
+        // Auszahlung 280 - 6 + 1 - 3 = 272; G/V 272 - (200 + 3,96) = 68,04
+        QVERIFY(qAbs(model.totalSaleValue(shareGuid)  - 272.00) < 1e-6);
+        QVERIFY(qAbs(model.totalProfitLoss(shareGuid) -  68.04) < 1e-6);
+        QCOMPARE(model.saleCount(shareGuid), 1);
     }
 
     void test_presenterShareEdit_loadsShareOnConstruction()

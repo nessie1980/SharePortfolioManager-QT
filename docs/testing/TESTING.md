@@ -55,6 +55,7 @@ ctest --output-on-failure
 ./bin/tst_numberparser
 ./bin/tst_shareapiurl
 ./bin/tst_isinvalidator
+./bin/tst_brokerageassignment
 ./bin/tst_currencyconverter
 ./bin/tst_tickercatalog
 ./bin/tst_eodhduserstatusquery
@@ -1258,7 +1259,7 @@ ModelBuyEdit:
 | `test_modelBuyEdit_addBuy_success` | Buy + Brokerage in Transaktion gespeichert | `loadBuys()` gibt 1 Eintrag zurück, `loadBrokerage()` gültig |
 | `test_modelBuyEdit_addBuy_rollsBackOnError` | Fehler bei Brokerage-Insert → Rollback | Kein Buy in DB |
 | `test_modelBuyEdit_updateBuy_success` | Buy + Brokerage aktualisiert | Aktualisierte Werte in DB |
-| `test_modelBuyEdit_updateBuy_createsBrokerageIfMissing` (erweitert 20.07.2026) | Kein Brokerage vorhanden → wird erstellt | `loadBrokerage()` danach gültig; zusätzlich `BuyRepository::totalBuyValueBrokerageReduction()` enthält die Provision — Regression für den Brokerage-Vorwärts-Link-Bugfix (s.u.) |
+| `test_modelBuyEdit_updateBuy_createsBrokerageIfMissing` (erweitert 20.07.2026) | Kein Brokerage vorhanden → wird erstellt | `loadBrokerage()` danach gültig; zusätzlich ist `buys.brokerage_guid` gesetzt (bis v1.42.2 geprüft über die inzwischen entfallene SQL-Summe) — Regression für den Brokerage-Vorwärts-Link-Bugfix (s.u.) |
 | `test_modelBuyEdit_removeBuy_deletesBrokerageFirst` | Delete in richtiger Reihenfolge (FK) | Buy + Brokerage entfernt |
 | `test_modelBuyEdit_removeBuy_rollsBackOnError` | `removeBuy` auf nicht-existenter GUID → kein Absturz (SQLite DELETE gibt bei 0 Treffern kein Fehler zurück) | Kein Absturz |
 | `test_modelBuyEdit_orderNumberExists_true` | Vorhandene Ordernummer erkannt | `orderNumberExists()` = true |
@@ -1268,12 +1269,9 @@ ModelBuyEdit:
 
 `BuyRepository::updateBrokerageGuid()` selbst hat zusätzlich einen isolierten
 Repository-Unit-Test, `test_updateBrokerageGuid` in
-`tests/repositories/tst_buyrepository.cpp` (ergänzt 20.07.2026, analog zu
-`SaleRepository::test_updateBrokerageGuid`): Brokerage wird absichtlich
-zunächst nur über den Rückwärts-Link (`buy_guid`) angelegt —
-`totalBuyValueBrokerageReduction()` liefert davor nur den reinen Kaufwert
-(1000,0, ohne Provision), nach `updateBrokerageGuid()` korrekt 1007,5
-(inkl. 7,5 Provision).
+`tests/repositories/tst_buyrepository.cpp` (ergänzt 20.07.2026): der Verweis
+ist vorher leer und danach gespeichert. Seit v1.42.3 (30.12.2026) liest ihn
+keine Rechnung mehr, die Zuordnung prüft `tst_brokerageassignment`.
 
 ---
 
@@ -1615,12 +1613,14 @@ ModelShareEdit (Datenbanktests):
 | `test_modelShareEdit_currentVolume_noBuys_returnsZero` | Keine Käufe vorhanden | `currentVolume()` = 0.0 |
 | `test_modelShareEdit_firstBuyDate_returnsEarliestBuyDate` | Zwei Käufe in unterschiedlichen Jahren | Rückgabe = `dateAsStr()` des ältesten Kaufs |
 | `test_modelShareEdit_firstBuyDate_noBuys_returnsEmpty` | Keine Käufe vorhanden | `firstBuyDate()` leer |
-| `test_modelShareEdit_totalBuyValue_delegatesToRepository` | Reine Delegations-Smoke-Test | Wert identisch zu `BuyRepository::totalBuyValueBrokerageReduction()` |
+| `test_modelShareEdit_totalBuyValue_includesCosts` (30.12.2026, v1.42.3) | Zwei Käufe mit je 9,90 Provision und ein freistehender Eintrag | 819,80, der freistehende zählt nicht; `buyCount()` = 2 |
+| `test_modelShareEdit_saleTotals_includeCostsAndTaxes` (30.12.2026, v1.42.3) | Ein Verkauf mit Kosten, Rabatt, Steuer und anteiligen Kaufkosten | `totalSaleValue()` = 272,00, `totalProfitLoss()` = 68,04 |
 
 @note `currentVolume()` und `firstBuyDate()` enthalten eigene Aggregationslogik
 (Summenbildung bzw. Auswahl des ältesten Eintrags) und sind daher trotz Delegation an
-`BuyRepository` separat getestet. Die übrigen Aggregat-Methoden (`totalSaleValue`,
-`totalProfitLoss`, `totalDividendValue`, `totalBrokerageValue`, …) sind reine
+`BuyRepository` separat getestet, ebenso seit v1.42.3 `totalBuyValue()`,
+`totalSaleValue()` und `totalProfitLoss()`. Die übrigen Aggregat-Methoden
+(`totalDividendValue`, `totalBrokerageValue`, …) sind reine
 1:1-Weiterleitungen ohne eigene Logik und werden über die bereits bestehenden
 Repository-Tests in `tests/repositories/` abgedeckt.
 
@@ -2265,12 +2265,15 @@ direkt in `tst_mainwindow.cpp` (Suchbegriff `onPortfolioRowDoubleClicked`/
 | `test_modelSaleEdit_addSale_linksBrokerageForwardReference` (ergänzt 15.07.2026) | Verkauf ohne Kauf-Anteil, Provision 10,00 € | `payoutBrokerageReduction()` nach `loadSales()` = 490,00 € (nicht 500,00 €, wie vor dem Fix); `loadBrokerage()` (Rückwärts-Link) weiterhin unverändert korrekt |
 | `test_modelSaleEdit_updateSale_createsBrokerageIfMissing` (erweitert 15.07.2026) | Provision 15,00 € beim `updateSale()`-Aufruf, der einen fehlenden Brokerage-Eintrag neu anlegt | Zusätzlich zu `loadBrokerage().provision() == 15.0`: `loadSales()` liefert dieselbe Provision — Regression für denselben Bugfix im `updateSale()`-"Brokerage neu anlegen"-Zweig |
 
-`SaleRepository::updateBrokerageGuid()` selbst hat zusätzlich einen isolierten
-Repository-Unit-Test, `test_updateBrokerageGuid` in
-`tests/repositories/tst_salerepository.cpp` (ergänzt 15.07.2026): Brokerage
-wird absichtlich zunächst nur über den Rückwärts-Link (`sale_guid`) angelegt
-— `findByGuid(guid).provision()` liefert davor 0, nach
-`updateBrokerageGuid()` korrekt 7,5.
+Wie `SaleRepository` die Kosten eines Verkaufs lädt, prüfen seit v1.42.3
+(30.12.2026) drei Tests in `tests/repositories/tst_salerepository.cpp`; sie
+ersetzen `test_updateBrokerageGuid`:
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_costs_comeFromBrokerageSaleGuid` | nur `brokerage.sale_guid` gesetzt: Kosten zählen; nur `sales.brokerage_guid` gesetzt: gespeichert, aber nicht gerechnet |
+| `test_costs_severalEntriesPerSale_areSummedOnce` | zwei Einträge werden addiert, der Verkauf kommt nur einmal zurück |
+| `test_costs_entryWithBuyAndSale_belongsToBuy` | Eintrag mit Kauf und Verkauf zählt beim Verkauf nicht |
 
 @note **Mausrad-Steuerung der "Anzahl" (ergänzt 12.07.2026):** Da
 `ViewChart` (anders als `PresenterChart`) echte `QWidget`s und Qt-Charts
@@ -3508,7 +3511,7 @@ Umbaus zusätzlich ein Vergleich je eines Berichts vor und nach dem Umbau
 | `test_shareChecks_soldShare_priceDifferenceIsNotReported` (**31.10.2026**, Punkt A) | Bestand 0, Kurs 27,52 gegen Schlusskurs 167,70 | Kurszeile "ohne Bestand", ok; keine Auffälligkeit |
 | `test_shareChecks_heldShare_priceDifferenceStaysHint` (**31.10.2026**) | Bestand 12, Schlusskurs 61,50 | Kurszeile bleibt Hinweis |
 | `test_shareFindings_substitutePricesIsHintNotDeviation` (**31.10.2026**) | Aktie mit Ersatzkursen | Ein Hinweis "keine Tageswerte, in den Charts mit Kauf- und Verkaufskursen bewertet (Ersatzkurse)", keine Abweichung |
-| `test_buyTable_valuesCostsAndSums` (**17.11.2026**) | Zwei Käufe, Kosten über `buyGuid` und über `BuyObject::brokerageGuid()`, ein freistehender Eintrag | Kaufwert 600,00 und 102,00; Kosten 10,00 und 5,00, der freistehende zählt nicht; Summen 702,00 / 15,00 / 717,00 |
+| `test_buyTable_valuesCostsAndSums` (**17.11.2026**, geändert 30.12.2026) | Zwei Käufe, Kosten über `buyGuid`; ein Eintrag, auf den nur `BuyObject::brokerageGuid()` zeigt, und ein freistehender | Kaufwert 600,00 und 102,00; Kosten 10,00 und 0,00 (bis v1.42.2 5,00); Summen 702,00 / 10,00 / 712,00 |
 | `test_buyTable_fifoSoldMatchesReplay` (**17.11.2026**) | `fifoShare()` | FIFO 10 und 2 wie `replayFifoSold()`, gespeichert 8 und 4 unverändert, Rest 0 und 3 |
 | `test_buyTable_withSplits_todayColumnsAndSums` (**17.11.2026**) | Kauf vor einem 2:1-Split, Kauf danach | Beleg-Skala bleibt; heute 20 Stück à 25,00; Summe 26 Stück; verkauft gespeichert in heutiger Skala |
 | `test_saleTable_payoutAndSums` (**17.11.2026**) | Verkauf mit Gebühren, Rabatt und Steuern | Auszahlung = 700,00 − 10,00 + 2,00 − 21,10; Summen über zwei Verkäufe |
@@ -3552,6 +3555,8 @@ Logik. Die Sollwerte sind gegen die C#-Referenz abgeglichen.
 | `test_split_brokerageStaysUnscaled` | Brokerage ist ein Geldbetrag, nicht stückbezogen — nur die Pro-Lot-Fraktion nutzt die split-bereinigten Stückzahlen | `purchaseValueFinal` (3.012,00 = heldBuyValue 3.000,00 + heldBrokerage round(20,00×0,6)=12,00) |
 | `test_freestandingCost_addedToCompletePurchaseOnly` | Footer-Lücke-Fix (20.08.2026): freistehender Kosteneintrag (kein `buyGuid`/`saleGuid`), `addFreestandingCost(15,00, 5,00)` | `completePurchase` (1.010,00, +10,00 gegenüber ohne Eintrag), `completePurchaseMarket` unverändert (1.000,00), `totalBrokerage` (10,00 = 15,00 − 5,00; bis v1.42.1 ohne Rabattabzug 15,00) |
 | `test_totalBrokerage_isNetOfReduction` (ergänzt 30.12.2026, v1.42.2) | Kosten netto: zwei Käufe, ein Verkauf und ein freistehender Eintrag, jeweils mit Rabatt | `totalBrokerage` (27,40, nicht 36,90); `completePurchase` (1.621,90), `salePayoutFinal` (511,50), `completeProfitLoss` (264,60); Gegenprobe Marktwert minus Depotwert = Kosten netto + Steuern |
+| `test_oneSidedSaleLink_costsCountExactlyOnce` (ergänzt 30.12.2026, v1.42.3) | Verkaufskosten nur in einer Richtung verknüpft, beide Fälle | `completeProfitLoss` 190,00 in beiden Fällen (bis v1.42.2 180,00 bzw. 200,00), `totalBrokerage` 10,00; `completePurchase` / `salePayoutFinal` 810,00 / 1.000,00 bzw. 800,00 / 990,00 |
+| `test_severalCostEntriesPerBuy_areSummed` (ergänzt 30.12.2026, v1.42.3) | Zwei Kosteneinträge zu einem Kauf (10,00 und 5,00) | `completePurchase` und `purchaseValueFinal` 1.015,00, `totalBrokerage` 15,00 |
 | `test_freestandingCost_reducesCompleteEntwicklungDepotOnly` (umbenannt 25.10.2026, vorher `..._BothTabs`) | Gleiche Fixture — Auswirkung auf beide Tabs | `completeProfitLoss` -10,00, `completeProfitLossMarket` 0,00 (Marktwert rein Kurs kennt keine Kosten) |
 | `test_freestandingCost_doesNotDoubleCountLinkedBrokerage` | Regression: Kernfixture ohne freistehende Einträge, nur kauf-/verkaufsgebundene Brokerage | `completePurchase` unverändert (1.612,90, wie in `test_marktwert_coreScenario`) |
 | `test_beispielA_vollstaendigVerkauft` (ergänzt 25.10.2026) | Rechenbeispiel a aus ARCHITECTURE.md, "Rechenregeln Depotwert und Marktwert" (Alphabet, echte Zahlen) | Aktuell alles 0; Depotwert 9.749,95 / 23.871,34 / 23.981,14 / 14.231,19 / 145,96 %; Marktwert 9.719,00 / 29.000,00 / 19.281,00 / 198,38 % |
@@ -3715,6 +3720,27 @@ Verdrahtung in den beiden Views pruefen weiterhin die Hover-Tests in
 | `test_msecs_boundariesAndNeighbours` | dieselben Faelle fuer `QList<qint64>` -- die Umrechnung nach double verschiebt nichts |
 | `test_msecs_realisticDayTimestamps` | echte Tageszeitstempel, Maus knapp vor und knapp nach der Tagesmitte |
 | `test_template_customProjection` | allgemeine Vorlage mit eigener X-Funktion liefert den passenden Index |
+
+---
+
+### BrokerageAssignment (tests/utils/tst_brokerageassignment.cpp)
+
+Executable: `tst_brokerageassignment`
+Klasse unter Test: `BrokerageAssignment`
+
+Zentrale Regel, welcher Kosteneintrag wozu gehört (30.12.2026, v1.42.3, siehe
+ARCHITECTURE.md, "Zuordnung der Kosteneinträge"). Keine Datenbank, im Testziel
+nur `BrokerageObject.cpp`.
+
+| Test | Prüft |
+| ---- | ----- |
+| `test_kindOf_threeKinds` | Kauf, Verkauf, freistehend |
+| `test_kindOf_buyAndSale_countsAsBuy` | beide Verweise gesetzt: Kauf |
+| `test_forBuy_singleEntry_isReturnedUnchanged` | ein Eintrag je Kauf kommt unverändert zurück, netto 10,00 bei 12,50 Gebühr und 2,50 Rabatt |
+| `test_forBuy_unknownBuy_isInvalidAndZero` | Kauf ohne Kosten: ungültiges Objekt, alle Beträge 0 |
+| `test_forBuy_severalEntries_areSummed` | zwei Einträge: 15 / 3 / 1, Rabatt 3, netto 16; GUID vom ersten |
+| `test_standalone_onlyEntriesWithoutLink` | nur Einträge ohne Verweis, Reihenfolge bleibt |
+| `test_emptyList` | leere Liste |
 
 ---
 

@@ -331,6 +331,27 @@ target_link_libraries(tst_numberparser
 
 add_test(NAME tst_numberparser COMMAND tst_numberparser)
 
+# ── BrokerageAssignment tests ─────────────────────────────────────────────────
+# Zentrale Regel, welcher Kosteneintrag wozu gehört (Refactor v1.42.3,
+# 30.12.2026, siehe ARCHITECTURE.md, "Zuordnung der Kosteneinträge").
+# Header-only; die Tests bauen echte BrokerageObject-Instanzen, daher nur
+# deren .cpp im Ziel, keine Datenbank.
+qt_add_executable(tst_brokerageassignment tst_brokerageassignment.cpp
+    ../../app/models/BrokerageObject.cpp
+)
+
+target_include_directories(tst_brokerageassignment
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../app
+)
+
+set_target_properties(tst_brokerageassignment PROPERTIES AUTOMOC ON)
+
+target_link_libraries(tst_brokerageassignment
+    PRIVATE Qt6::Test
+)
+
+add_test(NAME tst_brokerageassignment COMMAND tst_brokerageassignment)
+
 # ── ShareApiUrl tests ────────────────────────────────────────────────────────
 # URL-Bau fuer Kurs und Tageswerte (Refactor v1.33.1, 12.12.2026, siehe
 # ARCHITECTURE.md, "URL-Bau fuer Kurs und Tageswerte (ShareApiUrl)"). Die

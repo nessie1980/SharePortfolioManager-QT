@@ -9,6 +9,7 @@
 #include "../models/SaleObject.h"
 #include "../models/BrokerageObject.h"
 #include "../models/ShareSplitObject.h"
+#include "BrokerageAssignment.h"
 #include "ShareSplitAdjuster.h"
 
 #include <QList>
@@ -54,6 +55,11 @@ ShareValues ShareCalculator::compute(const QString& guid,
     const QList<SaleObject>        sales  = saleRepo.findByShare(guid);
     const QList<ShareSplitObject>  splits = splitRepo.findByShare(guid);
 
+    // Welcher Kosteneintrag zu welchem Kauf gehört oder freistehend ist,
+    // entscheidet allein BrokerageAssignment (30.12.2026, v1.42.3). Die
+    // Kosten der Verkäufe stehen nach derselben Regel bereits im SaleObject.
+    const BrokerageAssignment costs(brokerageRepo.findByShare(guid));
+
     // -- Held cost basis (current columns) ---------------------------------
     //
     // Both bases use the REMAINING volume of each buy. The Marktwert basis
@@ -83,7 +89,7 @@ ShareValues ShareCalculator::compute(const QString& guid,
     double netVolume           = 0.0;
 
     for (const BuyObject& buy : buys) {
-        const BrokerageObject brk = brokerageRepo.findByBuyGuid(buy.guid());
+        const BrokerageObject brk = costs.forBuy(buy.guid());
         const double buyBrokerage = brk.brokerage();   // 0 if none linked
         const double buyReduction = brk.reduction();
 
@@ -129,10 +135,8 @@ ShareValues ShareCalculator::compute(const QString& guid,
     // dasselbe Muster wie bei den kauf-/verkaufsgebundenen Einträgen oben.
     // Analog zur bereits korrekten Kosten-Aggregation in
     // ModelPortfolioChart::loadPortfolioInput() (Depotwert-Chart).
-    for (const BrokerageObject& brokerage : brokerageRepo.findByShare(guid)) {
-        if (brokerage.buyGuid().isEmpty() && brokerage.saleGuid().isEmpty())
-            completePurchase += brokerage.brokerageReduction();
-    }
+    for (const BrokerageObject& brokerage : costs.standalone())
+        completePurchase += brokerage.brokerageReduction();
 
     const double curValue = roundAway(netVolume * curPrice);
 

@@ -253,29 +253,3 @@ double BuyRepository::totalVolume(const QString& shareGuid) const
     }
     return sqlQuery.value(0).toDouble();
 }
-
-double BuyRepository::totalBuyValueBrokerageReduction(const QString& shareGuid) const
-{
-    // BuyValueBrokerageReduction = volume*price + brokerage - reduction
-    // Brokerage data lives in the brokerage table — JOIN on brokerage_guid.
-    QSqlQuery sqlQuery(QSqlDatabase::database("spm_main"));
-    sqlQuery.prepare(R"(
-        SELECT COALESCE(
-            SUM(b.volume * b.price
-                + COALESCE(br.provision,   0)
-                + COALESCE(br.broker_fee,  0)
-                + COALESCE(br.trader_fee,  0)
-                - COALESCE(br.reduction,   0)),
-            0)
-        FROM buys b
-        LEFT JOIN brokerage br ON br.guid = b.brokerage_guid
-        WHERE b.share_guid = :sg
-    )");
-    sqlQuery.bindValue(":sg", shareGuid);
-
-    if (!sqlQuery.exec() || !sqlQuery.next()) {
-        m_lastError = sqlQuery.lastError();
-        return 0.0;
-    }
-    return sqlQuery.value(0).toDouble();
-}

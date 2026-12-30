@@ -83,7 +83,7 @@ private:
     }
 
     // Insert a sale with its linked brokerage record (the sale's brokerage and
-    // reduction are loaded via JOIN on brokerage_guid) and optional details.
+    // reduction are loaded via JOIN on brokerage.sale_guid) and optional details.
     // dateTime defaults as in addBuy() above.
     void addSale(double volume, double salePrice, double brokerage,
                  double reduction, double tax, const QList<SaleBuyDetail>& details,
@@ -107,19 +107,14 @@ private:
                                    dateTime,
                                    volume, salePrice, details,
                                    tax, 0.0, 0.0,        // taxAtSource / capitalGains / solidarity
-                                   brokGuid,             // brokerageGuid -> JOIN source
+                                   brokGuid,             // brokerageGuid (stored, not evaluated)
                                    0.0, 0.0, 0.0,        // provision/fees (ignored on insert)
                                    0.0));                // reduction (ignored on insert; from brokerage)
 
         // sale_guid IS set here, mirroring production (ModelSaleEdit::
-        // addSale()): SaleRepository's own JOIN for loading a sale's
-        // brokerage always goes forward via sales.brokerage_guid, never via
-        // brokerage.sale_guid — but brokerage.sale_guid is still populated
-        // on insert and is exactly what ShareCalculator::compute() now uses
-        // (20.08.2026, Footer-Lücke-Fix) to tell a sale-/buy-linked
-        // brokerage entry apart from a freestanding one via findByShare().
-        // Leaving it empty here (as before the fix) made every sale-linked
-        // entry look freestanding and silently double-counted its brokerage.
+        // addSale()). Since 30.12.2026 (v1.42.3) it alone decides that the
+        // entry belongs to this sale — for SaleRepository's JOIN as well as
+        // for BrokerageAssignment.
         brokRepo.insert(BrokerageObject(brokGuid, k_shareGuid, QString(), saleGuid,
                                         dateTime,
                                         brokerage, 0.0, 0.0, reduction));
@@ -715,6 +710,52 @@ private slots:
         const ShareValues v = ShareCalculator::compute(k_shareGuid, 125.0, 120.0);
 
         CMP_MONEY(v.completePurchase, 1612.90); // unchanged from test_marktwert_coreScenario
+    }
+
+    // ── Kostenzuordnung (Refactor 30.12.2026, v1.42.3) ────────────────────
+    // Beide Fälle legt die Anwendung nicht an. Kauf 10 x 80, Verkauf
+    // 10 x 100, Verkaufskosten 10: richtig sind immer 190.00 Gewinn. Bis
+    // v1.42.2 waren es 180.00 (nur sales.brokerage_guid gesetzt, Kosten
+    // doppelt) bzw. 200.00 (nur brokerage.sale_guid gesetzt, Kosten fehlten).
+    void test_oneSidedSaleLink_costsCountExactlyOnce()
+    {
+        for (const bool forwardOnly : { true, false }) {
+            init();
+            addBuy(10.0, 10.0, 80.0, 0.0, 0.0);
+
+            const QString saleGuid = newGuid();
+            const QString brokGuid = newGuid();
+            SaleRepository().insert(SaleObject(saleGuid, k_shareGuid, QString(), newGuid(),
+                                               QStringLiteral("2024-06-01T10:00:00"),
+                                               10.0, 100.0, {}, 0.0, 0.0, 0.0,
+                                               forwardOnly ? brokGuid : QString()));
+            BrokerageRepository().insert(BrokerageObject(brokGuid, k_shareGuid, QString(),
+                                                         forwardOnly ? QString() : saleGuid,
+                                                         QStringLiteral("2024-06-01T10:00:00"),
+                                                         10.0));
+
+            const ShareValues v = ShareCalculator::compute(k_shareGuid, 100.0, 100.0);
+            CMP_MONEY(v.completeProfitLoss, 190.00);
+            CMP_MONEY(v.totalBrokerage,      10.00);
+            // Ohne sale_guid ist der Eintrag freistehend und zählt zur
+            // Einzahlung, sonst mindert er den Verkaufserlös.
+            CMP_MONEY(v.completePurchase, forwardOnly ? 810.00 : 800.00);
+            CMP_MONEY(v.salePayoutFinal,  forwardOnly ? 1000.00 : 990.00);
+        }
+    }
+
+    void test_severalCostEntriesPerBuy_areSummed()
+    {
+        // Bis v1.42.2 zählte nur einer der beiden Einträge.
+        const QString buyGuid = addBuy(10.0, 0.0, 100.0, 10.0, 0.0);
+        BrokerageRepository().insert(BrokerageObject(newGuid(), k_shareGuid, buyGuid, QString(),
+                                                     QStringLiteral("2024-01-02T10:00:00"),
+                                                     5.0));
+
+        const ShareValues v = ShareCalculator::compute(k_shareGuid, 100.0, 100.0);
+        CMP_MONEY(v.completePurchase,   1015.00);
+        CMP_MONEY(v.purchaseValueFinal, 1015.00);
+        CMP_MONEY(v.totalBrokerage,       15.00);
     }
 };
 

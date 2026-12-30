@@ -39,7 +39,6 @@ public:
     QList<DividendObject> loadDividends(const QString& shareGuid) const override;
     QList<BrokerageObject> loadBrokerages(const QString& shareGuid) const override;
     QList<BuyObject> loadBuys(const QString& shareGuid) const override;
-    BrokerageObject loadBrokerageForBuy(const QString& buyGuid) const override;
     QList<ShareSplitObject> loadSplits(const QString& shareGuid) const override;
 
     QDate latestDailyValueDate(const QString& shareGuid) const override;

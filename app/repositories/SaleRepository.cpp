@@ -103,6 +103,12 @@ bool SaleRepository::deleteBuyDetails(const QString& saleGuid) const
 }
 
 // ── SELECT helper (JOIN on brokerage) ─────────────────────────────────────────
+// Seit 30.12.2026 (v1.42.3) entscheidet auch hier, worauf der Kosteneintrag
+// selbst zeigt (brokerage.sale_guid), nicht mehr sales.brokerage_guid —
+// dieselbe Regel wie BrokerageAssignment.h, bei Änderungen beide anpassen.
+// Die Unterabfrage fasst mehrere Einträge zu einem Verkauf zusammen, sonst
+// käme der Verkauf mehrfach zurück; ein Eintrag mit Kauf und Verkauf zählt
+// zum Kauf und bleibt hier außen vor.
 
 static const char* kSelectWithBrokerage = R"(
     SELECT s.*,
@@ -111,7 +117,16 @@ static const char* kSelectWithBrokerage = R"(
            COALESCE(br.trader_fee,  0) AS trader_fee,
            COALESCE(br.reduction,   0) AS reduction
     FROM sales s
-    LEFT JOIN brokerage br ON br.guid = s.brokerage_guid
+    LEFT JOIN (
+        SELECT sale_guid,
+               SUM(provision)  AS provision,
+               SUM(broker_fee) AS broker_fee,
+               SUM(trader_fee) AS trader_fee,
+               SUM(reduction)  AS reduction
+        FROM brokerage
+        WHERE sale_guid IS NOT NULL AND buy_guid IS NULL
+        GROUP BY sale_guid
+    ) br ON br.sale_guid = s.guid
 )";
 
 // ── Create ────────────────────────────────────────────────────────────────────
@@ -343,63 +358,6 @@ double SaleRepository::totalVolume(const QString& shareGuid) const
 {
     QSqlQuery sqlQuery(QSqlDatabase::database("spm_main"));
     sqlQuery.prepare("SELECT COALESCE(SUM(volume), 0) FROM sales WHERE share_guid = :sg");
-    sqlQuery.bindValue(":sg", shareGuid);
-
-    if (!sqlQuery.exec() || !sqlQuery.next()) {
-        m_lastError = sqlQuery.lastError();
-        return 0.0;
-    }
-    return sqlQuery.value(0).toDouble();
-}
-
-double SaleRepository::totalPayoutBrokerageReduction(const QString& shareGuid) const
-{
-    // payout = volume*salePrice - brokerage + reduction - taxSum
-    // Brokerage lives in brokerage table — JOIN on brokerage_guid
-    QSqlQuery sqlQuery(QSqlDatabase::database("spm_main"));
-    sqlQuery.prepare(R"(
-        SELECT COALESCE(SUM(
-            s.volume * s.sale_price
-            - (COALESCE(br.provision,  0) + COALESCE(br.broker_fee, 0) + COALESCE(br.trader_fee, 0))
-            + COALESCE(br.reduction,   0)
-            - (s.tax_at_source + s.capital_gains_tax + s.solidarity_tax)
-        ), 0)
-        FROM sales s
-        LEFT JOIN brokerage br ON br.guid = s.brokerage_guid
-        WHERE s.share_guid = :sg
-    )");
-    sqlQuery.bindValue(":sg", shareGuid);
-
-    if (!sqlQuery.exec() || !sqlQuery.next()) {
-        m_lastError = sqlQuery.lastError();
-        return 0.0;
-    }
-    return sqlQuery.value(0).toDouble();
-}
-
-double SaleRepository::totalProfitLossBrokerageReduction(const QString& shareGuid) const
-{
-    // profitLoss = (saleValue - brokerage + reduction) - buyValueBrokerageReduction - taxSum
-    // Computed inline via JOIN — no stored column needed.
-    QSqlQuery sqlQuery(QSqlDatabase::database("spm_main"));
-    sqlQuery.prepare(R"(
-        SELECT COALESCE(SUM(
-            (s.volume * s.sale_price
-             - (COALESCE(br.provision,  0) + COALESCE(br.broker_fee, 0) + COALESCE(br.trader_fee, 0))
-             + COALESCE(br.reduction,   0))
-            - (
-                SELECT COALESCE(SUM(
-                    sbd.volume * sbd.buy_price
-                    + sbd.brokerage_part - sbd.reduction_part
-                ), 0)
-                FROM sale_buy_details sbd WHERE sbd.sale_guid = s.guid
-              )
-            - (s.tax_at_source + s.capital_gains_tax + s.solidarity_tax)
-        ), 0)
-        FROM sales s
-        LEFT JOIN brokerage br ON br.guid = s.brokerage_guid
-        WHERE s.share_guid = :sg
-    )");
     sqlQuery.bindValue(":sg", shareGuid);
 
     if (!sqlQuery.exec() || !sqlQuery.next()) {

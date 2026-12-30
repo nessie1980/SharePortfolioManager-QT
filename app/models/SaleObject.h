@@ -60,7 +60,9 @@ private:
  * Brokerage details (provision, broker_fee, trader_fee, reduction) are stored
  * exclusively in the linked BrokerageObject. When the repository loads a sale
  * it performs a JOIN on the brokerage table and passes the brokerage values
- * directly into the constructor so all calculated values are correct.
+ * directly into the constructor so all calculated values are correct. Which
+ * record belongs to the sale is decided by brokerage.sale_guid (since
+ * 30.12.2026, see BrokerageAssignment.h).
  *
  * ### Calculated values
  * | Property | Formula |

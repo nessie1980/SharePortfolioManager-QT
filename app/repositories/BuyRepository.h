@@ -87,16 +87,13 @@ public:
     bool updateDocument(const QString& guid, const QString& document);
 
     /**
-     * @brief Update only the brokerage_guid link of a buy — the forward FK
-     * that totalBuyValueBrokerageReduction() JOINt ("LEFT JOIN brokerage br
-     * ON br.guid = b.brokerage_guid"). Bugfix 20.07.2026, analog zu
-     * SaleRepository::updateBrokerageGuid() (15.07.2026): ModelBuyEdit::
-     * updateBuy() legte im "kein Brokerage vorhanden"-Zweig bisher einen
-     * neuen Brokerage-Eintrag nur mit dem Rückwärts-Link (brokerage.buy_guid)
-     * an, ohne buys.brokerage_guid zu setzen — der JOIN in
-     * totalBuyValueBrokerageReduction() lieferte dadurch weiterhin 0 für
-     * Provision/Gebühren/Rabatt dieses Kaufs, obwohl der Brokerage-Datensatz
-     * selbst korrekt existierte (siehe ARCHITECTURE.md).
+     * @brief Update only the brokerage_guid link of a buy.
+     *
+     * Der Verweis wird weiterhin gespeichert, seit 30.12.2026 (v1.42.3) aber
+     * für keine Rechnung mehr gelesen: welche Kosten zu einem Kauf gehören,
+     * entscheidet brokerage.buy_guid (siehe BrokerageAssignment.h).
+     * Hintergrund der Methode: Bugfix vom 20.07.2026, siehe ARCHITECTURE.md,
+     * "BuysForm-Details".
      * @param guid           GUID des Kaufs.
      * @param brokerageGuid  GUID des verknüpften Brokerage-Eintrags.
      * @return true on success.
@@ -122,11 +119,6 @@ public:
      * @brief Total volume of all buys for a share (sum of volume).
      */
     double totalVolume(const QString& shareGuid) const;
-
-    /**
-     * @brief Total buy value including brokerage minus reduction for a share.
-     */
-    double totalBuyValueBrokerageReduction(const QString& shareGuid) const;
 
     // ── Error handling ────────────────────────────────────────────────────
     /// Returns the last SQL error, if any.

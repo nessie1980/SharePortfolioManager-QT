@@ -512,9 +512,11 @@ private slots:
         // Wert (9,90 €) widerspiegeln — vorher kam hier immer 0 zurück, da
         // addSale() den neu angelegten Brokerage-Eintrag nur über den
         // Rückwärts-Link (brokerage.sale_guid) verknüpfte, SaleRepository::
-        // findByShare() aber über den Vorwärts-Link (sales.brokerage_guid)
-        // joint.
+        // findByShare() damals aber über den Vorwärts-Link
+        // (sales.brokerage_guid) jointe. Seit v1.42.3 zählt sale_guid; der
+        // Vorwärts-Link wird weiter gesetzt.
         QCOMPARE(loaded.first().provision(), 9.90);
+        QVERIFY(!loaded.first().brokerageGuid().isEmpty());
     }
 
     void test_modelSaleEdit_addSale_linksBrokerageForwardReference()
@@ -3199,6 +3201,7 @@ private slots:
         const QList<SaleObject> reloaded = model.loadSales(shareGuid);
         QCOMPARE(reloaded.size(), 1);
         QCOMPARE(reloaded.first().provision(), 15.0);
+        QCOMPARE(reloaded.first().brokerageGuid(), br.guid());
     }
 
     void test_modelSaleEdit_loadSales_orderedByDate()

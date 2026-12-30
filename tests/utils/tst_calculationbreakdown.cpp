@@ -408,8 +408,10 @@ private slots:
     void test_buyTable_valuesCostsAndSums()
     {
         // b1: Kosten über BrokerageObject::buyGuid() (10 + 2 − 2 = 10,00),
-        // b2: Kosten über BuyObject::brokerageGuid() (4 + 1 − 0 = 5,00).
-        // Ein freistehender Eintrag zählt bei keinem Kauf.
+        // b2: verweist nur selbst auf k2 (BuyObject::brokerageGuid()), k2
+        // zeigt auf keinen Kauf — zählt seit v1.42.3 als freistehend, wie in
+        // ShareCalculator und Charts (bis dahin rechnete der Bericht hier
+        // 5,00). Ein freistehender Eintrag zählt bei keinem Kauf.
         CalculationReportShare s = plainShare();
         s.buys = { buy(QStringLiteral("b1"), d(2026, 1, 10), 12.0, 50.0),
                    buy(QStringLiteral("b2"), d(2026, 2, 10),  4.0, 25.5, 0.0, QStringLiteral("k2")) };
@@ -434,14 +436,14 @@ private slots:
 
         const CalculationBuyRow& r2 = t.rows.at(1);
         QCOMPARE(r2.value, 102.0);   // 4 × 25,50
-        QCOMPARE(r2.costs, 5.0);
-        QCOMPARE(r2.valueWithCosts, 107.0);
+        QCOMPARE(r2.costs, 0.0);
+        QCOMPARE(r2.valueWithCosts, 102.0);
 
         QCOMPARE(t.sumVolume, 16.0);
         QCOMPARE(t.sumVolumeToday, 16.0);
         QCOMPARE(t.sumValue, 702.0);
-        QCOMPARE(t.sumCosts, 15.0);
-        QCOMPARE(t.sumValueWithCosts, 717.0);
+        QCOMPARE(t.sumCosts, 10.0);
+        QCOMPARE(t.sumValueWithCosts, 712.0);
     }
 
     void test_buyTable_fifoSoldMatchesReplay()

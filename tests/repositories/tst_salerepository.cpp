@@ -44,11 +44,12 @@ private slots:
     {
         // Reihenfolge nach Abhängigkeit: sale_buy_details (Kind von sales/buys)
         // und brokerage (Kind von sales via brokerage.sale_guid, siehe
-        // test_updateBrokerageGuid) zuerst, sonst schlägt "DELETE FROM sales"
+        // test_costs_…) zuerst, sonst schlägt "DELETE FROM sales"
         // mit "FOREIGN KEY constraint failed" fehl und die betroffene Zeile
         // bleibt stehen — kontaminiert dann nachfolgende Tests (Bugfix
         // 16.07.2026, siehe ARCHITECTURE.md: test_totalVolume lieferte durch
-        // eine so liegen gebliebene Sale-Zeile aus test_updateBrokerageGuid
+        // eine so liegen gebliebene Sale-Zeile aus dem damaligen
+        // test_updateBrokerageGuid
         // 13.0 statt 8.0).
         Database::instance().execute("DELETE FROM sale_buy_details");
         Database::instance().execute("DELETE FROM brokerage");
@@ -206,43 +207,82 @@ private slots:
         QCOMPARE(found.depotNumber(), QString("D002"));
     }
 
-    void test_updateBrokerageGuid()
+    void test_costs_comeFromBrokerageSaleGuid()
     {
-        // Regressionstest für den Bugfix vom 15.07.2026 (siehe ARCHITECTURE.md,
-        // "SalesForm-Details", ModelSaleEdit): sales.brokerage_guid ist der
-        // Vorwärts-Link, den findByGuid()/findByShare()/findByShareAndYear()
-        // für ihren Brokerage-JOIN nutzen (kSelectWithBrokerage). Ohne ihn
-        // liefert provision() beim Laden immer 0 zurück, selbst wenn ein
-        // gültiger Brokerage-Datensatz existiert und über den Rückwärts-Link
-        // (brokerage.sale_guid, z.B. BrokerageRepository::findBySaleGuid())
-        // durchaus auffindbar wäre.
+        // Seit v1.42.3 (30.12.2026) entscheidet, worauf der Kosteneintrag
+        // selbst zeigt (brokerage.sale_guid). Bis dahin ging der JOIN über
+        // sales.brokerage_guid; war nur der gesetzt, zählten die Kosten
+        // doppelt, war nur sale_guid gesetzt, fehlten sie.
+        SaleRepository      repo;
+        BrokerageRepository brokerageRepo;
+
+        // Verkauf 1: nur brokerage.sale_guid gesetzt -> Kosten zählen.
+        const QString backOnly = newGuid();
+        repo.insert(SaleObject(backOnly, k_shareGuid, "", "SO010",
+                               "2024-06-01T10:00:00", 5.0, 110.0, {}));
+        brokerageRepo.insert(BrokerageObject(newGuid(), k_shareGuid, QString(), backOnly,
+                                             "2024-06-01T10:00:00", 7.5, 1.0, 0.5, 2.0));
+
+        SaleObject found = repo.findByGuid(backOnly);
+        QCOMPARE(found.provision(), 7.5);
+        QCOMPARE(found.brokerage(), 9.0);
+        QCOMPARE(found.reduction(), 2.0);
+        QCOMPARE(found.payoutBrokerageReduction(), 543.0); // 550 - 9 + 2
+
+        // Verkauf 2: nur sales.brokerage_guid gesetzt -> der Eintrag ist
+        // freistehend und gehört nicht zum Verkauf.
+        const QString forwardOnly = newGuid();
+        const QString freeEntry   = newGuid();
+        brokerageRepo.insert(BrokerageObject(freeEntry, k_shareGuid, QString(), QString(),
+                                             "2024-07-01T10:00:00", 4.0));
+        repo.insert(SaleObject(forwardOnly, k_shareGuid, "", "SO011",
+                               "2024-07-01T10:00:00", 5.0, 110.0, {}));
+        QVERIFY(repo.updateBrokerageGuid(forwardOnly, freeEntry));
+
+        found = repo.findByGuid(forwardOnly);
+        QCOMPARE(found.brokerageGuid(), freeEntry);   // gespeichert ...
+        QCOMPARE(found.brokerage(), 0.0);             // ... aber nicht gerechnet
+    }
+
+    void test_costs_severalEntriesPerSale_areSummedOnce()
+    {
+        // Zwei Einträge zu einem Verkauf: Beträge addiert, der Verkauf kommt
+        // trotzdem nur einmal zurück.
+        SaleRepository      repo;
+        BrokerageRepository brokerageRepo;
+
+        const QString guid = newGuid();
+        repo.insert(SaleObject(guid, k_shareGuid, "", "SO012",
+                               "2024-06-01T10:00:00", 5.0, 110.0, {}));
+        brokerageRepo.insert(BrokerageObject(newGuid(), k_shareGuid, QString(), guid,
+                                             "2024-06-01T10:00:00", 7.5));
+        brokerageRepo.insert(BrokerageObject(newGuid(), k_shareGuid, QString(), guid,
+                                             "2024-06-02T10:00:00", 2.5, 0.0, 0.0, 1.0));
+
+        const QList<SaleObject> sales = repo.findByShare(k_shareGuid);
+        QCOMPARE(sales.size(), 1);
+        QCOMPARE(sales.first().brokerage(), 10.0);
+        QCOMPARE(sales.first().reduction(), 1.0);
+        QCOMPARE(repo.findByShareAndYear(k_shareGuid, 2024).size(), 1);
+    }
+
+    void test_costs_entryWithBuyAndSale_belongsToBuy()
+    {
+        // Wie BrokerageAssignment::kindOf(): der Kauf gewinnt, beim Verkauf
+        // zählt der Eintrag nicht noch einmal.
         SaleRepository      repo;
         BuyRepository       buyRepo;
         BrokerageRepository brokerageRepo;
 
-        const QString guid          = newGuid();
-        const QString buyGuid       = newGuid();
-        const QString brokerageGuid = newGuid();
-
+        const QString guid = newGuid(), buyGuid = newGuid();
         buyRepo.insert(BuyObject(buyGuid, k_shareGuid, "", "BO010",
                                  "2024-01-01T10:00:00", 10.0, 0.0, 100.0));
-        repo.insert(SaleObject(guid, k_shareGuid, "", "SO010",
-                               "2024-06-01T10:00:00", 5.0, 110.0, makeBuyDetails(buyGuid)));
+        repo.insert(SaleObject(guid, k_shareGuid, "", "SO013",
+                               "2024-06-01T10:00:00", 5.0, 110.0, {}));
+        brokerageRepo.insert(BrokerageObject(newGuid(), k_shareGuid, buyGuid, guid,
+                                             "2024-06-01T10:00:00", 7.5));
 
-        // Brokerage separat anlegen, zunächst nur über den Rückwärts-Link
-        // (sale_guid) verknüpft — wie ModelSaleEdit::addSale() es vor dem Fix
-        // tat, ohne sales.brokerage_guid zu setzen.
-        brokerageRepo.insert(BrokerageObject(brokerageGuid, k_shareGuid, QString(), guid,
-                                             "2024-06-01T10:00:00",
-                                             /*provision=*/7.5));
-
-        // Vor dem Vorwärts-Link: der JOIN in findByGuid() findet nichts.
-        QCOMPARE(repo.findByGuid(guid).provision(), 0.0);
-
-        QVERIFY(repo.updateBrokerageGuid(guid, brokerageGuid));
-
-        // Nach dem Vorwärts-Link: provision() kommt korrekt über den JOIN zurück.
-        QCOMPARE(repo.findByGuid(guid).provision(), 7.5);
+        QCOMPARE(repo.findByGuid(guid).brokerage(), 0.0);
     }
 
     void test_remove()

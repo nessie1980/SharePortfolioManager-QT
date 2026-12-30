@@ -177,14 +177,10 @@ bool ModelSaleEdit::addSale(const SaleObject& sale)
         return false;
     }
 
-    // 2b. Sale zurückverlinken (Vorwärts-FK sales.brokerage_guid, den
-    // SaleRepository::findByShare()/findByGuid()/findByShareAndYear() für
-    // ihren Brokerage-JOIN nutzen — siehe kSelectWithBrokerage). Bugfix
-    // 15.07.2026: fehlte bisher komplett, wodurch ein frisch gespeicherter
-    // Verkauf beim erneuten Laden über loadSales() immer mit Brokerage 0
-    // zurückkam, obwohl der Brokerage-Datensatz selbst korrekt in der DB
-    // stand (nur über den — hier ungenutzten — Rückwärts-Link
-    // brokerage.sale_guid auffindbar, z.B. via loadBrokerage()).
+    // 2b. Sale zurückverlinken (sales.brokerage_guid, Bugfix 15.07.2026).
+    // Seit 30.12.2026 lädt SaleRepository die Kosten über
+    // brokerage.sale_guid (siehe BrokerageAssignment.h); der Verweis wird
+    // weiter gesetzt, damit beide Richtungen in der Datenbank übereinstimmen.
     if (!m_saleRepo.updateBrokerageGuid(sale.guid(), brokerageGuid)) {
         m_lastError = QStringLiteral("Verkauf konnte nicht mit Brokerage verknüpft werden: ")
                       + m_saleRepo.lastError().text();
@@ -309,9 +305,7 @@ bool ModelSaleEdit::updateSale(const SaleObject& sale)
         }
 
         // Sale zurückverlinken — derselbe Bugfix wie in addSale() (15.07.2026,
-        // siehe dortiger Kommentar): ohne diesen Vorwärts-Link (sales.
-        // brokerage_guid) findet SaleRepository::findByShare() etc. den
-        // gerade neu angelegten Brokerage-Eintrag beim nächsten Laden nicht.
+        // siehe dortiger Kommentar).
         if (!m_saleRepo.updateBrokerageGuid(sale.guid(), brokerageGuid)) {
             m_lastError = QStringLiteral("Verkauf konnte nicht mit Brokerage verknüpft werden: ")
                           + m_saleRepo.lastError().text();

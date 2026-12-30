@@ -77,14 +77,14 @@ public:
     bool updateDocument(const QString& guid, const QString& document);
 
     /**
-     * @brief Update only the brokerage_guid link of a sale — the forward FK
-     * that findByShare()/findByGuid()/findByShareAndYear() JOINen (siehe
-     * kSelectWithBrokerage: "LEFT JOIN brokerage br ON br.guid =
-     * s.brokerage_guid"). Bugfix 15.07.2026: ModelSaleEdit::addSale() legte
-     * bisher einen Brokerage-Eintrag nur mit dem Rückwärts-Link
-     * (brokerage.sale_guid) an, ohne diesen Vorwärts-Link zu setzen — beim
-     * erneuten Laden über findByShare() lieferte der JOIN dadurch immer 0
-     * für provision/brokerFee/traderFee/reduction (siehe ARCHITECTURE.md).
+     * @brief Update only the brokerage_guid link of a sale.
+     *
+     * Der Verweis wird weiterhin gespeichert, seit 30.12.2026 (v1.42.3) aber
+     * nicht mehr zum Laden der Kosten benutzt: findByShare()/findByGuid()/
+     * findByShareAndYear() gehen über brokerage.sale_guid (siehe
+     * kSelectWithBrokerage und BrokerageAssignment.h). Hintergrund der
+     * Methode: Bugfix vom 15.07.2026, siehe ARCHITECTURE.md,
+     * "SalesForm-Details".
      * @param guid           GUID der Sale.
      * @param brokerageGuid  GUID des verknüpften Brokerage-Eintrags.
      * @return true on success.
@@ -113,20 +113,6 @@ public:
      * @return Sum of all sold volumes, 0.0 if none.
      */
     double totalVolume(const QString& shareGuid) const;
-
-    /**
-     * @brief Total payout (saleValue - brokerage + reduction - taxSum) for a share.
-     * @param shareGuid  GUID of the share.
-     * @return Sum of payoutBrokerageReduction across all sales, 0.0 if none.
-     */
-    double totalPayoutBrokerageReduction(const QString& shareGuid) const;
-
-    /**
-     * @brief Total profit/loss including brokerage and reduction for a share.
-     * @param shareGuid  GUID of the share.
-     * @return Sum of profitLossBrokerageReduction across all sales, 0.0 if none.
-     */
-    double totalProfitLossBrokerageReduction(const QString& shareGuid) const;
 
     // ── Error handling ────────────────────────────────────────────────────
     QSqlError lastError() const { return m_lastError; }

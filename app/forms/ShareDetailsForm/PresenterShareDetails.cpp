@@ -1,6 +1,7 @@
 // MIT License
 // Copyright (c) 2017 nessie1980 (nessie1980@gmx.de)
 #include "PresenterShareDetails.h"
+#include "../../utils/BrokerageAssignment.h"
 #include "../../utils/ValueFormatter.h"
 
 #include <QLocale>
@@ -375,14 +376,16 @@ void PresenterShareDetails::populateGewinneVerluste()
 
 void PresenterShareDetails::populateKaeufe()
 {
-    // Kosteneintrag je Kauf wie im Editier-Dialog (PresenterBuyEdit:
-    // loadBrokerage() je Kauf, parallele Liste) — Annahme: genau ein
-    // Kosteneintrag je Kauf, verknüpft über buyGuid.
+    // Kosten je Kauf als parallele Liste wie im Editier-Dialog; ein Kauf
+    // ohne Kosten bekommt einen ungültigen Eintrag. Zuordnung seit
+    // 30.12.2026 über BrokerageAssignment, damit der Tab dieselben Kosten
+    // zeigt, mit denen ShareCalculator rechnet.
     const QList<BuyObject> buys = m_model.loadBuys(m_shareGuid);
+    const BrokerageAssignment costs(m_model.loadBrokerages(m_shareGuid));
     QList<BrokerageObject> brokerages;
     brokerages.reserve(buys.size());
     for (const BuyObject& b : buys)
-        brokerages.append(m_model.loadBrokerageForBuy(b.guid()));
+        brokerages.append(costs.forBuy(b.guid()));
 
     m_view.populateKaeufe(buys, brokerages, m_model.loadSplits(m_shareGuid));
 }

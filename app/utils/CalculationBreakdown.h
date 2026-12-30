@@ -2,6 +2,7 @@
 // Copyright (c) 2017 nessie1980 (nessie1980@gmx.de)
 #pragma once
 
+#include "BrokerageAssignment.h"
 #include "CalculationReport.h"
 
 #include <QDate>
@@ -228,13 +229,9 @@ struct CalculationDividendTable
     double sumNet             = 0.0;
 };
 
-/// Wozu ein Kosteneintrag gehört.
-enum class CalculationBrokerageAssignment
-{
-    Buy,         ///< BrokerageObject::buyGuid() gesetzt
-    Sale,        ///< saleGuid() gesetzt
-    Standalone   ///< keins von beiden
-};
+/// Wozu ein Kosteneintrag gehört — die zentrale Art aus BrokerageAssignment.h
+/// (bis v1.42.2 eine eigene Aufzählung mit eigener Regel).
+using CalculationBrokerageAssignment = BrokerageKind;
 
 /**
  * @brief Ein Kosteneintrag.
@@ -356,9 +353,9 @@ public:
      * @brief Alle Käufe mit zugeordneten Kosten, gespeicherter und nach FIFO
      * nachgerechneter Verkaufsmenge, Werten in heutiger Skala und Summen.
      *
-     * Kosten je Kauf: alle Kosteneinträge mit BrokerageObject::buyGuid() des
-     * Kaufs oder der Kosteneintrag aus BuyObject::brokerageGuid(), jeweils
-     * Gebühren abzüglich Rabatt. FIFO über replayFifoSold().
+     * Kosten je Kauf: BrokerageAssignment::forBuy(), Gebühren abzüglich
+     * Rabatt (seit v1.42.3; vorher zusätzlich über
+     * BuyObject::brokerageGuid()). FIFO über replayFifoSold().
      */
     static CalculationBuyTable buyTable(const CalculationReportShare& share);
     /**

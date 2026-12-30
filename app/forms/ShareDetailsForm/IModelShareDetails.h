@@ -55,20 +55,14 @@ public:
     /** Alle Dividendenzahlungen der Aktie, für den "Dividenden"-Tab. */
     virtual QList<DividendObject> loadDividends(const QString& shareGuid) const = 0;
 
-    /** Alle Kosten-Einträge der Aktie (Kauf/Verkauf/Sonstig), für den "Kosten"-Tab. */
+    /** Alle Kosten-Einträge der Aktie (Kauf/Verkauf/Sonstig), für den "Kosten"-Tab
+     *  und für die Gebühren im "Käufe"-Tab (über BrokerageAssignment). */
     virtual QList<BrokerageObject> loadBrokerages(const QString& shareGuid) const = 0;
 
     // ── Käufe-Tab (ergänzt 19.11.2026, v1.32.0, beide Modi) ────────────────
 
     /** Alle Käufe der Aktie, für den "Käufe"-Tab. Wortgleich zu IModelBuyEdit::loadBuys(). */
     virtual QList<BuyObject> loadBuys(const QString& shareGuid) const = 0;
-
-    /**
-     * @brief Kosteneintrag eines Kaufs (BrokerageRepository::findByBuyGuid()),
-     * ungültig ohne Eintrag. Wortgleich zu IModelBuyEdit::loadBrokerage(),
-     * damit der "Käufe"-Tab dieselben Gebühren zeigt wie der Editier-Dialog.
-     */
-    virtual BrokerageObject loadBrokerageForBuy(const QString& buyGuid) const = 0;
 
     /**
      * @brief Alle Splits der Aktie, aufsteigend nach Datum.

@@ -9,6 +9,7 @@
 #include "../../models/BrokerageObject.h"
 #include "../../models/DailyValuesObject.h"
 #include "../../models/ShareSplitObject.h"
+#include "../../utils/BrokerageAssignment.h"
 #include "../../utils/ShareSplitAdjuster.h"
 
 #include <QDateTime>
@@ -42,25 +43,19 @@ QList<PortfolioShareSeriesInput> ModelPortfolioChart::loadPortfolioInput() const
         // Einmal geladen: für die Kaufkosten je Kauf (unten) und den
         // Kosten-Term (weiter unten).
         const QList<BrokerageObject> brokerages = m_brokerageRepo.findByShare(share.guid());
+        const BrokerageAssignment    assignment(brokerages);
 
         for (const BuyObject& buy : m_buyRepo.findByShare(share.guid())) {
             // Kaufkosten je Kauf (ergänzt 01.11.2026) für die zweite Linie des
-            // Depotwert-Charts — derselbe Kosteneintrag, den
-            // ShareCalculator::compute() über findByBuyGuid() heranzieht.
+            // Depotwert-Charts — über BrokerageAssignment, wie
+            // ShareCalculator::compute() (30.12.2026, v1.42.3).
             // Geldbeträge, daher ohne Split-Umrechnung.
-            double buyBrokerage = 0.0, buyReduction = 0.0;
-            for (const BrokerageObject& brokerage : brokerages) {
-                if (brokerage.buyGuid() == buy.guid()) {
-                    buyBrokerage = brokerage.brokerage();
-                    buyReduction = brokerage.reduction();
-                    break;
-                }
-            }
+            const BrokerageObject buyCosts = assignment.forBuy(buy.guid());
             input.buys.append(PortfolioBuyEvent{
                 buy.date(),
                 ShareSplitAdjuster::adjustedVolume(buy.volume(), splits, buy.date()),
                 ShareSplitAdjuster::adjustedTransactionPrice(buy.price(), splits, buy.date()),
-                buyBrokerage, buyReduction });
+                buyCosts.brokerage(), buyCosts.reduction() });
         }
 
         // Die per JOIN mitgeladene Brokerage der Sale wird hier bewusst NICHT
@@ -87,7 +82,8 @@ QList<PortfolioShareSeriesInput> ModelPortfolioChart::loadPortfolioInput() const
         for (const BrokerageObject& brokerage : brokerages)
             input.costs.append(PortfolioCostEvent{ brokerage.date(),
                                                    brokerage.brokerageReduction(),
-                                                   brokerage.saleGuid().isEmpty() });
+                                                   BrokerageAssignment::kindOf(brokerage)
+                                                       != BrokerageKind::Sale });
 
         for (const DailyValuesObject& daily : m_dailyValuesRepo.findByShare(share.guid()))
             input.prices.append(PortfolioPriceEvent{

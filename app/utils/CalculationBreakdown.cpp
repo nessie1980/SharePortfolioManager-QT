@@ -386,17 +386,9 @@ CalculationBuyTable CalculationBreakdown::buyTable(const CalculationReportShare&
     const QList<double> fifoSold = replayFifoSold(s.buys, s.sales, s.splits);
 
     // Kosten je Kauf (Nessies Wunsch 23.10.2026): der dem Kauf zugeordnete
-    // Kosteneintrag, Gebühren abzüglich Rabatt. Zuordnung über
-    // BrokerageObject::buyGuid() oder BuyObject::brokerageGuid().
-    const auto costsOf = [&s](const BuyObject& b) {
-        double sum = 0.0;
-        for (const BrokerageObject& k : s.brokerages) {
-            if (k.buyGuid() == b.guid()
-                || (!b.brokerageGuid().isEmpty() && k.guid() == b.brokerageGuid()))
-                sum += k.brokerageReduction();
-        }
-        return sum;
-    };
+    // Kosteneintrag, Gebühren abzüglich Rabatt. Zuordnung seit 30.12.2026
+    // über BrokerageAssignment, wie Rechner und Charts.
+    const BrokerageAssignment assignment(s.brokerages);
 
     table.rows.reserve(s.buys.size());
     for (int i = 0; i < s.buys.size(); ++i) {
@@ -408,7 +400,7 @@ CalculationBuyTable CalculationBreakdown::buyTable(const CalculationReportShare&
         r.volume         = b.volume();
         r.price          = b.price();
         r.value          = ShareCalculator::roundAway(b.volume() * b.price());
-        r.costs          = costsOf(b);
+        r.costs          = assignment.forBuy(b.guid()).brokerageReduction();
         r.valueWithCosts = r.value + r.costs;
         r.soldStored     = b.volumeSold();
         r.soldFifo       = fifoSold.value(i);
@@ -495,9 +487,7 @@ CalculationBrokerageTable CalculationBreakdown::brokerageTable(const Calculation
     for (const BrokerageObject& b : s.brokerages) {
         CalculationBrokerageRow r;
         r.date       = b.date();
-        r.assignment = !b.buyGuid().isEmpty()  ? CalculationBrokerageAssignment::Buy
-                     : !b.saleGuid().isEmpty() ? CalculationBrokerageAssignment::Sale
-                                               : CalculationBrokerageAssignment::Standalone;
+        r.assignment = BrokerageAssignment::kindOf(b);
         r.provision  = b.provision();
         r.brokerFee  = b.brokerFee();
         r.traderFee  = b.traderFee();

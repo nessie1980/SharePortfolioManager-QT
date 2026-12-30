@@ -155,6 +155,7 @@ tst_brokeragesform      ← BrokeragesForm (ModelBrokerageEdit, PresenterBrokera
 tst_shareaddform        ← ShareAddForm (ModelShareAdd, PresenterShareAdd, ViewShareAdd) + WebSitesConfig, DocumentFieldNames, OverviewTabWidget, DocumentPreviewPanel, OwnMessageBox, DocumentClassifier, PdfTextExtractor + alle Repositories außer DailyValues (26.08.2026, Auslagerung aus tst_mainwindow)
 tst_splitratiochecker   ← nur Qt6::Test + SplitRatioChecker, ShareSplitAdjuster, BuyObject, SaleObject, ShareSplitObject — zustandslos, datenbankfrei (22.08.2026)
 tst_valueformatter / tst_numberparser / tst_chartpointsearch / tst_shareapiurl ← nur Qt6::Test — header-only Hilfsklassen ohne app-Quellen (05.09., 06.09., 19.09. bzw. 12.12.2026)
+tst_brokerageassignment ← nur Qt6::Test + BrokerageObject — zentrale Kostenzuordnung, zustandslos, datenbankfrei (30.12.2026, v1.42.3)
 tst_traysettingsform    ← TraySettingsForm + AppSettings, IconProvider
 tst_apisettingsform     ← ApiSettingsForm + AppSettings, IconProvider (12.12.2026, v1.35.0)
 tst_appstartup / tst_iconprovider / tst_singleinstanceguard  ← AppStartup, IconProvider bzw. SingleInstanceGuard
@@ -342,6 +343,10 @@ Fix: neue `BuyRepository::updateBrokerageGuid(guid, brokerageGuid)`-Methode
 bereits"-Zweig, zur Absicherung gegen einen vom Aufrufer übergebenen
 veralteten/leeren `buy.brokerageGuid()`-Wert (derselbe defensive Ansatz wie
 bei `ModelSaleEdit::updateSale()`).
+
+Seit v1.42.3 (30.12.2026) liest keine Rechnung mehr `buys.brokerage_guid`,
+`totalBuyValueBrokerageReduction()` ist entfallen; der Verweis wird weiter
+gesetzt. Siehe "Zuordnung der Kosteneinträge" bei den Rechenregeln.
 
 `ModelBrokerageEdit` war von vornherein nicht betroffen — es verwaltet
 ausschließlich standalone Brokerage-Einträge ohne `buy_guid`/`sale_guid` und
@@ -599,6 +604,11 @@ zuvor einzigen Test für diesen Pfad) war der Bug unsichtbar. Fix: neue
 `addSale()` sowie **beiden** Zweigen von `updateSale()` (auch dem
 `existing.isValid()`-Zweig, zur Absicherung gegen einen vom Aufrufer
 übergebenen veralteten/leeren `sale.brokerageGuid()`-Wert) aufgerufen.
+
+@note Seit v1.42.3 (30.12.2026) lädt `SaleRepository` die Kosten über
+`brokerage.sale_guid` statt über `sales.brokerage_guid`, siehe "Zuordnung der
+Kosteneinträge" bei den Rechenregeln. `sales.brokerage_guid` wird weiter
+gesetzt, aber nicht mehr ausgewertet.
 
 @note **Bugfix: Fremdschlüssel-Verletzung in `tst_salerepository::init()`
 (16.07.2026).** Der obige Regressionstest `test_updateBrokerageGuid` legt
@@ -3857,25 +3867,17 @@ Entscheidung 19.11.2026, Variante b; Spalte behalten, aber "-"). Ohne Käufe
 zeigt auch der Editier-Dialog jetzt "Keine Käufe vorhanden." wie die übrigen
 drei Übersichten.
 
-Daten: `IModelShareDetails::loadBuys()` und `loadBrokerageForBuy()`
-(`BuyRepository::findByShare()`, `BrokerageRepository::findByBuyGuid()`),
-`PresenterShareDetails::populateKaeufe()` baut daraus die parallele Liste
-"Kosteneintrag je Kauf" wie `PresenterBuyEdit` und reicht sie mit den Splits
-an `IViewShareDetails::populateKaeufe()`.
+Daten: `IModelShareDetails::loadBuys()` und `loadBrokerages()`;
+`PresenterShareDetails::populateKaeufe()` baut daraus über
+`BrokerageAssignment` die parallele Liste "Kosten je Kauf" und reicht sie mit
+den Splits an `IViewShareDetails::populateKaeufe()`. Bis v1.42.2 holte
+`loadBrokerageForBuy()` je Kauf einen Eintrag über `findByBuyGuid()`.
 
-@note Annahme: genau ein Kosteneintrag je Kauf, verknüpft über `buyGuid`
-(laut Nessie 19.11.2026 immer so; der Käufe-Editier-Dialog legt ihn so an).
-Die Käufe-Ansicht (Editier-Dialog und Tab "Käufe") holt ihn über
-`findByBuyGuid()`, `CalculationBreakdown::buyTable()` (Bericht, Tab
-"Depot- vs. Marktwert") summiert dagegen alle Einträge mit passender
-`buyGuid` oder aus `BuyObject::brokerageGuid()`. Bei abweichenden Daten
-rechnen beide unterschiedlich: (1) mehrere Einträge mit derselben `buyGuid`
-— die Käufe-Ansicht zeigt nur einen, der Bericht die Summe; (2) ein Eintrag
-nur über `brokerageGuid` verknüpft — Käufe-Ansicht 0,00 € Gebühren, Tab
-"Kosten" zeigt ihn als "Sonstig", der Bericht ordnet ihn dem Kauf zu; (3)
-beide Verknüpfungen zeigen auf verschiedene Einträge — der Bericht addiert
-beide. Entstehen könnte das nur durch Altdaten oder Änderungen direkt in der
-Datenbank.
+@note Die am 19.11.2026 hier beschriebenen Unterschiede zwischen
+Käufe-Ansicht und Bericht bei abweichend verknüpften Daten sind mit v1.42.3
+behoben: beide nutzen dieselbe Regel, siehe "Zuordnung der Kosteneinträge"
+bei den Rechenregeln. Nur der Editier-Dialog für Käufe holt weiterhin genau
+einen Eintrag über `findByBuyGuid()`, weil er diesen bearbeitet.
 
 @note **Fixierter Übersicht-Tab (14.07.2026, auf Nessies Vorgabe):** Bei
 vielen Jahren an Historie zeigte ein einzelnes `QTabWidget` Scroll-Pfeile an,
@@ -4686,6 +4688,53 @@ Gegenprobe: Komplette Entwicklung im Marktwert minus Komplette Entwicklung
 im Depotwert = Kosten + Steuern der Verkäufe - Dividenden netto. Sie geht
 nur mit den Kosten abzüglich Rabatt auf.
 
+### Zuordnung der Kosteneinträge
+
+Ein Kosteneintrag und sein Beleg verweisen in der Datenbank gegenseitig
+aufeinander: `brokerage.buy_guid` bzw. `brokerage.sale_guid` in die eine,
+`buys.brokerage_guid` bzw. `sales.brokerage_guid` in die andere Richtung.
+Seit v1.42.3 (30.12.2026, Nessies Entscheidung) zählt nur noch, worauf der
+Kosteneintrag selbst zeigt:
+
+| Kosteneintrag | Art | Fließt ein in |
+|---------------|-----|----------------|
+| `buy_guid` gesetzt | Kauf | Einzahlung |
+| nur `sale_guid` gesetzt | Verkauf | Verkäufe |
+| keins von beiden | freistehend | Kpl. Einzahlung |
+
+Damit hat jeder Eintrag genau eine Art und zählt genau einmal. Mehrere
+Einträge zu einem Beleg werden addiert. Zeigt ein Eintrag auf Kauf und
+Verkauf, zählt er zum Kauf. Beides legt die Anwendung selbst nicht an.
+
+Umgesetzt an zwei Stellen, die bei einer Änderung zusammen anzupassen sind:
+
+- `BrokerageAssignment` (`app/utils/BrokerageAssignment.h`, header-only):
+  Kosten je Kauf (`forBuy()`), freistehende Einträge (`standalone()`), Art
+  eines Eintrags (`kindOf()`). Genutzt von `ShareCalculator::compute()`,
+  `CalculationBreakdown::buyTable()` und `brokerageTable()`,
+  `ModelPortfolioChart::loadPortfolioInput()`,
+  `PresenterShareDetails::populateKaeufe()` und
+  `ModelShareEdit::totalBuyValue()`.
+- `kSelectWithBrokerage` in `SaleRepository`: lädt die Kosten eines Verkaufs
+  nach derselben Regel gleich in das `SaleObject`. Alle Ansichten mit
+  Verkäufen lesen sie von dort.
+
+"Aktie editieren" summiert Käufe, Verkäufe und Gewinn/Verlust seither aus
+denselben Objekten wie die Übersichten. Die drei SQL-Summen
+`totalBuyValueBrokerageReduction()`, `totalPayoutBrokerageReduction()` und
+`totalProfitLossBrokerageReduction()` sind entfallen.
+
+Bis v1.42.2 las jede Stelle für sich: Rechner und Chart bei Käufen über
+`buy_guid`, Verkäufe und "Aktie editieren" über `brokerage_guid`, der
+Bericht über beides. Bei einseitig verknüpften Daten zählten Verkaufskosten
+dadurch doppelt (nur `sales.brokerage_guid` gesetzt) oder gar nicht (nur
+`brokerage.sale_guid` gesetzt).
+
+Die Gegenrichtung wird weiter gespeichert. Die Editier-Dialoge für Käufe und
+Verkäufe holen den einen Eintrag, den sie bearbeiten, unverändert über
+`findByBuyGuid()` bzw. `findBySaleGuid()`; auch die anteiligen Kaufkosten
+eines neuen Verkaufs kommen von dort.
+
 ### Regeln Marktwert
 
 | Wert | Rechnung |
@@ -5155,7 +5204,7 @@ ausfallen.
 
 | Funktion | Rechnung |
 | --- | --- |
-| `buyTable()` | Kaufwert = Stück x Kurs, kaufmännisch gerundet; Kosten je Kauf = Kosteneinträge mit `buyGuid` des Kaufs oder der Eintrag aus `BuyObject::brokerageGuid()`, je Gebühren minus Rabatt; verkauft gespeichert und nach FIFO; Rest nach FIFO; Stück und Kurs in heutiger Skala; Summen (verkaufte Mengen immer in heutiger Skala) |
+| `buyTable()` | Kaufwert = Stück x Kurs, kaufmännisch gerundet; Kosten je Kauf = `BrokerageAssignment::forBuy()`, Gebühren minus Rabatt (seit v1.42.3); verkauft gespeichert und nach FIFO; Rest nach FIFO; Stück und Kurs in heutiger Skala; Summen (verkaufte Mengen immer in heutiger Skala) |
 | `saleTable()` | Verkaufswert gerundet; Auszahlung = Verkaufswert - Gebühren + Rabatt - Steuern; Stück-Summe in heutiger Skala |
 | `dividendTable()` | Satz je Stück in der Belegwährung; Steuern aufgeschlüsselt; Summen ohne Stück und Satz |
 | `brokerageTable()` | Zuordnung Kauf, Verkauf oder freistehend; Brutto und Netto; Summen |
@@ -6801,7 +6850,7 @@ eintritt. Die Einstufung hat Nessie am 16.11.2026 festgelegt.
 
 | Punkt | Art | Priorität | Anlass bzw. nächster Schritt |
 | --- | --- | --- | --- |
-| Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Hoch | In Arbeit, Schritt 1 von 4 mit v1.42.2 umgesetzt; als Nächstes der zentrale Helfer für die Kostenzuordnung (Einstufung von Nessie bestätigt 30.12.2026) |
+| Komplette Depotbewertung: Herleitung in aufklappbaren Gruppen | Feature | Hoch | In Arbeit, Schritt 1 und 2 von 4 mit v1.42.2 und v1.42.3 umgesetzt; als Nächstes das Protokoll in `ShareCalculator::compute()` (Einstufung von Nessie bestätigt 30.12.2026) |
 | Breite Belegkennungen gewinnen gegen den Dialog-Fallback | Robustheit | Mittel | Spätestens, wenn Consors-Verkäufe konfiguriert werden; nur an echten Belegen zu prüfen |
 | Berechnungsbericht: CSV-Export und dauerhafter Menüeintrag | Feature | Niedrig | Bei Bedarf; der Bericht ist seit v1.28.0 über den Tab erreichbar |
 | Kennzahl Gewinn seit Kauf auf Netto-Kapital | Feature | Niedrig | Vorher Kosten des Verkaufs vom 27.02.2020 am Beleg prüfen; dann entscheiden, ob die Kennzahl kommt |
@@ -6977,7 +7026,8 @@ Commit:
 1. `Bugfix:` "Kosten gesamt" abzüglich Rabatt (1.42.2, umgesetzt
    30.12.2026, siehe "Kosten einer Aktie" bei den Rechenregeln).
 2. `Refactor:` ein zentraler Helfer liest die Zuordnung der Kosteneinträge
-   (1.42.3).
+   (1.42.3, umgesetzt 30.12.2026, siehe "Zuordnung der Kosteneinträge" bei
+   den Rechenregeln).
 3. `Refactor:` `ShareCalculator::compute()` bekommt den optionalen
    Protokoll-Parameter (1.42.4).
 4. `Feature:` die aufklappbaren Gruppen (1.43.0).
@@ -7002,6 +7052,8 @@ Entscheidungen (Nessie, 30.12.2026):
   sie an einer Stelle aus, so dass eine Anpassung alle Lesestellen zugleich
   trifft. Jeder Eintrag gehört genau zu einem Kauf, zu einem Verkauf oder
   ist freistehend.
+- Regel dafür: Der Kosteneintrag bestimmt, wozu er gehört. "Aktie
+  editieren" ist mit umgestellt.
 - Die Kosten einer Aktie sind Gebühren minus Rabatt (Schritt 1).
 - Zusätzliche Gruppe "Kosten": je Eintrag Datum, Art (Kauf, Verkauf,
   freistehend), Gebühr, Rabatt, netto und "Fließt ein in" (Alle
@@ -7015,19 +7067,8 @@ zugleich. Kein Verkauf ist nur einseitig verknüpft, kein Kauf hat mehrere
 Einträge, keine Dividende von 0 trägt Steuern. Schritt 2 ändert bei diesen
 Daten also keinen Wert.
 
-Beim Entwurf von Schritt 2 und 3 zu beachten:
+Beim Entwurf von Schritt 3 und 4 zu beachten:
 
-- Lesestellen der Zuordnung: `ShareCalculator::compute()` (Käufe über
-  `brokerage.buy_guid`, Verkäufe über den JOIN auf `sales.brokerage_guid`,
-  freistehend an leerem `buy_guid` und `sale_guid`),
-  `CalculationBreakdown::buyTable()` und `brokerageTable()`,
-  `ModelPortfolioChart::loadPortfolioInput()`.
-- Auch "Aktie editieren" liest die Zuordnung, über die SQL-Summen
-  `BuyRepository::totalBuyValueBrokerageReduction()`,
-  `SaleRepository::totalPayoutBrokerageReduction()` und
-  `SaleRepository::totalProfitLossBrokerageReduction()` (JOIN auf
-  `brokerage_guid`). Ob sie mit umgestellt werden, ist beim Entwurf von
-  Schritt 2 zu klären.
 - `BrokerageRepository::totalBrokerage()` hat seit v1.42.2 keinen Aufrufer
   mehr in der Anwendung und kann in Schritt 3 entfallen.
   `DividendRepository::totalPayoutWithTaxes()` und

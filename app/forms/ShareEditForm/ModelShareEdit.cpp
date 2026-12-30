@@ -2,6 +2,8 @@
 // Copyright (c) 2017 nessie1980 (nessie1980@gmx.de)
 #include "ModelShareEdit.h"
 
+#include "../../utils/BrokerageAssignment.h"
+
 // ── loadShare ─────────────────────────────────────────────────────────────────
 
 ShareObject ModelShareEdit::loadShare(const QString& guid) const
@@ -27,10 +29,19 @@ bool ModelShareEdit::saveShare(const ShareObject& share)
 }
 
 // ── Aggregates ────────────────────────────────────────────────────────────────
+// Käufe, Verkäufe und Gewinn/Verlust werden seit 30.12.2026 (v1.42.3) aus
+// denselben Objekten summiert, die auch die Übersichten zeigen. Vorher standen
+// die Formeln samt eigener Kostenzuordnung ein zweites Mal als SQL in den
+// Repositories.
 
 double ModelShareEdit::totalBuyValue(const QString& shareGuid) const
 {
-    return m_buyRepo.totalBuyValueBrokerageReduction(shareGuid);
+    const BrokerageAssignment costs(m_brokerageRepo.findByShare(shareGuid));
+
+    double total = 0.0;
+    for (const BuyObject& buy : m_buyRepo.findByShare(shareGuid))
+        total += buy.buyValue() + costs.forBuy(buy.guid()).brokerageReduction();
+    return total;
 }
 
 int ModelShareEdit::buyCount(const QString& shareGuid) const
@@ -40,12 +51,18 @@ int ModelShareEdit::buyCount(const QString& shareGuid) const
 
 double ModelShareEdit::totalSaleValue(const QString& shareGuid) const
 {
-    return m_saleRepo.totalPayoutBrokerageReduction(shareGuid);
+    double total = 0.0;
+    for (const SaleObject& sale : m_saleRepo.findByShare(shareGuid))
+        total += sale.payoutBrokerageReduction();
+    return total;
 }
 
 double ModelShareEdit::totalProfitLoss(const QString& shareGuid) const
 {
-    return m_saleRepo.totalProfitLossBrokerageReduction(shareGuid);
+    double total = 0.0;
+    for (const SaleObject& sale : m_saleRepo.findByShare(shareGuid))
+        total += sale.profitLossBrokerageReduction();
+    return total;
 }
 
 int ModelShareEdit::saleCount(const QString& shareGuid) const

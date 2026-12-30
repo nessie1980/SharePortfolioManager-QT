@@ -97,6 +97,8 @@ set(APP_SOURCES
     utils/ShareApiUrl.h
     # Header-only, bewusst ohne .cpp — Begruendung im Dateikopf (v1.36.1).
     utils/IsinValidator.h
+    # Header-only, bewusst ohne .cpp — Begründung im Dateikopf (v1.42.3).
+    utils/BrokerageAssignment.h
     # Header-only, bewusst ohne .cpp — Begründung im Dateikopf (v1.41.3).
     utils/CurrencyConverter.h
     utils/TickerCatalog.h

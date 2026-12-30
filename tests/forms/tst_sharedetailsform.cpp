@@ -138,17 +138,10 @@ public:
     QList<DividendObject> loadDividends(const QString&) const override { return dividends; }
     QList<BrokerageObject> loadBrokerages(const QString&) const override { return brokerages; }
 
-    // Käufe-Tab (seit v1.32.0): Kosteneintrag je Kauf über die buyGuid wie
-    // BrokerageRepository::findByBuyGuid(); ohne Treffer ungültig.
+    // Käufe-Tab (seit v1.32.0); die Kosten je Kauf ordnet der Presenter seit
+    // v1.42.3 selbst aus loadBrokerages() zu (BrokerageAssignment).
     QList<BuyObject> buys;
     QList<BuyObject> loadBuys(const QString&) const override { return buys; }
-    BrokerageObject loadBrokerageForBuy(const QString& buyGuid) const override
-    {
-        for (const BrokerageObject& b : brokerages)
-            if (b.buyGuid() == buyGuid)
-                return b;
-        return BrokerageObject();
-    }
     QList<ShareSplitObject> loadSplits(const QString&) const override { return splits; }
 
     QDate latestDailyValueDate(const QString&) const override { return latestDailyValueDateResult; }
